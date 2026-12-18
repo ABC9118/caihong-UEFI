@@ -29,7 +29,7 @@
 
 - DT model：`Qualcomm Technologies, Inc. Pineapple MTP,caihong`。
 - SoC：`ro.soc.model=SM8650`、`ro.board.platform=pineapple`。
-- 当前 Android 槽位：`_b`；`verifiedbootstate=orange`、`ro.boot.flash.locked=1`、`ro.build.type=user`。
+- 当前 Android 槽位：`_b`；`ro.boot.flash.locked=1`、`ro.build.type=user`。2026-12-18 ADB 复核 `ro.boot.verifiedbootstate=green`，但 `/chosen/bootargs` 中 `oplusboot.verifiedbootstate=orange`，两者冲突，不能只凭单一来源下结论。
 - ADB root 来自 `u:r:ksu:s0`，SELinux 仍为 Enforcing；本轮只做只读命令。
 - `/proc/cmdline` 含 `kvm-arm.mode=protected`，并列出 `/vendor/vm-system/oemvm/boot`、`/vendor/vm-system/trustedvm/boot` 等固件路径。
 - DT 存在 `/hypervisor/qcom,gunyah-vm`、`qcom,gh-watchdog`、`qcom,resource-manager-rpc@...`。
@@ -89,7 +89,7 @@
 | ITS | `0x17140000 / 0x20000`，节点 `msi-controller@17140000` | 内核已使用 ITS-MSI（如 `pci0_wlan_*`） | MADT GIC ITS，类型必须正确 |
 | PDC | `0xb220000 / 0x10000`，另有 `0x174000f0/0x64` | 待补 `/proc/iomem` 定向复核 | 早期不进最小 MADT，先记录 |
 
-**GICR stride 未闭环**：DT 只给出整段 `0x17180000/0x200000`，没有逐核 stride。`0x40000` 只是参考候选，不能直接写死；必须对照上游 SM8650 DTS、`giulia-acpi-archive` 修复记录和 UEFI 启动日志确认。
+**GICR stride 已在 DT 中显式出现，但仍需 UEFI 验证**：`redistributor-stride` 原始长度为 8 字节，按大端 u64 解码为 `0x40000`；8 个 CPU × `0x40000 = 0x200000`，与 GICR 段长度闭合。ACPI MADT GICR 结构不直接保存 stride，最终仍需 UEFI MADT dump、GICR 映射和 Windows 启动日志确认。
 
 ### 2.3 中断号转换规则
 
@@ -144,7 +144,7 @@
 
 ### 3.2 关键 reserved-memory
 
-完整 40 项见 `release-repo/acpi/memory-map.csv`。阶段 1A 重点如下：
+完整 70 条记录（14 条 `/memory`、41 条 named reserved-memory、15 条 size-only）见 `release-repo/acpi/memory-map.csv`。阶段 1A 重点如下：
 
 | 保留区 | Base | Size | 说明 |
 |---|---:|---:|---|
@@ -293,18 +293,20 @@ PMIC、电池、充电、按键、RTC、看门狗和 SPMI 中断仍需在阶段 
 
 ### 7.2 进入 1B 前仍需处理
 
-1. 从 `boot_b` / `dtbo_b` 只读导出 DTB 并与 `/proc/device-tree` 做 diff；这一步涉及分区只读 `dd`，需在继续前明确授权。
-2. 对照上游 SM8650 DTS 与 `giulia-acpi-archive` 确认 GICR stride、ITS 类型、GTDT NEL2、FADT 标志。
+1. ~~从 `boot_b` / `dtbo_b` 只读导出 DTB~~：已获授权并完成 `boot_b`/`dtbo_b` 只读导出；`dtbo_b` 为高通 QCDT，已提取 8 个 DTB 条目，证据见信息库 `65-boot-dtbo-export.txt`。
+2. 对照上游 SM8650 DTS 与 `giulia-acpi-archive` 确认 GICR stride、ITS 类型、GTDT NEL2、FADT 标志；当前 DT 已给出 GICR stride `0x40000` 和 ITS compatible，但 UEFI/ACPI 层仍需验证。
 3. 提取 Apps/GPU SMMU stream ID、PCIe root complex 映射和 IORT 所需数据。
 4. 确认 `caihong` 的启动模型：原生 Mu-Silicium/UEFI 直启、Gunyah guest，还是先做 UEFI Shell 诊断再决定。
 5. 补齐 PMIC/电池/充电/热/看门狗/电源键/音量键/触摸中断与 GPIO。
 6. 闭环 CMA 口径差异、PCIe0 ECAM live 状态、PSCI 缺失节点和 `OPD2513` 属性冲突。
 
-### 7.3 阶段 1B 建议范围（尚未开始）
+### 7.3 阶段 1B 当前进展
 
-- 在本地 `release-repo/acpi/asl/` 建立最小静态 ACPI 骨架：`MADT`、`GTDT`、`FADT`、`MCFG`、`DSDT` 占位。
-- 在 `.github/workflows/acpi-check.yml` 中用官方源安装 `iasl`，执行编译、反编译和基础校验；**只在用户明确说“推”后提交/推送**。
-- 第一版不生成可刷写 UEFI，不碰分区，不创建 Release。
+- `acpi/asl/DSDT.asl` 保留为空 `DefinitionBlock` 编译冒烟骨架；MADT/GTDT/FADT/MCFG 已迁移到 `acpi/tdl/`，以 generic TDL 候选形式写入。
+- `.github/workflows/acpi-check.yml` 已在 GitHub Actions 官方 `ubuntu-latest` 源安装 `acpica-tools`，执行 CSV 校验、`iasl` 编译 ASL、`iasl -G` 编译 TDL 和 AML artifact 上传；`7d9f183` 已由用户确认绿灯。
+- 已新增 `acpi/candidates/acpi-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`，把候选字段、证据和 UEFI 验证门结构化。
+- 本地静态宽度校验通过：MADT 760 字节、GTDT 96 字节、FADT 276 字节、MCFG 60 字节；这不是 `iasl` 编译结果，最终仍以 GitHub Actions 为准。
+- 第一版仍不生成可刷写 UEFI，不碰分区，不创建 Release；TDL 候选不是可启动 ACPI 表。
 
 ---
 

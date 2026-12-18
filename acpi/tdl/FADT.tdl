@@ -1,0 +1,78 @@
+// caihong FADT compile candidate (generic TDL, not bootable).
+// This emits an ACPI 6.5/6.6-era 276-byte FADT body after the 36-byte
+// common header. Legacy PM fields are zero because no legacy PM evidence
+// exists; HW_REDUCED is a candidate until UEFI/Windows enumeration confirms.
+Signature : "FACP"
+Table Length : 0
+Revision : 6
+Checksum : 0
+Oem ID : "CAIHG"
+Oem Table ID : "CAIHFACP"
+Oem Revision : 0x20261218
+Asl Compiler ID : "INTL"
+Asl Compiler Revision : 0
+
+UINT32 : 0x00000000 // FACS, filled by firmware/loader later
+UINT32 : 0x00000000 // DSDT physical address, filled by firmware/loader later
+UINT8  : 0x00       // Reserved
+UINT8  : 0x08       // Preferred Power Management Profile: tablet
+UINT16 : 0x0000     // SCI interrupt
+UINT32 : 0x00000000 // SMI command port
+UINT8  : 0x00       // ACPI enable value
+UINT8  : 0x00       // ACPI disable value
+UINT8  : 0x00       // S4 BIOS request
+UINT8  : 0x00       // P-state control
+
+UINT32 : 0x00000000 // PM1a event block
+UINT32 : 0x00000000 // PM1b event block
+UINT32 : 0x00000000 // PM1a control block
+UINT32 : 0x00000000 // PM1b control block
+UINT32 : 0x00000000 // PM2 control block
+UINT32 : 0x00000000 // PM timer block
+UINT32 : 0x00000000 // GPE0 block
+UINT32 : 0x00000000 // GPE1 block
+
+UINT8  : 0x00       // PM1 event length
+UINT8  : 0x00       // PM1 control length
+UINT8  : 0x00       // PM2 control length
+UINT8  : 0x00       // PM timer length
+UINT8  : 0x00       // GPE0 block length
+UINT8  : 0x00       // GPE1 block length
+UINT8  : 0x00       // GPE1 base
+UINT8  : 0x00       // C-state control
+
+UINT16 : 0x0000     // C2 latency
+UINT16 : 0x0000     // C3 latency
+UINT16 : 0x0000     // flush size
+UINT16 : 0x0000     // flush stride
+UINT8  : 0x00       // duty offset
+UINT8  : 0x00       // duty width
+UINT8  : 0x00       // day alarm
+UINT8  : 0x00       // month alarm
+UINT8  : 0x00       // century
+
+UINT16 : 0x0000     // boot architecture flags; PSCI/SMCCC gate pending
+UINT8  : 0x00       // reserved
+UINT32 : 0x00100000 // candidate HW_REDUCED_ACPI bit 20
+
+// Reset register GAS: no fixed reset register until PSCI/UEFI path is closed.
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00
+UINT8  : 0x00       // reset value
+UINT16 : 0x0000     // ARM boot architecture flags; PSCI conduit pending
+UINT8  : 0x00       // FADT minor revision
+UINT64 : 0x0000000000000000 // XFACS
+UINT64 : 0x0000000000000000 // XDSDT
+
+// Extended GAS registers: all zero in this HW-reduced compile candidate.
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X PM1a event
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X PM1b event
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X PM1a control
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X PM1b control
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X PM2 control
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X PM timer
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X GPE0
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // X GPE1
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // sleep control
+Buffer : 00 00 00 00 00 00 00 00 00 00 00 00 // sleep status
+
+UINT64 : 0x0000000000000000 // hypervisor vendor ID; route not locked

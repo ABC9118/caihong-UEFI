@@ -24,10 +24,14 @@
 - [x] 明确哪些资源可复用、哪些必须重写、哪些不能用于早期 bring-up
 - [x] 输出 UEFI 构建方案与 GitHub Actions 工作流草案
 - [x] 完成原生 Mu-Silicium/UEFI 与 Gunyah guest 两条路线对比：`docs/boot-routes-comparison.md`
-- [x] 建立最小 ASL 编译冒烟骨架与 `acpi-check.yml`
-- [ ] 阶段 1B：把空 `DefinitionBlock` 骨架替换为更完整的最小 MADT/GTDT/FADT/MCFG/DSDT
+- [x] 建立最小 ASL 编译冒烟骨架与 `acpi-check.yml`；`7d9f183` 已由用户确认 Actions 构建成功
+- [x] 阶段 1B 候选字段表：`acpi/candidates/acpi-candidate-fields.csv`、`acpi/candidates/iort-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`（本地未提交）
+- [x] 阶段 1B：MADT/GTDT/FADT/MCFG generic TDL 编译候选已在本地写入 `acpi/tdl/`，等待推送后由 Actions 编译验证
+- [ ] 阶段 1B：DSDT 最小设备 AML，以及 UEFI/真机门控后的 MADT/GTDT/FADT/MCFG 表值修正
 - [ ] 阶段 1C：Mu-Silicium 诊断 UEFI 覆盖层与 GitHub Actions 构建方案
-- [ ] Gunyah guest 路线 G1/G2 只读盘点：版本、VM 配置、RM RPC、内存/中断/PCIe 归属
+- [x] Gunyah guest 路线 G1/G2 只读盘点：RM RPC、运行时模块、VM 状态、secured 配置、内存/分区/资源借用，见 `docs/gunyah-route-evidence.md`
+- [x] Gunyah G3 静态对照初稿：`docs/gunyah-g3-static-analysis.md`，已形成 P1/P2 启动路径、guest 资源矩阵与 G4 取证门（本地未提交）
+- [ ] Gunyah G4：在单独授权下做 fastboot/分区只读取证，闭环 secured loader、RM 协议、`vm-bootsys` 镜像格式与资源授权
 
 退出条件：方案文档经用户确认；没有本地构建，没有刷写。
 

@@ -1,10 +1,10 @@
 # caihong UEFI/ACPI 适配阶段 1 方案（本地草案）
 
-> 状态：**阶段 1A 本地只读解析已完成；尚未推送、尚未构建、尚未刷写**。
+> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`）；`7d9f183` 已由用户确认 Actions 绿灯；MADT/GTDT/FADT/MCFG TDL 候选、G1/G2/G3 Gunyah 补充与阶段 1B 候选表为本地未提交更新；尚未刷写**。
 > 日期：2026-12-18。
 > 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，3000×2120 LCD，16GB，UFS。
 > 阶段 1A 策展表：[`acpi-resource-map.md`](./acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
-> 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `65-boot-dtbo-export.txt`。
+> 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；Gunyah G1/G2 证据：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)；G3 静态对照：[`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `65-boot-dtbo-export.txt`。
 > 本方案只定义只读调研、静态 ACPI、GitHub Actions 构建和真机测试门；任何刷写/分区/Windows 启动都必须另行明确授权。
 
 ---
@@ -50,13 +50,13 @@
 
 以下为安卓 DT、`/proc/iomem`、sysfs 和只读 ADB 探测得到的证据；标注“候选”的项目仍需上游 DTS、UEFI 或真机启动日志确认。
 
-> 2026-12-18 阶段 1A 后，本表为早期摘要；若与 [`acpi-resource-map.md`](./acpi-resource-map.md) 或 `64-dt-live-crosscheck.txt` 冲突，以策展表和真机交叉验证为准。重点修正：活动 SPMI 为 `c42d000`（`c432000` disabled）、PCIe0 `ranges` 已解码、DT SPI 到 GIC 硬件号按 +32 转换、GICR stride 仍未闭环。
+> 2026-12-18 阶段 1A 后，本表为早期摘要；若与 [`acpi-resource-map.md`](./acpi-resource-map.md) 或 `64-dt-live-crosscheck.txt` 冲突，以策展表和真机交叉验证为准。重点修正：活动 SPMI 为 `c42d000`（`c432000` disabled）、PCIe0 `ranges` 已解码、DT SPI 到 GIC 硬件号按 +32 转换；GICR stride `0x40000` 已由 DT 原始字节闭合，ACPI/UEFI 层仍待验证。
 
 | 子系统 | 已核实资源 | ACPI/UEFI 注意事项 |
 |---|---|---|
 | SoC | SM8650 / Pineapple，DT model 含 `caihong` | `OPD2513/OP6547L1` 是改写属性，不作为机型依据 |
 | CPU | 2×A520 + 5×A720 + 1×X4；`cpu@0..7` DT reg 为 `0x000..0x700` | DT reg 不能直接等同于 MADT MPIDR；需对照上游 SM8650 DTS/PSCI/UEFI 启动日志 |
-| GIC | GICD `0x17100000/0x10000`；GICR `0x17180000/0x200000`；PDC `0xb220000/0x10000` | 8 核可先按 `0x40000` stride 建 GICR，但必须用真机/上游确认 |
+| GIC | GICD `0x17100000/0x10000`；GICR `0x17180000/0x200000`；PDC `0xb220000/0x10000` | DT `redistributor-stride` 已显式为 `0x40000`，8×`0x40000` 与 GICR 长度闭合；ACPI/UEFI 仍需验证 |
 | ITS | `/soc/interrupt-controller@17100000/msi-controller@17140000`，基址 `0x17140000` | MADT ITS 结构必须是 GIC ITS，不是 MSI Frame；IORT/ITS 映射需与 PCIe 一起验证 |
 | 定时器 | 架构定时器节点 `arm,armv8-timer`；早期记录 `0x17421000` | GTDT 需确认 NEL2、Always-On 和中断号，不能照抄 giulia 的 26 |
 | 内存 | `MemTotal 15,894,320 kB`；大量 Gunyah/TZ/ADSP/CDSP/MPSS/相机/GPU/显示保留区 | UEFI 内存地图必须排除 `no-map`；reusable 池早期也按保留处理 |
@@ -73,8 +73,8 @@
 | 蓝牙 | BT 5.4，`hamilton` 固件，A2DP/LHDC/LE Audio | 晚于 Wi-Fi，先做资源记录 |
 | 音频 | WCD939x I2C `0x0e`；RX/TX/VA/WSA/WSA2 macro；6 路 AW882xx `0x34/0x35/0x37` | Mic 路由、amp enable GPIO、SWR port map 未闭环，不进入早期启动关键路径 |
 | 相机 | CCI0 `0xac15000`；后摄 SC1320CS、前摄 SC820CS；EEPROM/执行器拓扑已记录 | 相机不是早期启动阻塞项；公开地址仍需授权后真机 CCI 探测 |
-| PMIC/SPMI | SPMI arb `0xc432000/0x40000`、`0xc400000/0x30000`、`0xc500000/0x40000` 等；PMIC 含 pm8550vs/pm8550b/pm8010/pmk8550/pmr735d/pm8550ve | 电源、按键、电池、热、SPMI 中断和看门狗需要在 UEFI 平台层早期梳理 |
-| 热 | TSENS1 `0xc229000/0x1ff`、`0xc223000/0x1ff` | Windows 无完整热管理前禁止无人值守运行 |
+| PMIC/SPMI | 活动 SPMI 控制器为 `qcom,spmi@c42d000`（`0x0c42d000/0x4000` cnfg、`0x0c4c0000/0x10000` intr）；`c432000` disabled；PMIC 含 pmk8550/pm8550/pm8550vs/pm8550b/pm8550ve/pm8010/pmr735d | 电源、按键、电池、热、SPMI 中断和看门狗需要在 UEFI 平台层早期梳理 |
+| 热 | TSENS0 `0xc228000`、TSENS1 `0xc229000`、TSENS2 `0xc22a000`；TSENS1 raw SPI 507/641 对应 GIC 539/673 | Windows 无完整热管理前禁止无人值守运行 |
 | 存储分区 | `sda` 483,540MiB、`sde` 3,960MiB、`sdf` 572MiB；A/B 槽位和 GPT GUID 已记录 | 任何分区调整前必须备份 GPT、关键槽位和 `userdata` |
 
 ---
@@ -89,9 +89,9 @@
 - [x] 提取 CPU/GIC/GICR/ITS/GTDT/SMMU/PCIe/UFS/MDSS/DSI/SPMI/TSENS/USB/I2C/CCI 等核心属性；`resource-map.csv` 共 8156 行。
 - [x] 核对 PCIe0/1 DT `ranges` 与 ECAM 候选：PCIe0 启用，PCIe1 `status="disabled"`。
 - [x] 真机 `/proc/interrupts` 验证 SPI→GIC ID `+32` 转换，覆盖 UFS、USB、TSENS、Gunyah、GPU、MDSS。
-- [x] 确认 Gunyah VM、消息队列和静态 VM 内存布局；但 Windows guest 与原生 UEFI 路线仍需架构决策。
+- [x] 确认 Gunyah VM、消息队列和静态 VM 内存布局；G3 已完成 `rm9`/QCOM 静态对照和 guest 资源矩阵，Windows guest 与原生 UEFI 路线仍不锁死。
 - [x] 建立 `acpi/resource-map.csv`、`acpi/memory-map.csv` 和 `docs/acpi-resource-map.md`。
-- [ ] 解析 `boot_b` / `dtbo_b` 中的 DTB（只读 `dd` 导出，不刷写），与 `/proc/device-tree` 交叉验证；涉及分区只读读取，需额外授权。
+- [x] 只读导出 `boot_b` / `dtbo_b`；`dtbo_b` 为高通 QCDT，已提取 8 个 DTB 条目并记录 SHA256，证据见信息库 `65-boot-dtbo-export.txt`。
 - [ ] 核对 GICR stride、ITS 类型、GTDT NEL2、FADT 标志与上游 SM8650/giulia 修复清单。
 - [ ] 提取 SMMU stream ID/IORT、SPMI/PMIC、电池、热、看门狗、电源键/音量键、触摸中断和 GPIO。
 
@@ -99,13 +99,15 @@
 
 目标：先在 GitHub Actions 中完成可编译、可校验的最小表集，不涉及刷写。
 
-- [ ] `MADT/APIC`：8 个 GICC、GICD、逐核 GICR、GIC ITS；先按 giulia 排错清单修正长度、UID、enabled、GICR 和 ITS 类型。
-- [ ] `GTDT`：架构定时器和 Always-On 标志；NEL2 必须以 caihong/上游证据为准。
-- [ ] `FADT`：`HW_REDUCED_ACPI`、PSCI、`ARM_BOOT_ARCH`、电源/睡眠标志；不能保留不存在的 legacy PM block。
-- [ ] `MCFG`：仅在 PCIe ECAM 与 DT/上游验证后加入 PCIe0/1。
-- [ ] `IORT`：SMMU、ITS、PCIe root complex 和 stream ID 映射；rm9 经验表明 IORT/ITS 缺失可能导致早期异常。
+- [x] 建立 `DSDT` 空 `DefinitionBlock` 冒烟骨架与 `MADT/GTDT/FADT/MCFG` generic TDL 候选，并接入 GitHub Actions。
+- [x] 建立 `acpi/candidates/acpi-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`，冻结候选字段、证据和验证门。
+- [~] `MADT/APIC`：本地 TDL 已写 8 个 GICC 候选、GICD、GICR、GIC ITS；待 Actions 编译，并按 UEFI MADT dump 修正长度、UID、enabled、GICR 归属和 ITS 类型。
+- [~] `GTDT`：本地 TDL 已写架构定时器 GSI 候选；Always-On 标志和 NEL2 必须以 caihong/UEFI/上游证据为准。
+- [~] `FADT`：本地 TDL 已写修订 6、HW_REDUCED 候选和 276 字节主体；PSCI、`ARM_BOOT_ARCH`、电源/睡眠标志仍待 SMCCC/UEFI 验证。
+- [~] `MCFG`：本地 TDL 仅写 PCIe0 segment 0/ECAM 候选；PCIe1 不加入，最终 bus/ECAM 必须由 UEFI/live PCIe 枚举确认。
+- [~] `IORT`：已在 `acpi/candidates/iort-candidate-fields.csv` 整理 Apps SMMU、ITS、PCIe0 iommu/msi-map、USB/UFS/GPU 线索；节点类型、flags 和最终映射仍待 UEFI IORT dump。
 - [ ] `DSDT` 最小集：CPU 容器、GIC/定时器、SMMU、UFS、PCIe、USB、MDSS/GOP、SPMI/PMIC、电池/热占位；先不追求完整外设。
-- [ ] 使用 `iasl` 在 GitHub Actions 编译 ASL，输出 AML、反编译结果和校验摘要。
+- [~] GitHub Actions 已编译 ASL/TDL 并上传 AML artifact；反编译结果和校验摘要仍待后续加入。
 
 ### 1C. Mu-Silicium 诊断 UEFI
 
@@ -158,7 +160,8 @@
   build-uefi.yml          # workflow_dispatch，Ubuntu 24.04，克隆 Mu-Silicium，构建 caihong 诊断镜像
   decompile-ref.yml      # 反编译参考 AML，输出差异文本
 acpi/
-  asl/                   # MADT/GTDT/FADT/MCFG/IORT/DSDT 源文件
+  asl/                   # DSDT 等 ASL 源文件
+  tdl/                   # MADT/GTDT/FADT/MCFG generic TDL 候选
   tools/                 # 表检查/修复/生成脚本
 uefi/
   caihongPkg/            # 平台覆盖层、DSC/FDF、DXE 驱动和补丁
@@ -195,10 +198,10 @@ $adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
 
 ## 7. 等待用户决策的点
 
-1. ~~是否批准进入 1A 只读 DTB/设备树导出与结构化资源表阶段？~~ 已完成 `/proc/device-tree` 只读导出、解析和真机交叉验证；`boot_b/dtbo_b` 分区 DTB 导出仍需单独授权。
-2. 是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**：先在本地写 ASL/workflow，用户明确说“推”后再提交？
-3. 架构路线拍板：先做原生 Mu-Silicium/UEFI 诊断，还是并行评估 Gunyah guest Windows 路线？
-4. 后续是否允许在完成备份和救砖方案后，于独立 A/B 测试槽位进行 UEFI Shell/WinPE 真机测试？
-5. `caihong-woa` 是否继续保持私有，直到首个可验证 Release？
+1. ~~是否批准进入 1A 只读 DTB/设备树导出与结构化资源表阶段？~~ 已完成 `/proc/device-tree` 只读导出、解析、真机交叉验证，以及 `boot_b/dtbo_b` 只读导出和 DTBO 提取。
+2. ~~是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**？~~ 初版已推送；`7d9f183` 已由用户确认 Actions 绿灯；MADT/GTDT/FADT/MCFG TDL 候选和候选字段表已在本地整理，尚未随其它文件提交。
+3. 路线决策：**不锁死单一路线**；原生 Mu-Silicium/UEFI + ACPI 作为主线前置资产，Gunyah guest 路线已完成 G3 静态对照初稿，下一步是 G4 只读取证（需单独授权）和继续源码对照。
+4. 后续是否允许在完成备份和救砖方案后，于独立 A/B 测试槽位进行 UEFI Shell/WinPE 真机测试？仍待明确授权。
+5. `caihong-woa` 当前保持私有，直到首个可验证 Release；如后续需要公开仓库，再单独确认。
 
 在用户明确说“推”之前，本方案、新增探测日志、设备树解析结果和本地 ASL 草案只保留在本地，不提交、不推送。

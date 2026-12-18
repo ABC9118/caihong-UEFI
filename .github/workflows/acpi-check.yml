@@ -39,16 +39,23 @@ jobs:
               print(f"{name}: {len(rows)} rows")
           PY
 
-      - name: Compile minimal ASL skeleton
+      - name: Compile ASL and TDL candidates
         shell: bash
         run: |
           set -euo pipefail
+          shopt -s nullglob
           mkdir -p build/acpi
           for f in acpi/asl/*.asl; do
             base="$(basename "$f" .asl)"
             outdir="build/acpi/$base"
             mkdir -p "$outdir"
             iasl -p "$outdir/$base" "$f"
+          done
+          for f in acpi/tdl/*.tdl; do
+            base="$(basename "$f" .tdl)"
+            outdir="build/acpi/$base"
+            mkdir -p "$outdir"
+            iasl -G -p "$outdir/$base" "$f"
           done
           find build/acpi -type f -name '*.aml' -print
 

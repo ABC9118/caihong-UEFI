@@ -1,6 +1,6 @@
 # caihong Windows on ARM 启动路线对比：Mu-Silicium/UEFI 与 Gunyah guest
 
-> 状态：本地方案文档，尚未推送；不代表已验证可启动。
+> 状态：初版已随 `4447d76`/`b796a58` 推送；G1/G2 真机补充见 [`gunyah-route-evidence.md`](./gunyah-route-evidence.md)，G3 静态对照见 [`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；这些补充当前保留本地，尚未提交。
 > 日期：2026-12-18。
 > 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，16GB，UFS。
 > 本文只做路线评估和阶段门设计；任何刷写、分区修改、Windows PE 启动都必须另行授权并准备救砖路径。
@@ -42,7 +42,7 @@
 ### 2.3 优点
 
 - 与主流 WOA 工程结构一致，ACPI、UEFI、驱动、安装器和 Release 组织可复用性强。
-- 阶段 1A/1B 的资源表、ASL 骨架和 Actions 校验不依赖真机刷写，可先在 CI 中迭代。
+- 阶段 1A/1B 的资源表、ASL/TDL 候选和 Actions 校验不依赖真机刷写，可先在 CI 中迭代。
 - 调试链路相对标准：UEFI Shell、串口/文件日志、GOP、ACPI 反编译和 WinPE 都可作为门控。
 - 若成功，最终发布形态更接近常规 Windows on ARM 移植，便于后续驱动和安装器维护。
 
@@ -57,7 +57,7 @@
 ### 2.5 阶段门
 
 1. **1A 资源冻结**：设备树、真机中断/iomem、boot/dtbo 导出、内存和保留区已完成。
-2. **1B 静态 ACPI 骨架**：MADT/GTDT/FADT/MCFG/DSDT 最小骨架 + GitHub Actions `iasl` 校验。
+2. **1B 静态 ACPI 骨架**：DSDT ASL 冒烟骨架 + MADT/GTDT/FADT/MCFG generic TDL 候选 + GitHub Actions `iasl`/`iasl -G` 校验。
 3. **1C Mu-Silicium 诊断 UEFI**：只做 Shell/GOP/日志/内存地图/GIC/定时器诊断，不自动刷写。
 4. **1D 真机 PE 门控**：备份、独立槽位、值守、EDL 恢复路径就绪后，先 UEFI Shell/GOP，再 WinPE。
 5. **1E Windows 内核与驱动**：WinPE 可启动后再处理 KEP、BCD、IORT、早期驱动和外设。
@@ -90,6 +90,18 @@
 
 这些证据证明 `caihong` 的启动/虚拟化生态包含 Gunyah，但**不能证明 Windows guest 可直接加载**，也不能证明 `rm9` 的 guest 配置、资源管理器接口和 UEFI 补丁可复用。
 
+#### 3.2.1 G1/G2 真机补充（2026-12-18）
+
+完整证据见 [`gunyah-route-evidence.md`](./gunyah-route-evidence.md)，原始日志在信息库 `66-gunyah-readonly-inventory.txt` 至 `71-mnt-vm.txt`。
+
+- Gunyah 内核栈已加载：`gunyah_loader`、`gh_rm_drv`、`gh_msgq`、`gh_irq_lend`、`gh_mem_notifier`、`qrtr_gunyah`、`hvc_gunyah` 等。
+- RM 消息队列在线：GICv3 960/961 对应 `gh_msgq_tx/rx`；RM 节点消息大小 240 字节、队列深度 8。
+- `vendor.qvirtmgr.trustedvm.status=RUNNING`，`oemvm` 与 `cpusys_vm` 为 `NOT_STARTED`；`vendor.qti.qvirt-service_rs` 正在运行。
+- `/vendor/etc/qvirtmgr-vndr.json` 中三个 VM 均为 `loader_type=secured`；`trustedvm` 配置了只读 system 镜像和可写 persist 镜像，`oemvm`/`cpusys_vm` 默认禁用。
+- 存在 `hyp_a/b`（8MiB）、`pvmfw_a/b`（1MiB）、`vm-bootsys_a/b`（537.1MiB）、`vm-data`（32.6MiB）、`vm-persist`（120MiB）、`spunvm`（32MiB）分区；本轮未读取这些分区内容。
+- `/dev/mem_buf_vm` 暴露 15 个内存缓冲设备，覆盖 HLOS、trusted VM、OEM VM、触摸、显示、相机、SPSS、CDSP 等；`gh_irq_lend`/`gh_mem_notifier` 已被 `msm_drm`、`goodix_ts` 等使用。
+- 配置中的 `/product/vm-system/...` 在当前 Android 命名空间不可见，运行时镜像加载路径仍需 G3 核实；不能据此断言镜像不存在。
+
 ### 3.3 优点
 
 - `rm9` 与 `caihong` 同为 SM8650/Pineapple，且 `rm9` 已实现 Windows 11 ARM64 在 Gunyah guest 中启动，参考价值高。
@@ -109,10 +121,10 @@
 
 ### 3.5 阶段门
 
-1. **G1 Gunyah 只读盘点**：版本、节点、VM ID、RM RPC、消息队列、静态内存、中断、PCIe/USB/UFS/SPMI 资源归属。
-2. **G2 启动链确认**：Android 如何进入 Gunyah、OEM/Trusted VM 如何加载、是否存在可复用 UEFI/ABL 入口、是否允许自定义 guest。
-3. **G3 guest 资源模型**：CPU/GIC/ITS/内存/PCIe/UFS/USB/显示/输入/电源的虚拟化或直通方案。
-4. **G4 隔离测试 VM**：先运行 UEFI Shell/最小 PE，不访问真实 UFS GPT，不接管电池/热控制。
+1. **G1 Gunyah 只读盘点（已完成 2026-12-18）**：节点、VM ID、RM RPC、消息队列、静态内存、中断、内核模块、`/dev/mem_buf_vm` 和相关分区元数据已取证。
+2. **G2 启动链确认（部分完成）**：已确认 `trustedvm=RUNNING`、qvirt 服务、secured loader 描述和 VM 配置；自定义 guest 授权、实际镜像加载路径、RM 协议版本和可复用 UEFI/ABL 入口仍未闭环。
+3. **G3 guest 资源模型（静态初稿已完成）**：CPU/GIC/ITS/内存/PCIe/UFS/USB/显示/输入/电源的虚拟化或直通方案；已对照 `rm9` 与 QCOM 公开资料，见 [`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)。RM 协议、secured loader 签名策略和 `vm-bootsys` 格式仍未闭环。
+4. **G4 隔离测试 VM**：先运行 UEFI Shell/最小 PE，不访问真实 UFS GPT，不接管电池/热控制；进入前需完成 fastboot/分区只读取证和恢复方案。
 5. **G5 Windows PE/内核门控**：在 UFS 写保护、GPT 备份、看门狗、热保护、EDL 恢复和值守条件满足后进行。
 
 ---
@@ -140,11 +152,9 @@
 
 用户关心本地存储空间；阶段 1B 的静态骨架不需要本地编译器：
 
-- 本地只写 `*.asl`、`*.yml`、`*.md`、`*.csv`、Python/PowerShell 脚本，预计小于 10MB。
-- 当前项目目录约 78MB 文本/小文件；另有：
-  - 原始 `caihong-device-tree.tar` 与脱敏 tar 各约 35MB；
-  - `boot_b.img` 192MiB、`dtbo_b.img` 24MiB，已被 `.gitignore` 忽略；
-  - 解压设备树和 DTBO 条目均为小文件。
+- 本地只写 `*.asl`、`*.tdl`、`*.yml`、`*.md`、`*.csv`、Python/PowerShell/Shell 脚本和小型证据文本。
+- 2026-12-18 实测项目总占用约 **303.76 MiB**：`device-readonly` 约 222.02 MiB，`release-repo` 约 1.95 MiB，信息库 `.git` 约 3.64 MiB。
+- 大文件均未进入 Git：原始 `caihong-device-tree.tar`、`boot_b.img`（192MiB）、`dtbo_b.img`（24MiB）、解压后的 `device-tree/` 被 `.gitignore` 忽略；脱敏设备树 tar 和 8 个 DTBO 条目已作为小型证据入库。
 - 总本地占用远低于 40GB 上限。
 - `iasl` 编译、ACPI 校验和后续 Mu-Silicium 构建全部在 GitHub Actions 中执行；本地不安装工具链、不跑构建。
 - 后续若下载 Actions 产物或 Release 镜像，再单独评估磁盘占用；不默认下载大镜像。
@@ -153,13 +163,10 @@
 
 ## 6. 建议的下一步
 
-1. 立即推进 **阶段 1B**：在 `caihong-woa` 中建立最小 ASL 骨架和 `.github/workflows/acpi-check.yml`，用 GitHub Actions 官方源安装 `acpica-tools` 并编译。
-2. 并行推进 **G1 Gunyah 只读盘点**：通过 ADB/DT/`/proc` 命令继续取数，不修改 hypervisor 或分区。
-3. 阶段 1B 完成后做一次大阶段汇报：
-   - ACPI 骨架是否在 Actions 编译通过；
-   - GICR/ITS/GTDT/FADT 仍缺哪些真机证据；
-   - 是否进入 1C Mu-Silicium 诊断镜像，或先深入 Gunyah guest 可行性。
-4. 任何真机刷写、测试槽位切换、Windows PE 启动、UFS/GPT 写操作都必须等待单独明确授权。
+1. **阶段 1B 冒烟 CI 已恢复**：`7d9f183` 修复 OEM ID 与 AML 输出前缀后，用户已确认 Actions 构建成功；MADT/GTDT/FADT/MCFG generic TDL 候选为本地未提交更新。
+2. **G1/G2/G3 只读与静态对照已完成本地初稿**：证据见 [`gunyah-route-evidence.md`](./gunyah-route-evidence.md)，G3 对照见 [`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；下一步是 G4 只读取证（需单独授权）和继续静态源码对照。
+3. **阶段 1B 下一步**：推送后由 Actions 编译 `acpi/tdl/*.tdl`；随后补 DSDT 最小设备 AML，并按 UEFI MADT/GTDT/FADT/MCFG dump 修正 GICR、MPIDR、ITS、PCIe ECAM、PSCI/IORT 等待验证项。
+4. 任何真机刷写、测试槽位切换、Windows PE 启动、UFS/GPT 写操作、`hyp/pvmfw/vm-bootsys` 导出或修改都必须等待单独明确授权。
 
 ## 7. 参考来源
 

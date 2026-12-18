@@ -1,0 +1,30 @@
+// caihong MCFG compile candidate (generic TDL, not bootable).
+// PCIe0 is enabled in DT; ECAM candidate 0x60100000 / 0x100000.
+// Bus 0..255 is inferred from the 1 MiB ECAM window (4 KiB/bus) and must
+// be confirmed by UEFI MCFG and live PCIe enumeration. PCIe1 is disabled.
+Signature : "MCFG"
+Table Length : 0
+Revision : 1
+Checksum : 0
+Oem ID : "CAIHG"
+Oem Table ID : "CAIHMCFG"
+Oem Revision : 0x20261218
+Asl Compiler ID : "INTL"
+Asl Compiler Revision : 0
+
+// MCFG header reserved area.
+UINT8  : 0x00
+UINT8  : 0x00
+UINT8  : 0x00
+UINT8  : 0x00
+UINT8  : 0x00
+UINT8  : 0x00
+UINT8  : 0x00
+UINT8  : 0x00
+
+// PCIe0 enhanced configuration space allocation.
+UINT64 : 0x0000000060100000
+UINT16 : 0x0000 // PCI segment group 0
+UINT8  : 0x00   // start bus number
+UINT8  : 0xFF   // end bus number candidate
+UINT32 : 0x00000000

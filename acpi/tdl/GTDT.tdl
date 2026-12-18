@@ -1,0 +1,39 @@
+// caihong GTDT compile candidate (generic TDL, not bootable).
+// DT timer PPI conversion: INTID = 16 + PPI for GICv3 PPIs.
+// Virtual timer 27 is live in /proc/interrupts; the other GSI/flags and
+// EL2 ownership remain UEFI/Gunyah-route gates.
+Signature : "GTDT"
+Table Length : 0
+Revision : 2
+Checksum : 0
+Oem ID : "CAIHG"
+Oem Table ID : "CAIHGTDT"
+Oem Revision : 0x20261218
+Asl Compiler ID : "INTL"
+Asl Compiler Revision : 0
+
+// Counter block is system-register based on ARMv8; no memory-mapped block.
+UINT64 : 0x0000000000000000
+UINT32 : 0x00000000
+
+// Secure EL1 physical timer: DT PPI 13 -> candidate GSI 29.
+UINT32 : 0x0000001D
+UINT32 : 0x00000000
+
+// Non-secure EL1 physical timer: DT PPI 14 -> candidate GSI 30.
+UINT32 : 0x0000001E
+UINT32 : 0x00000000
+
+// Virtual timer: DT PPI 11 -> GSI 27, visible as GICv3 27 arch_timer.
+UINT32 : 0x0000001B
+UINT32 : 0x00000000
+
+// Non-secure EL2 timer: DT PPI 12 -> candidate GSI 28.
+UINT32 : 0x0000001C
+UINT32 : 0x00000000
+
+// No memory-mapped counter read block or platform timer block in this
+// minimal candidate; GTDT timer-block subtables are added after UEFI gate.
+UINT64 : 0x0000000000000000
+UINT32 : 0x00000000
+UINT32 : 0x00000000
