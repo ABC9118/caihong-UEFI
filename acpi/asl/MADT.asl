@@ -11,6 +11,6 @@
  * to boot Windows. GICC UID/enabled flags, GICR stride and ITS type require
  * upstream/reference validation before generating a real MADT.
  */
-DefinitionBlock ("MADT.aml", "APIC", 1, "CAIHONG", "CAIHONG", 0x20261218)
+DefinitionBlock ("MADT.aml", "APIC", 1, "CAIHG", "CAIHAPIC", 0x20261218)
 {
 }

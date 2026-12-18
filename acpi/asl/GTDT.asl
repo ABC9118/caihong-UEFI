@@ -8,6 +8,6 @@
  *
  * NEL2, Always-On flags and timer interrupts are not final.
  */
-DefinitionBlock ("GTDT.aml", "GTDT", 1, "CAIHONG", "CAIHONG", 0x20261218)
+DefinitionBlock ("GTDT.aml", "GTDT", 1, "CAIHG", "CAIHGTDT", 0x20261218)
 {
 }

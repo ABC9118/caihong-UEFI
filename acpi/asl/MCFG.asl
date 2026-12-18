@@ -8,6 +8,6 @@
  * PCIe0 ECAM and root-complex segment/bus mapping still need UEFI/PCIe
  * enumeration validation. PCIe1 must not be added until enabled and verified.
  */
-DefinitionBlock ("MCFG.aml", "MCFG", 1, "CAIHONG", "CAIHONG", 0x20261218)
+DefinitionBlock ("MCFG.aml", "MCFG", 1, "CAIHG", "CAIHMCFG", 0x20261218)
 {
 }

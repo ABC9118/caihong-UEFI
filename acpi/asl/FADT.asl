@@ -8,6 +8,6 @@
  *
  * The empty table below is not a final FADT.
  */
-DefinitionBlock ("FADT.aml", "FACP", 6, "CAIHONG", "CAIHONG", 0x20261218)
+DefinitionBlock ("FADT.aml", "FACP", 6, "CAIHG", "CAIHFACP", 0x20261218)
 {
 }
