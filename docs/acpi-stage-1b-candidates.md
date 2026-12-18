@@ -89,13 +89,13 @@ PCIe1 在 DT 中为 `status="disabled"`，第一版 MCFG/IORT 不加入。
 
 | ACPI 表 | 已冻结候选 | 仍缺的关键门 | 下一步 |
 |---|---|---|---|
-| MADT | 8 个 MPIDR、GICD/GICR/ITS、GICR stride；`acpi/tdl/MADT.tdl` | UEFI MADT dump、GICC UID/flags、ITS ID | 先由 Actions 编译 TDL，再按 UEFI dump 修正 |
-| GTDT | 19.2MHz、PPI/INTID 候选、always-on 线索；`acpi/tdl/GTDT.tdl` | GTDT 标志位、NEL2、安全/虚拟定时器归属 | 先由 Actions 编译最小 GTDT，再补标志/子表 |
+| MADT | 8 个 MPIDR、GICD/GICR/ITS、GICR stride；`acpi/tdl/MADT.tdl`；本机 DT 与官方 pineapple DT 均支持 GICR `0x17180000/0x200000`、stride `0x40000` | UEFI MADT dump、GICC UID/flags、ITS ID、GICR_TYPER | 先由 Actions 编译 TDL，再按 UEFI dump 修正；不采用第三方三 GICR 基址模板 |
+| GTDT | 19.2MHz、PPI/INTID 候选、always-on 线索；`acpi/tdl/GTDT.tdl`；DT 另有 `timer@17420000`/frame0 `0x17421000` 候选 | GTDT 标志位、NEL2、安全/虚拟定时器归属、memory-mapped frame 是否进入 GTDT | 先由 Actions 编译最小 GTDT，再按 DT/UEFI 补标志/子表 |
 | FADT | 修订 6、HW_REDUCED 候选、无 legacy PM 证据；`acpi/tdl/FADT.tdl` | PSCI conduit、ARM_BOOT_ARCH、SCI/电源标志 | 先由 Actions 编译 276 字节候选体，再按 SMCCC 修正 |
-| MCFG | PCIe0 segment 0、ECAM、窗口、PCIe1 排除；`acpi/tdl/MCFG.tdl` | UEFI MCFG、live PCIe 枚举、bus number | 先由 Actions 编译 PCIe0 候选，再与 IORT 联调 |
-| IORT | Apps SMMU、PCIe0 stream/MSI map、GPU SMMU 占位 | 全量 stream ID、SMMU 模型、ITS 映射 | 从 DT 批量提取并与参考 IORT 对比 |
-| SPCR/DBG2 | UART `0x89c000`、115200n8 | 物理串口、UEFI 可用性、寄存器尺寸 | UEFI Shell 串口日志验证 |
-| DSDT | 8 个 CPU 与 PCIe0 最小 ASL 候选（本地未提交） | UFS/USB/MDSS/SPMI/热、CPU `_MAT`/电源方法、PCIe `_PRT`/资源 | 先由 Actions 编译，再按 UEFI DSDT/PCIe 枚举修正 |
+| MCFG | PCIe0 segment 0、ECAM `0x60100000`、窗口 `0x60200000/0x100000` 与 `0x60300000/0x3d00000`、PCIe1 排除；`acpi/tdl/MCFG.tdl`；官方 `pineapple-pcie.dtsi` 与本机一致 | UEFI MCFG、live PCIe 枚举、bus number | 先由 Actions 编译 PCIe0 候选，再与 IORT 联调 |
+| IORT | Apps SMMU `0x15000000`、PCIe0 stream/MSI map `0x1400/0x1401`、GPU SMMU `0x3da0000` 占位；官方 `msm-arm-smmu-pineapple.dtsi` 已核对 | 全量 stream ID、SMMU 模型、ITS 映射、IORT 节点 flags | 从 DT 批量提取并与参考 IORT 对比，再由 UEFI 表门控 |
+| SPCR/DBG2 | 本机 `/chosen/stdout-path` 为 UART `0x89c000`、115200n8；本机节点 `status=okay`、`reg=0x89c000/0x4000`、`interrupts=0 462 4`；OnePlusOSS b 分支 `pineapple-qupv3.dtsi` 一致；`0xa94000` 是 disabled I2C/SPI | UEFI 可用性、寄存器宽度、时钟、物理串口/引脚 | DT 地址/中断归属已闭环；仍需 UEFI Shell 串口日志验证，不把 Linux DT 直接当 SPCR/DBG2 |
+| DSDT | 8 个 CPU 与 PCIe0 最小 ASL 候选，已随 `2e2326d` 推送 | UFS/USB/MDSS/SPMI/热、CPU `_MAT`/电源方法、PCIe `_PRT`/资源 | 先由 Actions 编译，再按 UEFI DSDT/PCIe 枚举修正 |
 | 内存地图 | DT `/memory` 与 reserved-memory 快照 | UEFI `GetMemoryMap` | 不把 Android DT 内存图直接当 Windows 内存图 |
 
 ## 3.1 本地 TDL 候选文件

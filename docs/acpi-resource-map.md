@@ -48,7 +48,9 @@
 ### 1.3 调试串口
 
 - DT `chosen/stdout-path`：`/soc/qcom,qupv3_2_geni_se@8c0000/qcom,qup_uart@89c000:115200n8`。
-- 这是 **[DT 已解析]** 的候选 SPCR/DBG2 串口；物理调试引脚、电平、是否可在 UEFI 阶段使用仍需硬件/UEFI 日志确认。
+- 本机解压 DT 中该节点存在且 `status="okay"`：`compatible="qcom,geni-debug-uart"`、`reg=<0x89c000 0x4000>`、`interrupts=<0 462 4>`；OnePlusOSS `sm8650_b_16.0.0_pad_pro` 的 `pineapple-qupv3.dtsi` 与之一致。
+- `0xa94000` 在本机 DT 中是 `qcom,i2c-geni`/`qcom,spi-geni` 的 disabled 节点，不是调试 UART；第三方资料中的 `0xa94000/0x186` 不采纳。
+- 这是 **[DT 已解析]** 的候选 SPCR/DBG2 串口；物理调试引脚、电平、时钟和 UEFI 阶段可用性仍需硬件/UEFI 日志确认。
 - 当前 Android `console=ttynull`，因此不能仅凭 Android 控制台判断 UART 已在系统侧启用。
 
 ### 1.4 PSCI 注意事项
@@ -272,7 +274,7 @@ PMIC、电池、充电、按键、RTC、看门狗和 SPMI 中断仍需在阶段 
 | `MCFG` | PCIe0 ECAM `0x60100000/0x100000`；PCIe1 disabled | 仅 PCIe0 候选，需枚举验证 |
 | `IORT` | Apps SMMU `0x15000000`、GPU SMMU `0x3da0000`、ITS、PCIe root complex | stream ID/映射未提取完，暂不生成最终表 |
 | `DSDT/SSDT` | 8 个 CPU 候选、PCIe0 候选；UFS/USB/MDSS/SPMI/热仍待门控 | 已有编译候选，未验证可启动 |
-| `SPCR/DBG2` | 候选 UART `0x89c000`，115200n8 | 物理 UART/UEFI 可用性待验证 |
+| `SPCR/DBG2` | UART `0x89c000/0x4000`、SPI 462、`qcom,geni-debug-uart`，本机节点 okay；`0xa94000` 为 disabled I2C/SPI | 物理 UART/UEFI 可用性、时钟和寄存器宽度待验证 |
 | `BGRT` | 开机画面保留区 `splash_region` | 后期可选，不进最小启动集 |
 
 ---

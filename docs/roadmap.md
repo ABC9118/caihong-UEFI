@@ -27,10 +27,12 @@
 - [x] 建立最小 ASL 编译冒烟骨架与 `acpi-check.yml`；`7d9f183` 已由用户确认 Actions 构建成功
 - [x] 阶段 1B 候选字段表：`acpi/candidates/acpi-candidate-fields.csv`、`acpi/candidates/iort-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`（已随 `f9e0e75` 推送）
 - [x] 阶段 1B：MADT/GTDT/FADT/MCFG generic TDL 编译候选已随 `f9e0e75` 推送；用户反馈 Actions #4 已完成，最终编译状态以 Actions 页面为准
-- [~] 阶段 1B：DSDT 已写入 8 个 CPU 与 PCIe0 最小 ASL 候选（本地未提交）；完整 UFS/USB/MDSS/SPMI/热设备 AML 与 UEFI/真机门控后的表值修正仍待完成
-- [ ] 阶段 1C：Mu-Silicium 诊断 UEFI 覆盖层与 GitHub Actions 构建方案
+- [x] 阶段 1B：DSDT 已写入 8 个 CPU 与 PCIe0 最小 ASL 候选并随 `2e2326d` 推送，用户确认 Actions 绿灯无报错；完整 UFS/USB/MDSS/SPMI/热设备 AML 与 UEFI/真机门控后的表值修正仍待完成
+- [x] 公开源码首轮审计：`docs/upstream-source-audit.md`，覆盖 `Osilvfe/caihong-linux-rootfs`、`Osilvfe/linux@caihong-v7.3`、`Axiang-dev/uefi-caihong`、`yake1145141/caihong-uefi-bringup` 等来源（本地文档待推送）
+- [x] OnePlusOSS 官方源码首轮审计：`kernel_manifest/oneplus_pad_pro_b.xml` 锁定 `oneplus/sm8650_b_16.0.0_pad_pro` 三个官方仓库；已核对 caihong overlay、UART `0x89c000`、PCIe0 窗口/映射、Apps/GPU SMMU（本地文档待推送）
+- [ ] 阶段 1C：Mu-Silicium 诊断 UEFI 覆盖层与 GitHub Actions 构建方案；参考 `Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup`，但不直接复制专有二进制或第三方 AML
 - [x] Gunyah guest 路线 G1/G2 只读盘点：RM RPC、运行时模块、VM 状态、secured 配置、内存/分区/资源借用，见 `docs/gunyah-route-evidence.md`
-- [x] Gunyah G3 静态对照初稿：`docs/gunyah-g3-static-analysis.md`，已形成 P1/P2 启动路径、guest 资源矩阵与 G4 取证门（本地未提交）
+- [x] Gunyah G3 静态对照初稿：`docs/gunyah-g3-static-analysis.md`，已形成 P1/P2 启动路径、guest 资源矩阵与 G4 取证门（已随 `f9e0e75` 推送）
 - [ ] Gunyah G4：在单独授权下做 fastboot/分区只读取证，闭环 secured loader、RM 协议、`vm-bootsys` 镜像格式与资源授权
 
 退出条件：方案文档经用户确认；没有本地构建，没有刷写。

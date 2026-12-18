@@ -1,10 +1,10 @@
 # caihong UEFI/ACPI 适配阶段 1 方案（本地草案）
 
-> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`）；`7d9f183` 已由用户确认 Actions 绿灯，`f9e0e75` 对应 Actions #4 已由用户反馈完成；DSDT CPU/PCIe0 最小候选为本地未提交更新；尚未刷写**。
+> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`、`2e2326d`）；`7d9f183`、`f9e0e75` 对应 Actions #4、`2e2326d` 均已由用户确认绿灯无报错；OnePlusOSS 官方源码审计见 [`upstream-source-audit.md`](./upstream-source-audit.md)；尚未刷写**。
 > 日期：2026-12-18。
 > 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，3000×2120 LCD，16GB，UFS。
 > 阶段 1A 策展表：[`acpi-resource-map.md`](./acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
-> 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；Gunyah G1/G2 证据：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)；G3 静态对照：[`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `65-boot-dtbo-export.txt`。
+> 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；Gunyah G1/G2 证据：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)；G3 静态对照：[`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；公开源码审计：[`upstream-source-audit.md`](./upstream-source-audit.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `65-boot-dtbo-export.txt`。
 > 本方案只定义只读调研、静态 ACPI、GitHub Actions 构建和真机测试门；任何刷写/分区/Windows 启动都必须另行明确授权。
 
 ---
@@ -32,7 +32,11 @@
 | `DianKuang0120/giulia-acpi-archive` | SM8650 ACPI 表修复清单：GICC 长度、GICR stride、ITS 类型、GTDT NEL2、FADT 标志 | 从 SM8635 继承的具体表值和 `giulia` 专属 AML |
 | `WOA-Project/windows_silicon_qcom_lanai` | 官方 SM8650/Lanai BSP 的驱动/组件命名、资源线索、NTDBG 调试文档 | 不完整的功能状态，不能作为 `caihong` 可启动 UEFI 或现成驱动包 |
 | `SharkyWoA/SharkyWoA-sheng` | 平板 WOA 工程结构、UEFI/ACPI/驱动/安装器/Release 组织、GPT 保护和 Actions 思路 | SM8550/Adreno 740 的 ACPI、GPU 驱动和安装脚本不能直接用于 SM8650 |
+| `OnePlusOSS/kernel_manifest` + `android_kernel_common_oneplus_sm8650`、`android_kernel_oneplus_sm8650`、`android_kernel_modules_and_devicetree_oneplus_sm8650` | 官方 `oneplus/sm8650_b_16.0.0_pad_pro` 分支、caihong overlay、PCIe/UART/SMMU/GIC/定时器等 Android 内核视角证据 | Android/Linux 源码不是 Windows ACPI/驱动；只做事实核对，不复制 GPL 源码或二进制 |
 | `Osilvfe/out_tree_module`、`Lenovo-Yoga-Tab-Plus/linux-lapis` | `caihong` 同机 Linux DT、相机、面板、触摸、USB、音频等资源交叉验证 | Linux 驱动/DTSI 不是 Windows ACPI 或 Windows 驱动 |
+| `Osilvfe/caihong-linux-rootfs`、`Osilvfe/linux@caihong-v7.3` | Linux rootfs/内核、DTS/defconfig、UFS/显示/触摸/USB/Gunyah 等硬件存在性旁证 | Linux 驱动和 DTS 不能替代 Windows ACPI/驱动；第三方状态未在本机复现 |
+| `Axiang-dev/uefi-caihong` | Mu-Silicium `caihongPkg`、boot image 配置、BDS 菜单、`fastboot boot` 与二进制补丁方法学 | 专有原厂 `.efi` 未经许可不直接入库；其 UEFI 可进菜单不等于 Windows 可启动 |
+| `yake1145141/caihong-uefi-bringup` | UEFI/ACPI 失败地图、硬件矩阵、ABL 内存图、恢复流程和 ACPI 补丁对照 | 第三方纸面/编译候选不能覆盖本机 DT 与 UEFI 门控；MADT/GICR/UART 等冲突需独立验证 |
 
 参考来源：
 
@@ -41,8 +45,16 @@
 - <https://github.com/DianKuang0120/giulia-acpi-archive>
 - <https://github.com/WOA-Project/windows_silicon_qcom_lanai>
 - <https://github.com/SharkyWoA/SharkyWoA-sheng>
+- <https://github.com/OnePlusOSS/kernel_manifest/blob/main/oneplus_pad_pro_b.xml>
+- <https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8650>
+- <https://github.com/OnePlusOSS/android_kernel_oneplus_sm8650>
+- <https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8650>
 - <https://github.com/Osilvfe/out_tree_module>
 - <https://github.com/Lenovo-Yoga-Tab-Plus/linux-lapis>
+- <https://github.com/Osilvfe/caihong-linux-rootfs>
+- <https://github.com/Osilvfe/linux>
+- <https://github.com/Axiang-dev/uefi-caihong>
+- <https://github.com/yake1145141/caihong-uefi-bringup>
 
 ---
 
@@ -58,7 +70,7 @@
 | CPU | 2×A520 + 5×A720 + 1×X4；`cpu@0..7` DT reg 为 `0x000..0x700` | DT reg 不能直接等同于 MADT MPIDR；需对照上游 SM8650 DTS/PSCI/UEFI 启动日志 |
 | GIC | GICD `0x17100000/0x10000`；GICR `0x17180000/0x200000`；PDC `0xb220000/0x10000` | DT `redistributor-stride` 已显式为 `0x40000`，8×`0x40000` 与 GICR 长度闭合；ACPI/UEFI 仍需验证 |
 | ITS | `/soc/interrupt-controller@17100000/msi-controller@17140000`，基址 `0x17140000` | MADT ITS 结构必须是 GIC ITS，不是 MSI Frame；IORT/ITS 映射需与 PCIe 一起验证 |
-| 定时器 | 架构定时器节点 `arm,armv8-timer`；早期记录 `0x17421000` | GTDT 需确认 NEL2、Always-On 和中断号，不能照抄 giulia 的 26 |
+| 定时器 | 架构定时器 `arm,armv8-timer` 19.2MHz；`/soc/timer@17420000` 为 `arm,armv7-timer-mem`，frame0 `0x17421000/0x1000` 启用，raw SPI 8/6（候选 GIC 40/38），其余 frame 多为 disabled；`gh-qtimer@17425000` raw IRQ10 | GTDT 需确认 NEL2、Always-On、memory-mapped frame 中断/flags，不能照抄 giulia 的 26 或第三方 GTDT |
 | 内存 | `MemTotal 15,894,320 kB`；大量 Gunyah/TZ/ADSP/CDSP/MPSS/相机/GPU/显示保留区 | UEFI 内存地图必须排除 `no-map`；reusable 池早期也按保留处理 |
 | CMA | `/proc/meminfo` CmaTotal `618,496 kB`、CmaFree `244 kB`；DT `linux,cma` 声明 32MiB | 口径差异未闭环，不能把 CMA 全当普通 RAM；debugfs CMA 节点当前为空 |
 | Apps SMMU | `0x15000000/0x100000` | IORT/SMMU stream ID 需从 DT `stream-id`/`iommu` 节点逐项提取 |
@@ -106,15 +118,15 @@
 - [~] `FADT`：本地 TDL 已写修订 6、HW_REDUCED 候选和 276 字节主体；PSCI、`ARM_BOOT_ARCH`、电源/睡眠标志仍待 SMCCC/UEFI 验证。
 - [~] `MCFG`：本地 TDL 仅写 PCIe0 segment 0/ECAM 候选；PCIe1 不加入，最终 bus/ECAM 必须由 UEFI/live PCIe 枚举确认。
 - [~] `IORT`：已在 `acpi/candidates/iort-candidate-fields.csv` 整理 Apps SMMU、ITS、PCIe0 iommu/msi-map、USB/UFS/GPU 线索；节点类型、flags 和最终映射仍待 UEFI IORT dump。
-- [~] `DSDT` 最小集：已写入 8 个 CPU 与 PCIe0 编译候选（本地未提交）；GIC/定时器由 MADT/GTDT 承担，SMMU 由 IORT 承担；UFS、USB、MDSS/GOP、SPMI/PMIC、电池/热仍待 HID/控制方法/UEFI 门控。
+- [~] `DSDT` 最小集：8 个 CPU 与 PCIe0 编译候选已随 `2e2326d` 推送；GIC/定时器由 MADT/GTDT 承担，SMMU 由 IORT 承担；UFS、USB、MDSS/GOP、SPMI/PMIC、电池/热仍待 HID/控制方法/UEFI 门控。
 - [~] GitHub Actions 已编译 ASL/TDL 并上传 AML artifact；反编译结果和校验摘要仍待后续加入。
 
 ### 1C. Mu-Silicium 诊断 UEFI
 
 目标：构建可下载但不自动刷写的诊断镜像。
 
-- [ ] 在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码。
-- [ ] 先对照 `LanaiPkg`、`giuliaPkg` 和 `rm9` 的平台初始化，整理时钟、电源、PCIe、UFS、显示、USB、SPMI、看门狗差异。
+- [ ] 在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码；参考边界见 [`upstream-source-audit.md`](./upstream-source-audit.md)。
+- [ ] 先对照 `LanaiPkg`、`giuliaPkg`、`rm9`、`Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup` 的平台初始化，整理时钟、电源、PCIe、UFS、显示、USB、SPMI、看门狗差异。
 - [ ] 第一版 UEFI 只做：串口/文件日志、GOP framebuffer、UEFI Shell、内存地图、PSCI/CPU 诊断、GIC/定时器诊断。
 - [ ] GitHub Actions 官方源构建，上传 `Mu-caihong-*.img/.elf` 和构建日志；禁止本地或 VM 构建。
 - [ ] 镜像命名和产物说明必须明确“未验证、禁止直接刷入”。
