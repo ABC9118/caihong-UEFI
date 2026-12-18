@@ -50,7 +50,7 @@ jobs:
             mkdir -p "$outdir"
             (
               cd "$outdir"
-              iasl -v "../../../acpi/asl/${base}.asl"
+              iasl "../../../acpi/asl/${base}.asl"
             )
           done
           find build/acpi -type f -name '*.aml' -print
