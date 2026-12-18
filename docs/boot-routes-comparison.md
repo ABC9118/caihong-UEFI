@@ -57,7 +57,7 @@
 ### 2.5 阶段门
 
 1. **1A 资源冻结**：设备树、真机中断/iomem、boot/dtbo 导出、内存和保留区已完成。
-2. **1B 静态 ACPI 骨架**：DSDT ASL 冒烟骨架 + MADT/GTDT/FADT/MCFG generic TDL 候选 + GitHub Actions `iasl`/`iasl -G` 校验。
+2. **1B 静态 ACPI 骨架**：DSDT ASL 最小 CPU/PCIe0 候选 + MADT/GTDT/FADT/MCFG generic TDL 候选 + GitHub Actions `iasl`/`iasl -G` 校验。
 3. **1C Mu-Silicium 诊断 UEFI**：只做 Shell/GOP/日志/内存地图/GIC/定时器诊断，不自动刷写。
 4. **1D 真机 PE 门控**：备份、独立槽位、值守、EDL 恢复路径就绪后，先 UEFI Shell/GOP，再 WinPE。
 5. **1E Windows 内核与驱动**：WinPE 可启动后再处理 KEP、BCD、IORT、早期驱动和外设。
@@ -163,9 +163,9 @@
 
 ## 6. 建议的下一步
 
-1. **阶段 1B 冒烟 CI 已恢复**：`7d9f183` 修复 OEM ID 与 AML 输出前缀后，用户已确认 Actions 构建成功；MADT/GTDT/FADT/MCFG generic TDL 候选为本地未提交更新。
+1. **阶段 1B 冒烟 CI 已恢复**：`7d9f183` 修复 OEM ID 与 AML 输出前缀后用户已确认绿灯；`f9e0e75` 已推送 MADT/GTDT/FADT/MCFG TDL、IORT 候选和 G1/G2/G3 文档，用户反馈 Actions #4 已完成，最终状态以 Actions 页面为准。
 2. **G1/G2/G3 只读与静态对照已完成本地初稿**：证据见 [`gunyah-route-evidence.md`](./gunyah-route-evidence.md)，G3 对照见 [`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；下一步是 G4 只读取证（需单独授权）和继续静态源码对照。
-3. **阶段 1B 下一步**：推送后由 Actions 编译 `acpi/tdl/*.tdl`；随后补 DSDT 最小设备 AML，并按 UEFI MADT/GTDT/FADT/MCFG dump 修正 GICR、MPIDR、ITS、PCIe ECAM、PSCI/IORT 等待验证项。
+3. **阶段 1B 下一步**：DSDT 已在本地写入 8 个 CPU 与 PCIe0 最小 ASL 候选，等待推送后由 Actions 编译；随后按 UEFI MADT/GTDT/FADT/MCFG/IORT dump 修正 GICR、MPIDR、ITS、PCIe ECAM、PSCI/IORT 等待验证项，并补 UFS/USB/MDSS/SPMI/热设备 AML。
 4. 任何真机刷写、测试槽位切换、Windows PE 启动、UFS/GPT 写操作、`hyp/pvmfw/vm-bootsys` 导出或修改都必须等待单独明确授权。
 
 ## 7. 参考来源

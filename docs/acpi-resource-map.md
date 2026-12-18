@@ -271,7 +271,7 @@ PMIC、电池、充电、按键、RTC、看门狗和 SPMI 中断仍需在阶段 
 | `FADT` | `HW_REDUCED_ACPI`、ARM boot architecture、PSCI 候选；无 legacy PM block | PSCI 节点缺失，需 UEFI/SMCCC 验证 |
 | `MCFG` | PCIe0 ECAM `0x60100000/0x100000`；PCIe1 disabled | 仅 PCIe0 候选，需枚举验证 |
 | `IORT` | Apps SMMU `0x15000000`、GPU SMMU `0x3da0000`、ITS、PCIe root complex | stream ID/映射未提取完，暂不生成最终表 |
-| `DSDT/SSDT` | CPU 容器、GIC/定时器、UFS、USB、PCIe0、MDSS/GOP、SPMI/热占位 | 未生成 AML |
+| `DSDT/SSDT` | 8 个 CPU 候选、PCIe0 候选；UFS/USB/MDSS/SPMI/热仍待门控 | 已有编译候选，未验证可启动 |
 | `SPCR/DBG2` | 候选 UART `0x89c000`，115200n8 | 物理 UART/UEFI 可用性待验证 |
 | `BGRT` | 开机画面保留区 `splash_region` | 后期可选，不进最小启动集 |
 
@@ -302,11 +302,11 @@ PMIC、电池、充电、按键、RTC、看门狗和 SPMI 中断仍需在阶段 
 
 ### 7.3 阶段 1B 当前进展
 
-- `acpi/asl/DSDT.asl` 保留为空 `DefinitionBlock` 编译冒烟骨架；MADT/GTDT/FADT/MCFG 已迁移到 `acpi/tdl/`，以 generic TDL 候选形式写入。
-- `.github/workflows/acpi-check.yml` 已在 GitHub Actions 官方 `ubuntu-latest` 源安装 `acpica-tools`，执行 CSV 校验、`iasl` 编译 ASL、`iasl -G` 编译 TDL 和 AML artifact 上传；`7d9f183` 已由用户确认绿灯。
-- 已新增 `acpi/candidates/acpi-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`，把候选字段、证据和 UEFI 验证门结构化。
-- 本地静态宽度校验通过：MADT 760 字节、GTDT 96 字节、FADT 276 字节、MCFG 60 字节；这不是 `iasl` 编译结果，最终仍以 GitHub Actions 为准。
-- 第一版仍不生成可刷写 UEFI，不碰分区，不创建 Release；TDL 候选不是可启动 ACPI 表。
+- `acpi/asl/DSDT.asl` 已从空骨架推进为 8 个 CPU 与 PCIe0 最小 ASL 候选（本地未提交）；MADT/GTDT/FADT/MCFG 已迁移到 `acpi/tdl/`，以 generic TDL 候选形式写入并随 `f9e0e75` 推送。
+- `.github/workflows/acpi-check.yml` 已在 GitHub Actions 官方 `ubuntu-latest` 源安装 `acpica-tools`，执行 CSV 校验、`iasl` 编译 ASL、`iasl -G` 编译 TDL 和 AML artifact 上传；`7d9f183` 已由用户确认绿灯，`f9e0e75` 对应 Actions #4 已由用户反馈完成，最终状态以 Actions 页面为准。
+- 已新增 `acpi/candidates/acpi-candidate-fields.csv`、`acpi/candidates/iort-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`，把候选字段、证据和 UEFI 验证门结构化。
+- 本地静态宽度校验通过：MADT 760 字节、GTDT 96 字节、FADT 276 字节、MCFG 60 字节；DSDT 仅做括号/CPU/窗口粗检；这些都不是 `iasl` 编译结果，最终仍以 GitHub Actions 为准。
+- 第一版仍不生成可刷写 UEFI，不碰分区，不创建 Release；DSDT/TDL 候选不是可启动 ACPI 表。
 
 ---
 

@@ -1,6 +1,6 @@
 # caihong UEFI/ACPI 适配阶段 1 方案（本地草案）
 
-> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`）；`7d9f183` 已由用户确认 Actions 绿灯；MADT/GTDT/FADT/MCFG TDL 候选、G1/G2/G3 Gunyah 补充与阶段 1B 候选表为本地未提交更新；尚未刷写**。
+> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`）；`7d9f183` 已由用户确认 Actions 绿灯，`f9e0e75` 对应 Actions #4 已由用户反馈完成；DSDT CPU/PCIe0 最小候选为本地未提交更新；尚未刷写**。
 > 日期：2026-12-18。
 > 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，3000×2120 LCD，16GB，UFS。
 > 阶段 1A 策展表：[`acpi-resource-map.md`](./acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
@@ -99,14 +99,14 @@
 
 目标：先在 GitHub Actions 中完成可编译、可校验的最小表集，不涉及刷写。
 
-- [x] 建立 `DSDT` 空 `DefinitionBlock` 冒烟骨架与 `MADT/GTDT/FADT/MCFG` generic TDL 候选，并接入 GitHub Actions。
+- [x] 建立 DSDT 初版空 `DefinitionBlock` 冒烟骨架与 `MADT/GTDT/FADT/MCFG` generic TDL 候选，并接入 GitHub Actions；后续 DSDT CPU/PCIe0 候选见下条。
 - [x] 建立 `acpi/candidates/acpi-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`，冻结候选字段、证据和验证门。
 - [~] `MADT/APIC`：本地 TDL 已写 8 个 GICC 候选、GICD、GICR、GIC ITS；待 Actions 编译，并按 UEFI MADT dump 修正长度、UID、enabled、GICR 归属和 ITS 类型。
 - [~] `GTDT`：本地 TDL 已写架构定时器 GSI 候选；Always-On 标志和 NEL2 必须以 caihong/UEFI/上游证据为准。
 - [~] `FADT`：本地 TDL 已写修订 6、HW_REDUCED 候选和 276 字节主体；PSCI、`ARM_BOOT_ARCH`、电源/睡眠标志仍待 SMCCC/UEFI 验证。
 - [~] `MCFG`：本地 TDL 仅写 PCIe0 segment 0/ECAM 候选；PCIe1 不加入，最终 bus/ECAM 必须由 UEFI/live PCIe 枚举确认。
 - [~] `IORT`：已在 `acpi/candidates/iort-candidate-fields.csv` 整理 Apps SMMU、ITS、PCIe0 iommu/msi-map、USB/UFS/GPU 线索；节点类型、flags 和最终映射仍待 UEFI IORT dump。
-- [ ] `DSDT` 最小集：CPU 容器、GIC/定时器、SMMU、UFS、PCIe、USB、MDSS/GOP、SPMI/PMIC、电池/热占位；先不追求完整外设。
+- [~] `DSDT` 最小集：已写入 8 个 CPU 与 PCIe0 编译候选（本地未提交）；GIC/定时器由 MADT/GTDT 承担，SMMU 由 IORT 承担；UFS、USB、MDSS/GOP、SPMI/PMIC、电池/热仍待 HID/控制方法/UEFI 门控。
 - [~] GitHub Actions 已编译 ASL/TDL 并上传 AML artifact；反编译结果和校验摘要仍待后续加入。
 
 ### 1C. Mu-Silicium 诊断 UEFI
@@ -199,7 +199,7 @@ $adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
 ## 7. 等待用户决策的点
 
 1. ~~是否批准进入 1A 只读 DTB/设备树导出与结构化资源表阶段？~~ 已完成 `/proc/device-tree` 只读导出、解析、真机交叉验证，以及 `boot_b/dtbo_b` 只读导出和 DTBO 提取。
-2. ~~是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**？~~ 初版已推送；`7d9f183` 已由用户确认 Actions 绿灯；MADT/GTDT/FADT/MCFG TDL 候选和候选字段表已在本地整理，尚未随其它文件提交。
+2. ~~是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**？~~ 初版已推送；`7d9f183` 已由用户确认 Actions 绿灯，`f9e0e75` 已推送 TDL/IORT/Gunyah 文档，Actions #4 已由用户反馈完成；DSDT CPU/PCIe0 候选仍在本地等待推送。
 3. 路线决策：**不锁死单一路线**；原生 Mu-Silicium/UEFI + ACPI 作为主线前置资产，Gunyah guest 路线已完成 G3 静态对照初稿，下一步是 G4 只读取证（需单独授权）和继续源码对照。
 4. 后续是否允许在完成备份和救砖方案后，于独立 A/B 测试槽位进行 UEFI Shell/WinPE 真机测试？仍待明确授权。
 5. `caihong-woa` 当前保持私有，直到首个可验证 Release；如后续需要公开仓库，再单独确认。

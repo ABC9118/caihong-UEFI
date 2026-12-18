@@ -1,6 +1,6 @@
 # caihong 阶段 1B ACPI 候选字段表
 
-> 状态：**本地草案，尚未提交/推送；已写入 generic TDL 编译候选，仍不是可启动 ACPI 表**。
+> 状态：**MADT/GTDT/FADT/MCFG TDL 与 IORT 候选已随 `f9e0e75` 推送；DSDT CPU/PCIe0 最小候选为本地未提交更新；所有候选仍不是可启动 ACPI 表**。
 > 日期：2026-12-18。
 > 机器可读表：[`../acpi/candidates/acpi-candidate-fields.csv`](../acpi/candidates/acpi-candidate-fields.csv)。
 > 上游证据：[`acpi-resource-map.md`](./acpi-resource-map.md)、[`acpi/resource-map.csv`](../acpi/resource-map.csv)、[`acpi/memory-map.csv`](../acpi/memory-map.csv)。
@@ -15,7 +15,7 @@
 - 当前状态；
 - 进入 ASL 生成前必须通过的验证门。
 
-当前 `acpi/asl/DSDT.asl` 仍是空 `DefinitionBlock` 冒烟骨架；MADT/GTDT/FADT/MCFG 已在 `acpi/tdl/` 中写成 generic TDL 候选，由 GitHub Actions 使用 `iasl -G` 编译。这些文件只验证表结构、字段宽度、CI 和 artifact 输出，不代表 MADT/GTDT/FADT/MCFG 已可用于 Windows 启动。
+当前 `acpi/asl/DSDT.asl` 已包含 8 个 CPU 与 PCIe0 最小 ASL 候选；MADT/GTDT/FADT/MCFG 已在 `acpi/tdl/` 中写成 generic TDL 候选，由 GitHub Actions 使用 `iasl -G` 编译。这些文件只验证表结构、字段宽度、CI 和 artifact 输出，不代表 DSDT/MADT/GTDT/FADT/MCFG 已可用于 Windows 启动。
 
 状态口径：
 
@@ -95,7 +95,7 @@ PCIe1 在 DT 中为 `status="disabled"`，第一版 MCFG/IORT 不加入。
 | MCFG | PCIe0 segment 0、ECAM、窗口、PCIe1 排除；`acpi/tdl/MCFG.tdl` | UEFI MCFG、live PCIe 枚举、bus number | 先由 Actions 编译 PCIe0 候选，再与 IORT 联调 |
 | IORT | Apps SMMU、PCIe0 stream/MSI map、GPU SMMU 占位 | 全量 stream ID、SMMU 模型、ITS 映射 | 从 DT 批量提取并与参考 IORT 对比 |
 | SPCR/DBG2 | UART `0x89c000`、115200n8 | 物理串口、UEFI 可用性、寄存器尺寸 | UEFI Shell 串口日志验证 |
-| DSDT | 仅空 `DefinitionBlock` 冒烟骨架 | CPU/GIC/定时器/UFS/USB/PCIe/显示/SPMI/热 | 等基础表门控后再写设备 AML |
+| DSDT | 8 个 CPU 与 PCIe0 最小 ASL 候选（本地未提交） | UFS/USB/MDSS/SPMI/热、CPU `_MAT`/电源方法、PCIe `_PRT`/资源 | 先由 Actions 编译，再按 UEFI DSDT/PCIe 枚举修正 |
 | 内存地图 | DT `/memory` 与 reserved-memory 快照 | UEFI `GetMemoryMap` | 不把 Android DT 内存图直接当 Windows 内存图 |
 
 ## 3.1 本地 TDL 候选文件
@@ -119,6 +119,16 @@ PCIe1 在 DT 中为 `status="disabled"`，第一版 MCFG/IORT 不加入。
 
 `qcom,qsmmu-v500` 到标准 IORT SMMU 节点类型的映射、SMMU/ITS flags、PCIe RC 内存属性和 named component 是否进入 IORT，均必须等待 UEFI IORT dump、参考 SM8650 表和真机 PCIe/SMMU 枚举。
 
+### 3.3 DSDT 最小 ASL 候选
+
+`acpi/asl/DSDT.asl` 已从空骨架推进为编译候选：
+
+- `\_SB.CPU0..CPU7`：`_HID=ACPI0007`、`_UID=0..7`、`_STA=0xF`，UID 与 MADT GICC 候选对齐；
+- `\_SB.PCI0`：`_HID=PNP0A08`、`_CID=PNP0A03`、`_UID=0`，`_CRS` 包含 bus 0–255、32-bit MEM `0x60200000/0x100000` 和 64-bit prefetchable 候选窗口 `0x60300000/0x03d00000`；
+- UFS、USB、MDSS/GOP、SPMI/PMIC、热和电池暂不写入，避免在 HID、控制方法和资源门未闭环时制造伪完整 AML。
+
+该 DSDT 只用于 Actions 语法/AML 编译和后续 diff；`_CRS`、CPU `_STA`、PCIe 资源和最终设备拓扑均不能视为 Windows 可启动配置。
+
 ## 4. 进入 ASL 生成前的最小验证门
 
 1. **UEFI 诊断输出**：MADT、GTDT、FADT、MCFG、IORT、SPCR/DBG2 的固件 dump 或参考 SM8650 平台表。
@@ -132,6 +142,6 @@ PCIe1 在 DT 中为 `status="disabled"`，第一版 MCFG/IORT 不加入。
 ## 5. 禁止事项
 
 - 不把 `rm9`、`giulia`、`lanai` 或 `sheng` 的具体 AML/地址直接复制到 `caihong`。
-- 不把空 `DefinitionBlock` 骨架宣称为可启动 ACPI。
+- 不把最小 DSDT/TDL 编译候选宣称为可启动 ACPI。
 - 不在本地运行 `iasl` 或构建 UEFI；编译和构建继续走 GitHub Actions。
 - 不因为 DT 中存在某个节点就认定 Windows 驱动或 UEFI 平台代码已可用。

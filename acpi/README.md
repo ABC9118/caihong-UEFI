@@ -4,7 +4,7 @@
 
 ## 目录
 
-- `asl/DSDT.asl`：ASL 编译冒烟骨架；当前为空 `DefinitionBlock`，**不是可启动 DSDT**。
+- `asl/DSDT.asl`：ASL 编译候选；当前包含 8 个 CPU 与 PCIe0 最小设备占位，**不是可启动 DSDT**。
 - `tdl/`：MADT/GTDT/FADT/MCFG 的 generic TDL 编译候选，使用 `iasl -G` 编译；只用于验证表结构、字段宽度和 CI，**不是可启动 ACPI 表**。
 - `resource-map.csv`：阶段 1A 从真机 `/proc/device-tree` 解析出的 DT 属性快照，共 8156 行。
 - `memory-map.csv`：`/memory` 与 `reserved-memory` 解码快照，共 70 行（14 条 `/memory`、41 条 named reserved-memory、15 条 size-only）。
