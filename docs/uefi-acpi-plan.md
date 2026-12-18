@@ -1,0 +1,204 @@
+# caihong UEFI/ACPI 适配阶段 1 方案（本地草案）
+
+> 状态：**阶段 1A 本地只读解析已完成；尚未推送、尚未构建、尚未刷写**。
+> 日期：2026-12-18。
+> 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，3000×2120 LCD，16GB，UFS。
+> 阶段 1A 策展表：[`acpi-resource-map.md`](./acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
+> 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `65-boot-dtbo-export.txt`。
+> 本方案只定义只读调研、静态 ACPI、GitHub Actions 构建和真机测试门；任何刷写/分区/Windows 启动都必须另行明确授权。
+
+---
+
+## 1. 推荐路线
+
+### 1.1 总体判断
+
+`caihong` 与红魔 9 Pro `rm9`、一加 Ace 5 `giulia` 同为 SM8650/Pineapple，CPU/GIC/UFS/PCIe/WCN7850 等平台资源高度同源，但设备形态、面板、触摸、音频、相机、PMIC 资源和启动链不同，不能直接刷入 `rm9` 或 `giulia` 镜像。
+
+建议采用“**静态 ACPI 先行 + Mu-Silicium 诊断 UEFI 跟进 + 真机 PE 门控**”的路线：
+
+1. 先把 `caihong` 的 DT/真机资源冻结成 ACPI 资源表和差异表。
+2. 在 GitHub Actions 中做 ASL 编译、表校验和 Mu-Silicium 诊断镜像构建；本地不构建。
+3. 第一阶段只追求 UEFI Shell / GOP 帧缓冲 / WinPE 诊断，不直接安装完整 Windows。
+4. 只有在看门狗、温度、电池、GPT 保护、回滚和救砖路径验证后，才允许尝试 Windows 内核启动。
+5. 驱动按“显示/触摸 → UFS → USB → Wi-Fi/BT → 音频 → 传感器/电源 → 相机”的顺序推进。
+
+### 1.2 参考仓库复用边界
+
+| 参考 | 可复用内容 | 不能直接照搬的内容 |
+|---|---|---|
+| `0Re0-8192/rm9-windows-arm64` | 同 SoC 已启动 Windows 的方法学；MuChain 平台初始化思路；UFS 写保护、看门狗、电池/温度、PCIe/WLAN、USB 链路、GPT 事故与安全教训 | 红魔手机专属偏移、Gunyah guest 假设、PMIC/触摸/电池参数、脚本和设备唯一数据 |
+| `Stvev25/giulia-uefi-acpi` | Mu-Silicium + ACPI 工作流；MADT/FADT/GTDT 排错记录；GitHub Actions 矩阵；KEP/UID/FADT 诊断脚本 | `giulia` 的 DSDT、PCIe/UFS 映射、CPU MPIDR、KEP 补丁和未解决的内核挂起结论 |
+| `DianKuang0120/giulia-acpi-archive` | SM8650 ACPI 表修复清单：GICC 长度、GICR stride、ITS 类型、GTDT NEL2、FADT 标志 | 从 SM8635 继承的具体表值和 `giulia` 专属 AML |
+| `WOA-Project/windows_silicon_qcom_lanai` | 官方 SM8650/Lanai BSP 的驱动/组件命名、资源线索、NTDBG 调试文档 | 不完整的功能状态，不能作为 `caihong` 可启动 UEFI 或现成驱动包 |
+| `SharkyWoA/SharkyWoA-sheng` | 平板 WOA 工程结构、UEFI/ACPI/驱动/安装器/Release 组织、GPT 保护和 Actions 思路 | SM8550/Adreno 740 的 ACPI、GPU 驱动和安装脚本不能直接用于 SM8650 |
+| `Osilvfe/out_tree_module`、`Lenovo-Yoga-Tab-Plus/linux-lapis` | `caihong` 同机 Linux DT、相机、面板、触摸、USB、音频等资源交叉验证 | Linux 驱动/DTSI 不是 Windows ACPI 或 Windows 驱动 |
+
+参考来源：
+
+- <https://github.com/0Re0-8192/rm9-windows-arm64>
+- <https://github.com/Stvev25/giulia-uefi-acpi>
+- <https://github.com/DianKuang0120/giulia-acpi-archive>
+- <https://github.com/WOA-Project/windows_silicon_qcom_lanai>
+- <https://github.com/SharkyWoA/SharkyWoA-sheng>
+- <https://github.com/Osilvfe/out_tree_module>
+- <https://github.com/Lenovo-Yoga-Tab-Plus/linux-lapis>
+
+---
+
+## 2. 本机已核实的 UEFI/ACPI 基础资源
+
+以下为安卓 DT、`/proc/iomem`、sysfs 和只读 ADB 探测得到的证据；标注“候选”的项目仍需上游 DTS、UEFI 或真机启动日志确认。
+
+> 2026-12-18 阶段 1A 后，本表为早期摘要；若与 [`acpi-resource-map.md`](./acpi-resource-map.md) 或 `64-dt-live-crosscheck.txt` 冲突，以策展表和真机交叉验证为准。重点修正：活动 SPMI 为 `c42d000`（`c432000` disabled）、PCIe0 `ranges` 已解码、DT SPI 到 GIC 硬件号按 +32 转换、GICR stride 仍未闭环。
+
+| 子系统 | 已核实资源 | ACPI/UEFI 注意事项 |
+|---|---|---|
+| SoC | SM8650 / Pineapple，DT model 含 `caihong` | `OPD2513/OP6547L1` 是改写属性，不作为机型依据 |
+| CPU | 2×A520 + 5×A720 + 1×X4；`cpu@0..7` DT reg 为 `0x000..0x700` | DT reg 不能直接等同于 MADT MPIDR；需对照上游 SM8650 DTS/PSCI/UEFI 启动日志 |
+| GIC | GICD `0x17100000/0x10000`；GICR `0x17180000/0x200000`；PDC `0xb220000/0x10000` | 8 核可先按 `0x40000` stride 建 GICR，但必须用真机/上游确认 |
+| ITS | `/soc/interrupt-controller@17100000/msi-controller@17140000`，基址 `0x17140000` | MADT ITS 结构必须是 GIC ITS，不是 MSI Frame；IORT/ITS 映射需与 PCIe 一起验证 |
+| 定时器 | 架构定时器节点 `arm,armv8-timer`；早期记录 `0x17421000` | GTDT 需确认 NEL2、Always-On 和中断号，不能照抄 giulia 的 26 |
+| 内存 | `MemTotal 15,894,320 kB`；大量 Gunyah/TZ/ADSP/CDSP/MPSS/相机/GPU/显示保留区 | UEFI 内存地图必须排除 `no-map`；reusable 池早期也按保留处理 |
+| CMA | `/proc/meminfo` CmaTotal `618,496 kB`、CmaFree `244 kB`；DT `linux,cma` 声明 32MiB | 口径差异未闭环，不能把 CMA 全当普通 RAM；debugfs CMA 节点当前为空 |
+| Apps SMMU | `0x15000000/0x100000` | IORT/SMMU stream ID 需从 DT `stream-id`/`iommu` 节点逐项提取 |
+| GPU SMMU | `3da0000.qcom,kgsl-smmu-v2`，`0x3da0000/0x40000` | 早期不做 GPU 驱动，只保留资源表 |
+| GPU | Adreno 750v2，`3d00000.qcom,kgsl-3d0`，231–903MHz | Windows GPU 驱动属于后期阶段，不能用 SM8550 驱动直接替代 |
+| 显示 | MDSS `0xae00000`；DSI PHY1 `0xae97500`；面板 `csot_nt36532_2120_3000_dual_dsc_144hz`，3000×2120 | 早期目标是 GOP framebuffer；DSI/DSC/面板初始化和背光需 UEFI 平台代码 |
+| UFS | 控制器 `1d84000.ufshc`，reg `0x1d84000/0x30000`；ICE `0x1d88000`、HWKM `0x1d90000`；DT 中断原始单元 `SPI 0x109, flags 4` | 六个 LUN；Windows 早期必须做安卓 LUN 写保护和 GPT 保护 |
+| PCIe0 | 控制器 `qcom,pcie@1c00000`；候选 ECAM `0x60100000/0x100000`；中断原始单元含 `0x8c/0x95/0x96/0x97/0x98` | ECAM/ranges 需解析完整 DT `ranges` 并对照 Lanai/giulia；Wi-Fi 位于 PCIe0 `0000:01:00.0` |
+| PCIe1 | 控制器 `qcom,pcie@1c08000`；候选 ECAM `0x40100000/0x100000`；中断原始单元含 `0x132/0x1b2/0x1b3/0x1b6/0x1b7` | 先记录，不假设 PCIe1 已接外设 |
+| USB | `a600000.dwc3`，reg `0xa600000/0xd93c`，SPI133，OTG/SuperSpeed | 早期可用于 UEFI/Windows 调试和设备模式，需确认 PHY/role switch |
+| Wi-Fi | PCIe `17CB:1107`，`qca_cld3_kiwi_v2`，WCN7850/FastConnect 7800 系列线索 | rm9 同 WCN7850 可参考，但中断/IOMMU/电源序列必须按 caihong 验证 |
+| 蓝牙 | BT 5.4，`hamilton` 固件，A2DP/LHDC/LE Audio | 晚于 Wi-Fi，先做资源记录 |
+| 音频 | WCD939x I2C `0x0e`；RX/TX/VA/WSA/WSA2 macro；6 路 AW882xx `0x34/0x35/0x37` | Mic 路由、amp enable GPIO、SWR port map 未闭环，不进入早期启动关键路径 |
+| 相机 | CCI0 `0xac15000`；后摄 SC1320CS、前摄 SC820CS；EEPROM/执行器拓扑已记录 | 相机不是早期启动阻塞项；公开地址仍需授权后真机 CCI 探测 |
+| PMIC/SPMI | SPMI arb `0xc432000/0x40000`、`0xc400000/0x30000`、`0xc500000/0x40000` 等；PMIC 含 pm8550vs/pm8550b/pm8010/pmk8550/pmr735d/pm8550ve | 电源、按键、电池、热、SPMI 中断和看门狗需要在 UEFI 平台层早期梳理 |
+| 热 | TSENS1 `0xc229000/0x1ff`、`0xc223000/0x1ff` | Windows 无完整热管理前禁止无人值守运行 |
+| 存储分区 | `sda` 483,540MiB、`sde` 3,960MiB、`sdf` 572MiB；A/B 槽位和 GPT GUID 已记录 | 任何分区调整前必须备份 GPT、关键槽位和 `userdata` |
+
+---
+
+## 3. 阶段 1 工作分解
+
+### 1A. 只读资源冻结（当前可继续）
+
+目标：把 UEFI/ACPI 所需资源从“日志摘要”升级为“可 diff 的结构化资源表”。
+
+- [x] 只读导出 `/proc/device-tree`，解压 29,321 个文件并解析为 CSV/Markdown。
+- [x] 提取 CPU/GIC/GICR/ITS/GTDT/SMMU/PCIe/UFS/MDSS/DSI/SPMI/TSENS/USB/I2C/CCI 等核心属性；`resource-map.csv` 共 8156 行。
+- [x] 核对 PCIe0/1 DT `ranges` 与 ECAM 候选：PCIe0 启用，PCIe1 `status="disabled"`。
+- [x] 真机 `/proc/interrupts` 验证 SPI→GIC ID `+32` 转换，覆盖 UFS、USB、TSENS、Gunyah、GPU、MDSS。
+- [x] 确认 Gunyah VM、消息队列和静态 VM 内存布局；但 Windows guest 与原生 UEFI 路线仍需架构决策。
+- [x] 建立 `acpi/resource-map.csv`、`acpi/memory-map.csv` 和 `docs/acpi-resource-map.md`。
+- [ ] 解析 `boot_b` / `dtbo_b` 中的 DTB（只读 `dd` 导出，不刷写），与 `/proc/device-tree` 交叉验证；涉及分区只读读取，需额外授权。
+- [ ] 核对 GICR stride、ITS 类型、GTDT NEL2、FADT 标志与上游 SM8650/giulia 修复清单。
+- [ ] 提取 SMMU stream ID/IORT、SPMI/PMIC、电池、热、看门狗、电源键/音量键、触摸中断和 GPIO。
+
+### 1B. 静态 ACPI 表骨架
+
+目标：先在 GitHub Actions 中完成可编译、可校验的最小表集，不涉及刷写。
+
+- [ ] `MADT/APIC`：8 个 GICC、GICD、逐核 GICR、GIC ITS；先按 giulia 排错清单修正长度、UID、enabled、GICR 和 ITS 类型。
+- [ ] `GTDT`：架构定时器和 Always-On 标志；NEL2 必须以 caihong/上游证据为准。
+- [ ] `FADT`：`HW_REDUCED_ACPI`、PSCI、`ARM_BOOT_ARCH`、电源/睡眠标志；不能保留不存在的 legacy PM block。
+- [ ] `MCFG`：仅在 PCIe ECAM 与 DT/上游验证后加入 PCIe0/1。
+- [ ] `IORT`：SMMU、ITS、PCIe root complex 和 stream ID 映射；rm9 经验表明 IORT/ITS 缺失可能导致早期异常。
+- [ ] `DSDT` 最小集：CPU 容器、GIC/定时器、SMMU、UFS、PCIe、USB、MDSS/GOP、SPMI/PMIC、电池/热占位；先不追求完整外设。
+- [ ] 使用 `iasl` 在 GitHub Actions 编译 ASL，输出 AML、反编译结果和校验摘要。
+
+### 1C. Mu-Silicium 诊断 UEFI
+
+目标：构建可下载但不自动刷写的诊断镜像。
+
+- [ ] 在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码。
+- [ ] 先对照 `LanaiPkg`、`giuliaPkg` 和 `rm9` 的平台初始化，整理时钟、电源、PCIe、UFS、显示、USB、SPMI、看门狗差异。
+- [ ] 第一版 UEFI 只做：串口/文件日志、GOP framebuffer、UEFI Shell、内存地图、PSCI/CPU 诊断、GIC/定时器诊断。
+- [ ] GitHub Actions 官方源构建，上传 `Mu-caihong-*.img/.elf` 和构建日志；禁止本地或 VM 构建。
+- [ ] 镜像命名和产物说明必须明确“未验证、禁止直接刷入”。
+
+### 1D. 真机 PE 门控
+
+只有在用户明确授权、备份完成、救砖路径确认后进入。
+
+- [ ] 备份 `sda/sde/sdf` GPT、`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`uefi_a/b`、`uefisecapp_a/b`、`uefivarstore`。
+- [ ] 确认当前活动槽位为 `_b`，测试只允许使用独立测试槽位或可回滚的 `boot_a`，不得覆盖日常 `_b`。
+- [ ] 首次启动必须有人值守，准备 9008/EDL/Sahara 复位和长按电源恢复方案。
+- [ ] 先验证 UEFI Shell/GOP，再验证 WinPE；不直接安装完整 Windows。
+- [ ] 每次启动采集串口/屏幕/USB/UEFI 日志，禁止无人值守运行。
+
+### 1E. Windows 内核与驱动
+
+- [ ] WinPE 可启动后再处理 `winload.efi`、KEP、BCD、MADT/FADT/IORT 和早期驱动。
+- [ ] 显示/触摸优先；随后 UFS、USB、WCN7850、音频、电源/热、传感器。
+- [ ] 相机、蓝牙、GPU 完整加速和 modem 不进入早期阻塞路径。
+- [ ] 每个驱动必须有资源来源、ACPI/INF 差异、验证命令、回滚方案和已知限制。
+
+---
+
+## 4. 安全门与已知事故教训
+
+1. **GPT 风险**：rm9 项目中 Windows 启动曾重写所有 LUN 的 GPT，最终需要 EDL 恢复。`caihong` 必须先做 GPT 备份、UFS 写保护和 GPT 守卫，不能直接让 Windows 访问安卓 LUN。
+2. **电池/热风险**：rm9 曾因 Windows 挂起且无热管理导致电池鼓包；在看门狗、温度保护和自动恢复验证前，禁止无人值守启动 Windows。
+3. **dump mode 不是 EDL**：rm9 经验显示看门狗复位后可能进入 Qualcomm memory dump mode（如 `19D2:0112`），需要 PC 端 Sahara 复位或长按电源；不能把它简单当作 9008。
+4. **A/B 槽位风险**：rm9 的 `vendor_boot_a` 是被修改的 ext4 组件，覆盖后可能导致安卓 panic；`caihong` 必须先解析 ramdisk fstab 和槽位用途，不能照搬。
+5. **Gunyah 假设需验证**：rm9 的 Windows 是 Gunyah guest，EL2 仍由 Gunyah 拥有并虚拟化 GIC/ITS；`caihong` 必须先确认自身启动链和 hypervisor 状态，不能直接复制其 UEFI/ACPI 运行模型。
+6. **属性冲突**：`OPD2513/OP6547L1` 与本机 SM8650/Adreno 750v2/LCD 证据冲突，ACPI/驱动识别以 DT、总线 ID 和真机资源为准。
+7. **构建策略**：所有构建/编译走 GitHub Actions；Actions 内使用官方源，不换镜像；仅下载 Release 资产等场景可使用镜像加速。
+
+---
+
+## 5. GitHub Actions 草案结构
+
+后续推送并经确认后，可在 `caihong-woa` 中建立：
+
+```text
+.github/workflows/
+  acpi-check.yml          # iasl 编译 ASL、校验 AML/检查和
+  build-uefi.yml          # workflow_dispatch，Ubuntu 24.04，克隆 Mu-Silicium，构建 caihong 诊断镜像
+  decompile-ref.yml      # 反编译参考 AML，输出差异文本
+acpi/
+  asl/                   # MADT/GTDT/FADT/MCFG/IORT/DSDT 源文件
+  tools/                 # 表检查/修复/生成脚本
+uefi/
+  caihongPkg/            # 平台覆盖层、DSC/FDF、DXE 驱动和补丁
+docs/
+scripts/
+```
+
+第一版 workflow 只做静态检查和诊断镜像构建，不自动刷写、不创建 Release。
+
+---
+
+## 6. 建议的下一步只读命令
+
+以下命令可在本地 Windows 直接执行；均为只读，不修改设备分区。
+
+```powershell
+$adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
+& $adb devices -l
+& $adb shell 'id; getprop ro.boot.slot_suffix; getprop ro.boot.flash.locked; getprop verifiedbootstate'
+& $adb shell 'for d in /proc/device-tree/cpus/cpu@*; do printf "%s " "$d"; od -An -tx1 "$d/reg"; done'
+& $adb shell 'find /proc/device-tree/soc -maxdepth 3 \( -iname "*its*" -o -iname "*pcie*" -o -iname "*ufshc*" -o -iname "*spmi*" -o -iname "*tsens*" \) -type d'
+```
+
+若需要导出 DTB 做离线解析，应在用户明确同意后执行；以下命令会在设备 `/sdcard` 生成临时 tar，随后 pull 到项目目录：
+
+```powershell
+$adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
+& $adb shell 'su -c "tar -cf /sdcard/caihong-device-tree.tar /proc/device-tree"'
+& $adb pull /sdcard/caihong-device-tree.tar "C:\Users\ABC32\caihong-woa-readonly\caihong-device-tree.tar"
+& $adb shell 'rm -f /sdcard/caihong-device-tree.tar'
+```
+
+---
+
+## 7. 等待用户决策的点
+
+1. ~~是否批准进入 1A 只读 DTB/设备树导出与结构化资源表阶段？~~ 已完成 `/proc/device-tree` 只读导出、解析和真机交叉验证；`boot_b/dtbo_b` 分区 DTB 导出仍需单独授权。
+2. 是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**：先在本地写 ASL/workflow，用户明确说“推”后再提交？
+3. 架构路线拍板：先做原生 Mu-Silicium/UEFI 诊断，还是并行评估 Gunyah guest Windows 路线？
+4. 后续是否允许在完成备份和救砖方案后，于独立 A/B 测试槽位进行 UEFI Shell/WinPE 真机测试？
+5. `caihong-woa` 是否继续保持私有，直到首个可验证 Release？
+
+在用户明确说“推”之前，本方案、新增探测日志、设备树解析结果和本地 ASL 草案只保留在本地，不提交、不推送。

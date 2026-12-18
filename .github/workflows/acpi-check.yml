@@ -1,0 +1,64 @@
+name: acpi-check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'acpi/**'
+      - '.github/workflows/acpi-check.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acpi-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install iasl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acpica-tools
+
+      - name: Validate resource CSV snapshots
+        run: |
+          python3 - <<'PY'
+          import csv
+          import pathlib
+
+          for name in ("acpi/resource-map.csv", "acpi/memory-map.csv"):
+              path = pathlib.Path(name)
+              assert path.is_file(), f"missing {name}"
+              with path.open(encoding="utf-8-sig", newline="") as handle:
+                  rows = list(csv.DictReader(handle))
+              assert rows, f"empty {name}"
+              print(f"{name}: {len(rows)} rows")
+          PY
+
+      - name: Compile minimal ASL skeleton
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/acpi
+          for f in acpi/asl/*.asl; do
+            base="$(basename "$f" .asl)"
+            outdir="build/acpi/$base"
+            mkdir -p "$outdir"
+            (
+              cd "$outdir"
+              iasl -v "../../../acpi/asl/${base}.asl"
+            )
+          done
+          find build/acpi -type f -name '*.aml' -print
+
+      - name: Upload AML artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-acpi-aml-smoke
+          path: build/acpi/**/*.aml
+          if-no-files-found: error
+          retention-days: 14

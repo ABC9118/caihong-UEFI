@@ -1,6 +1,6 @@
 # caihong WOA 适配路线图
 
-## 阶段 0：只读硬件基线（当前）
+## 阶段 0：只读硬件基线（首轮已完成）
 
 目标：在不修改设备的前提下，建立可复核的硬件与分区基线。
 
@@ -9,18 +9,25 @@
 - [x] UFS/GPT/A-B 分区与关键 GUID 记录
 - [x] 公开同 SoC/同机型参考仓库摸底
 - [x] 私有信息库 `caihong-woa-info` 归档
+- [x] `/proc/device-tree` 只读导出、结构化解析与真机中断/iomem 交叉验证
+- [x] `boot_b/dtbo_b` 只读导出；高通 DTBO 8 个条目已提取并记录 SHA256
 
 退出条件：硬件资源表、分区风险表、公开参考来源和未闭环项形成可评审文档。
 
-## 阶段 1：UEFI/ACPI 方案研究
+## 阶段 1：UEFI/ACPI 方案研究（进行中）
 
 目标：确定 SM8650/Pineapple 平台 UEFI 与 ACPI 复用边界，不直接刷写。
 
-- [ ] 对比 `WOA-Project/windows_silicon_qcom_lanai`、SM8650 参考工程与 `caihong` DT
-- [ ] 整理 CPU MPIDR、GIC、定时器、内存映射、SMMU、MDSS、UFS、USB、PCIe、I2C/CCI 资源
-- [ ] 形成 ACPI 表清单与差异表
-- [ ] 明确哪些资源可复用、哪些必须重写、哪些不能用于早期 bring-up
-- [ ] 输出 UEFI 构建方案与 GitHub Actions 工作流草案
+- [x] 对比 `WOA-Project/windows_silicon_qcom_lanai`、SM8650 参考工程与 `caihong` DT
+- [x] 整理 CPU MPIDR、GIC、定时器、内存映射、SMMU、MDSS、UFS、USB、PCIe、I2C/CCI 资源
+- [x] 形成 ACPI 表清单与差异表：`docs/acpi-resource-map.md`
+- [x] 明确哪些资源可复用、哪些必须重写、哪些不能用于早期 bring-up
+- [x] 输出 UEFI 构建方案与 GitHub Actions 工作流草案
+- [x] 完成原生 Mu-Silicium/UEFI 与 Gunyah guest 两条路线对比：`docs/boot-routes-comparison.md`
+- [x] 建立最小 ASL 编译冒烟骨架与 `acpi-check.yml`
+- [ ] 阶段 1B：把空 `DefinitionBlock` 骨架替换为更完整的最小 MADT/GTDT/FADT/MCFG/DSDT
+- [ ] 阶段 1C：Mu-Silicium 诊断 UEFI 覆盖层与 GitHub Actions 构建方案
+- [ ] Gunyah guest 路线 G1/G2 只读盘点：版本、VM 配置、RM RPC、内存/中断/PCIe 归属
 
 退出条件：方案文档经用户确认；没有本地构建，没有刷写。
 
