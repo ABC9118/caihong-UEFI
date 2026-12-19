@@ -74,7 +74,7 @@ shawude 手法（sm8750 真机验证 v35 起）：BDS/EBS 双时点读 GSNPSID(0
 
 ## 7. ACPI 批 1 就绪检查单（iter3.9 已落地部分）
 
-- **已就位（iter3.9，`997ef9a`）**：`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML：DSDT/MADT/FADT/GTDT/MCFG，CI acpi-check iasl 编译，签名校验 DSDT/APIC/FACP/GTDT/MCFG ✓）+ FDF/DSC 注释接线（shawude 式三行）+ CaiHongDiag **3b 页 ACPI 表协议自检验证器**（只读 LocateProtocol + LocateHandleBuffer 计数；当前预期 ABSENT，批 1 启用后应 PRESENT handles=1）。
+- **已就位（iter3.9，`997ef9a`+`30282f8`+`d2cf540`）**：`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML：DSDT/MADT/FADT/GTDT/MCFG，CI acpi-check iasl 编译，签名校验 DSDT/APIC/FACP/GTDT/MCFG ✓）+ FDF/DSC 注释接线（shawude 式三行）+ CaiHongDiag **3b 页 ACPI 表协议自检验证器**（只读 LocateProtocol + LocateHandleBuffer 计数；当前预期 ABSENT，批 1 启用后应 PRESENT handles=1）。
 - **启用门（stage1c §3.4 未解除）**：内容评审——① MADT GICC UID/flags（giulia 坑①，shawude 生成正确条目，双库印证）；② FADT `HW_REDUCED_ACPI`+PSCI 标志（坑②）；③ MADT GIC ITS 条目指向 `0x17140000`（坑③；注意我方 MMIO 证据 ITS 仅前 12 字节解码——MADT 描述与 MMIO 可解码性是两件事）；④ ECAM 基址交叉核对（giulia `0x60100000` vs 我方活体 `0x60300000`，以活体为准）。
 - **TDL 候选表说明**：MADT/GTDT/FADT/MCFG 为 `iasl -G` 结构验证产物（generic 字段占位），内容字段须按 `acpi/candidates/*.csv` 填充；DSDT.asl 当前仅 8 CPU + PCI0 占位。
 - **启用动作**（门控解除后）：取消 FDF 三行注释 + DSC 组件声明 → 构建 → 3b 页验证 PRESENT → 真机巡游不回归。

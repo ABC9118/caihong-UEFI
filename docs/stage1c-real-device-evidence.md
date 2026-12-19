@@ -196,7 +196,7 @@
 
 用户授权真机暂缓期间的设备无关准备；全文 `docs/stage2-prep.md`。要点：
 - **同设备参照**：`conasg/pad2-os`（caihong/OPD2403/SM8650P，OnePlus Pad 2；100% 开源零 blob）——开源 UFS 4.0 链（Pad2UfsHc 平台适配器 + 标准 UfsPassThruDxe/ScsiBus/ScsiDisk，地址与我 evidence/74 全吻合）、SPMI observer 只读按键（地址表+极性设备实测）、ESP 文件式启动项存储、Android 原生回跳、RAM 容器 0xA8000000-0xB8000000；其 toml FD 布局/v4 头/RAM-boot 纪律与我方一致（独立印证）。
-- **iter3.9（`997ef9a`，run#26 构建中）**：ACPI 批 1 预 staged——`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML，CI iasl 编译、签名校验通过）+ FDF/DSC 注释接线 + CaiHongDiag 3b 页 ACPI 表协议自检验证器（只读）。
+- **iter3.9（`997ef9a`/`30282f8`/`d2cf540`；run#26 因 3b 裸 FreePool 未声明构建失败→`gBS->FreePool` 修复，run#27 误派旧 head 已取消，run#28 构建中）**：ACPI 批 1 预 staged——`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML，CI iasl 编译、签名校验通过）+ FDF/DSC 注释接线 + CaiHongDiag 3b 页 ACPI 表协议自检验证器（只读）。
 - **审计更正**：F6 变量存储（emu PCD 链式生效但无 NV FVB 提供方→读 NOT_FOUND/写失败；pad2-os 同形态，参考解=Pad2BootStore 文件式/SunUEFI persist 文件）；F7 存储（开源 UFS 全链 port-ready，墙降级为适配器移植+license 裁决）；F8 触摸更正（主触摸=NT36532 in-cell 活体已证；Goodix GT9916S DT disabled+trusted-touch pVM）。
 - **USB Host 候选地址链闭合**：DWC3 0x0A600000（本机 DT ✓）+ 内核 `QSCRATCH_REG_OFFSET=0xF8800` → QSCRATCH 0x0A6F8800 / HS_PHY_CTRL 0x0A6F8810 = shawude sm8750 值（同 IP 布局）。
 

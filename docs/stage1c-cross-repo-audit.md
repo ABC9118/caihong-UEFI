@@ -11,7 +11,7 @@
 5. **GICR stride 修正**：giulia 硬件表 stride `0x40000` × 8 CPU = `0x200000` = 活体区域大小 → iter3.5 删除的 rd1@`0x171A0000`（stride 0x20000 推断）确认错误，**正确 rd1 候选 = `0x171C0000`**（仍须活体验证后按双证纪律加回）。
 6. **触摸 IC 实证更正**（iter3.9）：主触摸 = **Novatek NT36532 in-cell**（DSI；stage1a 活体「novatek 全活体」已证）；**Goodix Berlin GT9916S = DT `status=disabled`**（qts trusted-touch pVM 配置——初稿误判为激活，已纠正）。原记录：**Goodix Berlin**（`qupv3_1_geni_se@ac0000/spi@a90000/goodix-berlin@0`）；面板 CSOT NT36532 2120×3000 与 SimpleFb PCD 自洽。Mu-Silicium 树内无开源触摸驱动；shawude 的 Synaptics S3910（SPMI）在 UEFI 阶段撞 SPMI XPU 墙（FAR `0x0C58A008`）放弃——我们的 Goodix 在 SPI 总线上，墙型不同但仍无现成开源驱动。
 7. **型号闭环**：用户 2026-12-19 确认原型号 OPD2404；`OPD2513/OP6547L1` 属性为移植系统残留（与 DT/SoC/Adreno 750v2/LCD 证据冲突，文档早已以此为准）。
-8. 本轮审计后**已按批 0 落地 iter3.8**（RTC/Capsule 两个开源驱动 + GICR rd1@0x171C0000 活体候选 + ECAM 活体实验，run#25 构建成功，证据 §Q）；**iter3.9**（`997ef9a`/`30282f8`）：ACPI 批 1 预 staged（AcpiTables.inf + 5 骨架 AML + 注释接线 + 3b 协议自检验证页）+ pad2-os 同设备参照转移（开源 UFS 链/SPMI 按键/文件式启动项存储/回跳架构，详见 `docs/stage2-prep.md`）；其余批次建议见 §6。
+8. 本轮审计后**已按批 0 落地 iter3.8**（RTC/Capsule 两个开源驱动 + GICR rd1@0x171C0000 活体候选 + ECAM 活体实验，run#25 构建成功，证据 §Q）；**iter3.9**（`997ef9a`/`30282f8`/`d2cf540` 修复 3b 裸 FreePool 编译错误，run#28 构建中）：ACPI 批 1 预 staged（AcpiTables.inf + 5 骨架 AML + 注释接线 + 3b 协议自检验证页）+ pad2-os 同设备参照转移（开源 UFS 链/SPMI 按键/文件式启动项存储/回跳架构，详见 `docs/stage2-prep.md`）；其余批次建议见 §6。
 
 ## 1. 对照仓库与方法
 
