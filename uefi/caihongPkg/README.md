@@ -30,6 +30,12 @@
 
 **迭代 2 起**：`CaiHongDiag` 驱动开机自动量化这些缺口——GOP 是否存活、帧缓冲是否复用 splash 区（`Display_Reserved`）、各子系统寄存器原始状态（MDSS/DSI 由 ABL 为 splash 已上电，可读），全程无输入通道需求（v1 无 USB 主机初始化/串口/触摸驱动，见上）。
 
+## 产物与真机启动（迭代 2.2 起）
+
+- CI 产物：`Mu-caihong-diagnostic-<sha>-<target>.img`（**BootShim + mkbootimg v4 包装的 Android boot image**，`fastboot boot` RAM 零写入启动用）+ 同名 `.fd`（原始 FD 引用）。
+- 本机 ABL 活体要求 boot image **v4 头**（低版本头约 6 秒退回 fastboot）；BootShim 作 kernel、把 FD 复制到 0xA7100000 后跳转。
+- 启动观察：屏幕分页巡游 9 节（GOP 自检 → 内存/配置表 → 安全段寄存器 → PCIe ECAM → 外设段 → 导出位置），全程无需输入。
+
 ## 门控（来自 stage1c 方案 §3.4）
 
 静态 ACPI 候选（`acpi/tdl`、`acpi/asl`）在取得真机 UEFI dump（MADT/GICR/内存地图/PCIe 枚举/SPCR）之前**不嵌入**本镜像；`caihong.dsc` 的 `[Components]` 现声明 Shell 三件套与 `CaiHongDiag`（Mu 规则：FDF 引用的 INF 必须在 DSC 组件段声明），ACPI 表仍门控。

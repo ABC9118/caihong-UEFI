@@ -54,15 +54,12 @@ UEFI/启动相关（by-name → 块设备）：
 
 磁盘角色：`sda` = 主 UFS 用户区（super/userdata/vbmeta_system/vendor）；`sde` = 启动相关小分区组（uefi/abl/hyp/pvmfw/vm-bootsys/boot/dtbo…）；`sdb/sdc/sdd/sdf` 含 apdp/cdt/ddr/dinfo/engineering_cdt 等厂商配置分区（evidence/22）。GPT 头/表证据：evidence/38、40、45、46、47a/b、51、53。
 
-## 3. 镜像打包（阶段 2，授权后实现）
+## 3. 镜像打包（迭代 2.2 起已实现：BootShim + mkbootimg v4）
 
-- **v1（当前）**：raw FD，`fastboot boot` 直接用，无打包。
-- **阶段 2（需授权）**：Android boot 镜像包装（BootShim + mkbootimg），用于 `fastboot flash uefi_a/b`：
-  - Mu-Silicium `build_uefi.py` 的 `[boot_image]` toml 段 + `BootShim/` 子模块（当前 RequiredSubmodules **未**初始化 BootShim——开源迭代 2 构建故意不含；阶段 2 加入）；
-  - A/B 槽位策略：先 `_a`（当前槽位需 `fastboot getvar current-slot` 确认），`--set-active` 切换；
-  - vbmeta：locked 设备刷写需 vbmeta 校验处理（G1 同源门控）；
-  - `uefivarstore`：变量格式未验证（uefi-gate），首刷前不写它（UEFI 变量为空也可启动）。
-- 打包脚本位置预定：`uefi/scripts/pack-boot-img.sh`（阶段 2 实现，v1 不创建空壳）。
+- **活体轮 1 教训（2026-12-19）**：宿主 fastboot 对 raw FD 的自动包装（"creating boot image"）出低版本头，本机 ABL 约 6 秒退回 fastboot 界面——**本机 ABL 只认 boot image v4 头**（第三方 bringup 同证）。
+- **现行产物**：`Mu-caihong-0.img` = BootShim.bin（前置 ARM64 kernel 头）作 boot image kernel + gzip(BootShim‖FD)，mkbootimg **header_version=4**（`caihong.toml`：`[boot_shim] requires_kernel_header=true`、`[boot_image_kernel] kernel_compression=gzip, append_dtb=false`、`[boot_image] header_version=4`）。BootShim 为 Mu-Silicium 树内 **vendored 目录（非子模块）**，把 FD 复制到 0xA7100000 后跳转，解决位置相关 FD 的加载地址问题。
+- **`fastboot boot Mu-caihong-0.img`** = RAM 零写入诊断启动（当前用法，run#10 起产物）。
+- **`fastboot flash uefi_a/b`**（阶段 2，授权后）：刷入对象是 **raw FD**（`.fd` 产物，4 MiB ≤ 5 MiB 分区），**不是** .img（.img 的 kernel 是 BootShim+FD 混合体，不可直接刷 uefi 分区）；A/B 槽位策略先 `_a`/`_b` 由 `fastboot getvar current-slot` 确认（活体：b）；vbmeta 门控同 §1 G1（活体 unlocked=yes，刷写前仍需原厂备份）。
 
 ## 4. 刷写步骤文档（阶段 2，逐条授权后执行）
 

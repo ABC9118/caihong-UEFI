@@ -62,8 +62,8 @@
 
 | ID | 项 | 状态 | 备注 |
 |---|---|---|---|
-| V-FLASH-1 | locked 设备 fastboot boot 放行 | **活体 props 确认 locked/green**；放行=fastboot 测试本身 | cmdline orange 为静态模板残留，活体 props locked/green 为准 |
-| V-FLASH-2 | 当前槽位 | **未验证** | `fastboot getvar current-slot`（fastboot 测试时顺带）|
+| V-FLASH-1 | fastboot boot 放行 | **live-closed**：fastboot 变量 `unlocked=yes`（props locked/green 与 cmdline orange 均非权威）；raw FD 经宿主自动包装（低版本头）被 ABL 约 6 秒退回——**本机 ABL 只认 boot image v4 头**，BootShim+mkbootimg v4 包装中（run#10）| fastboot 轮次 2（run#10 的 .img）|
+| V-FLASH-2 | 当前槽位 | **live-closed**：`current-slot: b`（与活体证据基一致）| — |
 | V-FLASH-3 | 原厂 uefi 只读备份 | **待执行**（阶段 2 授权）| 刷写硬前置 |
 | V-FLASH-4 | 9008/EDL 路径 | **未确认** | 阶段 2 |
 | V-FLASH-5 | USB 存储可用性 | **活体部分闭合** | USB OTG 枚举未测（XHCI 厂商二进制）；键盘可用性待 fastboot 测试观察 |

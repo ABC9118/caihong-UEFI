@@ -93,6 +93,14 @@
 8. **NFC nqnci 未加载**（硬件在，驱未起）。
 9. **UFS reset GPIO210**、面板 reset GPIO133/err 86/43、触摸 162/161/51、cnss 17/16/18/19 —— 全部 fixup 后活体值与 1A 提取一致（1A 的 fixup 数值语义解释正确）。
 
+## H. fastboot RAM 启动轮次 1（2026-12-19，非破坏）
+
+- 设备活体状态：`fastboot getvar` → **`unlocked:yes`**（bootloader 实际已解锁；Android props locked/green 与 cmdline orange 的矛盾以 fastboot 变量为准）、`current-slot: b`、`partition-type:uefi_a=raw`、max-download-size 768MB。
+- `fastboot boot <raw FD>`：宿主 fastboot 37.0.1 自动包装（"creating boot image - 4196352 bytes"），ABL 接受（Sending OKAY / Booting OKAY），**约 6 秒退回 fastboot 界面**——与第三方 bringup 日志（yake1145141 B26）记录的 v1 头镜像行为一致：**本机 ABL 只接受 Android boot image v4 头**。
+- 结论：raw FD 直接 fastboot boot 在本机 ABL 上不可行（自动包装出低版本头）；须 Mu 原生 BootShim+mkbootimg v4 包装（迭代 2.2，run#10 验证）。BootShim 会把 FD 复制到 0xA7100000 再跳转，顺带解决位置相关 FD 的加载地址问题。
+- 副作用排查：botloader_log 驱动虽绑定（`/sys/bus/platform/drivers/bootloader_log`），但**无可读数据节点**，CHDD/CHLG 无法从 Android 侧回读——屏幕巡游是唯一观察通道（设计如此）。
+- V-FLASH-1 **闭合**：locked 属性为误报（fastboot 变量 unlocked=yes），fastboot boot 放行；剩余风险是 FD 执行后的显示输出（GOP）与人因读屏。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。
