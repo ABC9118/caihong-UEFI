@@ -124,6 +124,14 @@
 - 交叉验证（yake B11.3）：SimpleFbDxe 不初始化 MDSS，只包装 bootloader 已初始化的 framebuffer 为 GOP——与我们的显示链假设一致。
 - 过程记录：迭代 3.2 首次构建（run#14）被 Mu OverrideValidation PreBuild 插件拒绝——vendor 上游文件经 PowerShell `git show >` 抓取为 UTF-16LE（PS 重定向默认编码），Python 校验器按 UTF-8 读入报 UnicodeDecodeError；19 个文件全部转 UTF-8 无 BOM 后重建（run#15）。 vendor 上游文件的正确抓取方式：curl -o 或 .NET 显式字节流，落地验证首字节。
 
+## K. DxeCore 未打包轮（2026-12-19，迭代 3.3 修复）
+
+- **现象**（run#12/16 DEBUG 镜像）：迭代 3.2b LZMA scratch 修复后，屏幕仍停在 `Failed to load DXE Core from any FV`。
+- **关键反证**：Sec.c 的失败路径是先打印 `Failed to Decompress FV!` 并提前 return；屏幕出现的是 DxeCore 行 → **DecompressFirstFv 返回成功，LZMA guided 解压链路在真机正常工作**。§J 把 scratch 缺陷当作阻塞死因的叙述被本轮纠正——scratch 修复保留为保险（FVMAIN 增大后字典可能变大），但它不是阻塞点（run#12 无修复时也走到同一行）。
+- **根因（构建日志静态审计，不依赖真机）**：run#16 日志 GenFfs 调用直方图 = `EFI_FV_FILETYPE_DRIVER x25 + APPLICATION x6 + SECURITY_CORE x1`，**无 `EFI_FV_FILETYPE_DXE_CORE`**——DxeMain.inf 被编译链接（日志 L1852-1953）但从未打包进 FvMain。Mu 的 FDF 语义：**APRIORI 段只做 DXE 派发排序，GenFds 不把其中 INF 打包进 FV**；上游 giulia 的 DXE.inc 在 APRIORI.inc 之外把同一批模块再列一遍（其 DXE.inc 头两行即 DxeMain/Pcd）。我们的 DXE.inc 只列了"其余"模块，APRIORI 集 13 个（DxeMain/Pcd/ReportStatusCodeRouter/StatusCodeHandler/RuntimeDxe/CpuDxe/ArmGicDxe/Metronome/TimerDxe/ResetSystem/Variable/Watchdog/SecurityStub）全部漏打包；25 个 GenFfs DRIVER 恰好 = DXE.inc(17)+FDF 正文(4)+Extra 链(4)，与"仅缺 APRIORI 集"完全吻合。
+- **修复（迭代 3.3，`441623c`，run#17 验证中）**：DXE.inc 按 giulia 同序补齐 13 个 APRIORI 核心模块；DSC 无需改（include 链 [Components] 已声明，giulia 同链构建为证）。LZMA guided 段保留（真机已证可解压）；yake 的"FVMAIN 不压缩"配方是其 Mu-Qcom fork 树对 Decode 失败的应答（其 B18证据链在 fork 树上取得），我机无此症状，不迁移。
+- **审计技术沉淀**：GenFfs `-t` 直方图 = FV 内容静态审计法；"APRIORI 引用但 FV 正文未列" = 漏打包高危信号。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。

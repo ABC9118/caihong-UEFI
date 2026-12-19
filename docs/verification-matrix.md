@@ -85,6 +85,6 @@
 
 ## 使用说明
 
-1. **fastboot boot 诊断固件**（run#8 产物）闭合：V-DISP-1/2(UEFI 侧)/4、V-UEFI-1/3/5、V-FLASH-1/2。
+1. **fastboot boot 诊断固件**（run#17 产物，迭代 3.3 补齐 DXE 核心打包后；run#8/12/16 因 FvMain 未打包 DxeCore 仅验证到 PEI/SEC 链）闭合：V-DISP-1/2(UEFI 侧)/4、V-UEFI-1/3/5、V-FLASH-1/2。
 2. 迭代 3 按 `docs/stage1c-real-device-evidence.md` §E/§F 回填 MemoryMapLib/IORT 候选。
 3. 新增未闭合项直接追加行，保持本矩阵为唯一总清单。
