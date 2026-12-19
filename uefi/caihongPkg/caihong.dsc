@@ -138,6 +138,18 @@
   caihongPkg/Drivers/CaiHongUfsHc/CaiHongUfsHc.inf
   caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
   caihongPkg/Sec/Sec.inf
+  # 板级 Sec 的 LZMA 强制链接（上游 SiliciumPkg.dsc.inc [Components] 同机制）：
+  #   SiliciumPkg/Sec/Sec.inf { <LibraryClasses>
+  #     NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf }
+  # 链上块键控上游 Sec 路径——板级 Sec 换路径后键不匹配，NULL| 强制链接丢失
+  # → LzmaDecompressLibConstructor 不运行 → PrePiExtractGuidedSection 的
+  # guided-section handler 表为空 → ExtractGuidedSectionGetInfo 查 EE4E5898
+  # 失败返 INVALID_PARAMETER → Sec 停于 DecompressFirstFv
+  # （run#38 真机实证：Decompress GetInfo Failed - Invalid Parameter）。
+  caihongPkg/Sec/Sec.inf {
+    <LibraryClasses>
+      NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
+  }
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。
