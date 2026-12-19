@@ -1,10 +1,8 @@
-##
-#
-#  Copyright (c) 2026, caihong-woa project. All rights reserved.
-#
-#  SPDX-License-Identifier: BSD-2-Clause-Patent
-#
-##
+/*
+ * Copyright (c) 2026, caihong-woa project. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause-Patent
+ */
 
 // caihong（OnePlus Pad Pro / SM8650 / pineapple）只读诊断驱动 —— 阶段 1C 迭代 2。
 //
@@ -35,9 +33,10 @@
 #include <Protocol/GraphicsOutput.h>
 
 //
-// 上游板级库头（SiliciumPkg/Include/Library/MemoryMapLib.h、
-// QcomPkg/Include/Library/ConfigurationMapLib.h）经 Include 路径解析。
-// MemoryMapLib.h 拉 PiPei.h/ArmLib.h——在 DXE 模块中包含安全（共用 Pi.h 类型）。
+// 上游板级库头（Mu-Silicium 树内：SiliciumPkg/Include/Library/MemoryMapLib.h、
+// Silicon/Qualcomm/QcomPkg/Include/Library/ConfigurationMapLib.h）经包 Include
+// 路径解析。MemoryMapLib.h 拉 PiPei.h/ArmLib.h——在 DXE 模块中包含安全
+// （Pi.h 类型共用；PEI 专属声明与 DXE 不冲突）。
 //
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
@@ -194,7 +193,8 @@ VOID
 Line (IN CONST CHAR16 *Text)
 {
   if (gST->ConOut != NULL) {
-    gST->ConOut->OutputString(gST->ConOut, Text);
+    // OutputString 的 String 参数非 const（UEFI PI 规范），此处仅读取。
+    gST->ConOut->OutputString(gST->ConOut, (CHAR16 *)Text);
   }
   mLine++;
 }
@@ -206,12 +206,12 @@ Banner (IN CONST CHAR8 *Title)
   CHAR16 W[96];
   UINTN  i;
   W[0] = L'\0';
-  StrCatS(W, sizeof(W), L"=== ");
+  StrCatS(W, sizeof(W) / sizeof(W[0]), L"=== ");
   for (i = 0; Title[i] != '\0' && i < 80; i++) {
     W[4 + i] = (CHAR16)Title[i];
   }
   W[4 + i] = L'\0';
-  StrCatS(W, sizeof(W), L" ===\n");
+  StrCatS(W, sizeof(W) / sizeof(W[0]), L" ===\n");
   Line(W);
   LogAscii("=== ");
   LogAscii(Title);
@@ -243,14 +243,14 @@ DumpWindow (IN CONST REG_WINDOW *W)
       if ((i % 4) == 0) {
         FmtHex32(Addr, W->Base + i * 4);
         Txt[0] = L'\0';
-        StrCatS(Txt, sizeof(Txt), Addr);
-        StrCatS(Txt, sizeof(Txt), L":");
+        StrCatS(Txt, sizeof(Txt) / sizeof(Txt[0]), Addr);
+        StrCatS(Txt, sizeof(Txt) / sizeof(Txt[0]), L":");
         Line(Txt);
       }
       FmtHex32(Val, v);
       Txt[0] = L'\0';
-      StrCatS(Txt, sizeof(Txt), L" ");
-      StrCatS(Txt, sizeof(Txt), Val);
+      StrCatS(Txt, sizeof(Txt) / sizeof(Txt[0]), L" ");
+      StrCatS(Txt, sizeof(Txt) / sizeof(Txt[0]), Val);
       Line(Txt);
       if ((i % 4) == 3) {
         Line(L"\n");
@@ -271,8 +271,14 @@ PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
 {
   UINT8  Dev, Fn;
   UINTN  Count = 0;
+  UINTN  t;
   CHAR16 Tmp[96];
   CHAR16 Hex[16];
+  CHAR16 TagW[16];
+  for (t = 0; Tag[t] != '\0' && t < 15; t++) {
+    TagW[t] = (CHAR16)Tag[t];
+  }
+  TagW[t] = L'\0';
   for (Dev = 0; Dev < 32; Dev++) {
     for (Fn = 0; Fn < 8; Fn++) {
       UINTN  Addr = (UINTN)EcamBase + ((UINTN)Bus << 20) + ((UINTN)Dev << 15) + ((UINTN)Fn << 12);
@@ -281,26 +287,26 @@ PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
         continue;
       }
       UINT32 ClassRev = Rd32(Addr + 0x08);
-      // 屏幕：PCI b0 00:1f.0 17CB:1107 class=0x0C0330
+      // 屏幕：PCI b00 00:11.0 17CB:1107 class=0x0C0330
       Tmp[0] = L'\0';
-      StrCatS(Tmp, sizeof(Tmp), L"  PCI ");
-      StrCatS(Tmp, sizeof(Tmp), Tag);
-      StrCatS(Tmp, sizeof(Tmp), L" ");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  PCI ");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), TagW);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
       FmtHex32(Hex, (UINT32)Bus);
-      StrCatS(Tmp, sizeof(Tmp), Hex + 2);   // 去掉 0x 前缀已足够辨识？保留完整更清晰
-      StrCatS(Tmp, sizeof(Tmp), L":");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L":");
       FmtHex32(Hex, (UINT32)Dev);
-      StrCatS(Tmp, sizeof(Tmp), Hex);
-      StrCatS(Tmp, sizeof(Tmp), L".");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L".");
       FmtHex32(Hex, (UINT32)Fn);
-      StrCatS(Tmp, sizeof(Tmp), Hex);
-      StrCatS(Tmp, sizeof(Tmp), L"  vid:did=");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  vid:did=");
       FmtHex32(Hex, VidDid);
-      StrCatS(Tmp, sizeof(Tmp), Hex);
-      StrCatS(Tmp, sizeof(Tmp), L"  class=");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  class=");
       FmtHex32(Hex, ClassRev & 0xFFFFFF);
-      StrCatS(Tmp, sizeof(Tmp), Hex);
-      StrCatS(Tmp, sizeof(Tmp), L"\n");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
       Line(Tmp);
       Count++;
       // 内存导出区
@@ -360,7 +366,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   DEBUG_CODE_END();
 
   // ---------- 1. 横幅 + GOP 自检（显示诊断第一问） ----------
-  Banner("CaiHongDiag " DIAG_VERSION " (caihong-woa stage1c iter2, Mu-Silicium 3aa95a7)");
+  Banner("CaiHongDiag " DIAG_VERSION " (Mu-Silicium 3aa95a7)");
   Line(L"[1] DISPLAY / GOP SELF-CHECK\n");
   LogAscii("[1] DISPLAY / GOP SELF-CHECK\n");
 
@@ -369,25 +375,25 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *Info = Gop->Mode->Info;
     Line(L"  GOP: ALIVE\n");
     Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp), L"  mode: ");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  mode: ");
     FmtHex32(Hex, Info->HorizontalResolution);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"x");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"x");
     FmtHex32(Hex, Info->VerticalResolution);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"  stride=");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  stride=");
     FmtHex32(Hex, Info->PixelsPerScanLine);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
     Line(Tmp);
     Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp), L"  framebuffer base: ");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  framebuffer base: ");
     FmtHex32(Hex, (UINT32)(UINTN)Gop->Mode->FrameBufferBase);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"  size: ");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  size: ");
     FmtHex32(Hex, (UINT32)Gop->Mode->FrameBufferSize);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
     Line(Tmp);
     LogAscii("GOP ALIVE fb=");
     LogHex32((UINT32)(UINTN)Gop->Mode->FrameBufferBase);
@@ -400,13 +406,13 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   Disp = FindRegion("Display_Reserved");
   if (Disp != NULL) {
     Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp), L"  MemoryMap Display_Reserved: ");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  MemoryMap Display_Reserved: ");
     FmtHex32(Hex, (UINT32)Disp->Address);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"/");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"/");
     FmtHex32(Hex, (UINT32)Disp->Length);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
     Line(Tmp);
     if (Gop != NULL && Gop->Mode != NULL &&
         (UINT32)(UINTN)Gop->Mode->FrameBufferBase == (UINT32)Disp->Address) {
@@ -417,7 +423,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   } else {
     Line(L"  MemoryMap Display_Reserved: NOT FOUND (MemoryMapLib data error)\n");
   }
-  Line(L"  expected (dt-lite): 0xD5100000/0x02B00000; panel native 2120x3000 portrait\n");
+  Line(L"  expected (dt-live): 0xD5100000/0x02B00000; panel native 2120x3000 portrait\n");
   Line(L"  PCD FrameBuffer 3000x2120 (landscape presentation); cmdline vfb 640x400\n\n");
   PageMaybe();
 
@@ -431,18 +437,18 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     for (j = 0; Desc[i].Name[j] != '\0' && j < 20; j++) {
       Tmp[j] = (CHAR16)Desc[i].Name[j];
     }
-    Tmp[j] = L'\0';
     while (j < 22) { Tmp[j] = L' '; j++; }
     Tmp[j++] = L' ';
+    Tmp[j] = L'\0';
     FmtHex32(Hex, (UINT32)Desc[i].Address);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"/");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"/");
     FmtHex32(Hex, (UINT32)Desc[i].Length);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"  hob=");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  hob=");
     FmtHex32(Hex, (UINT32)Desc[i].HobOption);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
     Line(Tmp);
     LogAscii("MEM ");
     LogAscii(Desc[i].Name);
@@ -463,13 +469,13 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     for (j = 0; Cfg[i].Name[j] != '\0' && j < 30; j++) {
       Tmp[j] = (CHAR16)Cfg[i].Name[j];
     }
-    Tmp[j] = L'\0';
     while (j < 32) { Tmp[j] = L' '; j++; }
     Tmp[j++] = L'=';
     Tmp[j++] = L' ';
+    Tmp[j] = L'\0';
     FmtHex32(Hex, (UINT32)Cfg[i].Value);
-    StrCatS(Tmp, sizeof(Tmp), Hex);
-    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
     Line(Tmp);
     LogAscii("CFG ");
     LogAscii(Cfg[i].Name);
