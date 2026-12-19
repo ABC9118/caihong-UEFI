@@ -122,6 +122,7 @@
 - **根因链**（yake 0003 补丁注释 + Mu 源码交叉验证）：GenFds 对 4MB FVMAIN_COMPACT 以 **16MB 字典** LZMA 压缩；原生 LzmaCustomDecompressLib 的 scratch 固定 **64KB**；LzmaDecode 经 ISzAlloc 从 scratch 分配字典 → SZ_ERROR_MEM → LzmaUefiDecompress 报 RETURN_INVALID_PARAMETER → FfsProcessSection 转 **EFI_NOT_FOUND** → PeilessSec 的 DecompressFvs 解压不出内层 FVMAIN → LoadDxeCoreFromFv 找不到 DxeCore。giulia 3MB FD 字典小、原生可跑（上游未暴露）；本机 4MB FD（Shell+应用）必触发。
 - **修复**（迭代 3.2，`d0e6398` 之后，run#14）：① vendor LzmaCustomDecompressLib 进 overlay（`caihongPkg/Library/LzmaCustomDecompressLib`，仅改 LzmaDecompress.c：scratch = MAX(64KB, 流内字典+1MB)，yake 0003 同源）；② DSC 以 **NULL|** 绑定覆盖上游（Mu NULL 类绑定惯用法，SiliciumPkg.dsc.inc L385 同款）；③ ConfigurationMapLib `EnableMultiCoreFvDecompression` 1→0（yake 同设备工作配方）。
 - 交叉验证（yake B11.3）：SimpleFbDxe 不初始化 MDSS，只包装 bootloader 已初始化的 framebuffer 为 GOP——与我们的显示链假设一致。
+- 过程记录：迭代 3.2 首次构建（run#14）被 Mu OverrideValidation PreBuild 插件拒绝——vendor 上游文件经 PowerShell `git show >` 抓取为 UTF-16LE（PS 重定向默认编码），Python 校验器按 UTF-8 读入报 UnicodeDecodeError；19 个文件全部转 UTF-8 无 BOM 后重建（run#15）。 vendor 上游文件的正确抓取方式：curl -o 或 .NET 显式字节流，落地验证首字节。
 
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
