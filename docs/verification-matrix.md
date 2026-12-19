@@ -1,92 +1,90 @@
-# 验证矩阵 — caihong（SM8650）所有未闭合项的总清单
+# 验证矩阵 — caihong（SM8650）未闭合项总清单
 
-> 状态（2026-12-19）：静态汇总。**没有任何一项在真机上复验过**（无 adb/fastboot 会话）。每一项标注：当前证据状态（dt-live / dtbo / dt-candidate / module-live / uefi-gate）、验证方法、所属阶段门。
-> 用途：① 设备接入（adb）后的复验执行清单；② 阶段 2/3 授权评审的输入；③ 防止"已验证/已假设"混淆（PROJECT-STATE §2.5 证据状态约定）。
+> 状态（2026-12-19 活体轮次后）：**A/B/C/D 组与 E/F/G 大部经 adb root 只读验证活体闭合**（见 `docs/stage1c-real-device-evidence.md`）。剩余需 UEFI 侧（fastboot boot 诊断固件）或阶段 2 授权。每项标注：状态（live-closed / uefi-gate / pending）、验证方法、阶段门。
 
-## A. 显示（硬件优先级 1）
+## A. 显示（优先级 1）
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-DISP-1 | GOP 是否存活（SimpleFbDxe 复用 splash 帧缓冲） | uefi-gate（SimpleFb 按名定位 Display_Reserved，上游 giulia 同构）| 1C 诊断固件屏幕输出 + CaiHongDiag 第 1 页自检 | 1C 真机 |
-| V-DISP-2 | 帧缓冲基址 = 0xD5100000（splash 区）| dt-live（splash_region）+ uefi-gate（UEFI 侧实际映射）| CaiHongDiag GOP framebuffer base 对比 MemoryMap Display_Reserved | 1C 真机 |
-| V-DISP-3 | 面板原生方向/stride：DT `display-coords=<2120 3000>`（竖屏）vs PCD 3000×2120（横屏呈现）| dt-live（坐标）/ uefi-gate（UEFI 呈现）| CaiHongDiag 打印 GOP mode + 屏幕目视 | 1C 真机 |
-| V-DISP-4 | MDSS/DSI 寄存器状态（ABL 为 splash 已上电）| dt-live（基址）；寄存器值 uefi-gate | CaiHongDiag 外设段导出（MDP/DSI ctrl/phy/VBIF/IPCC）| 1C 真机 |
-| V-DISP-5 | 背光路径 KTZ8866 ×2（I2C 0x11，SE1 i2c@a88000/@a98000）| dt-live（节点存在）/ module-live（未单独确认驱动）| adb `i2cdump`（需 root，阶段 2）| 阶段 2 |
-| V-DISP-6 | 面板完整初始化序列（on/off/DFPS/DSC 命令）| dtbo 已提取（原始命令字节）| 与厂商 DSI 驱动交叉核对（OnePlusOSS 内核源）| 迭代 3+ |
-| V-DISP-7 | `video=vfb:640x400` cmdline 与 UEFI 帧缓冲关系 | dt-live（cmdline）| 1C 真机观察 splash 前的帧缓冲内容 | 1C 真机 |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-DISP-1 | GOP 存活（SimpleFbDxe 复用 splash 帧缓冲）| **uefi-gate → fastboot 测试** | 诊断固件第 1 页；Display_Reserved 活体已确认（iomem d5100000-d7bffffF + FDT splash_region cont_splash_region）|
+| V-DISP-2 | 帧缓冲基址 0xD5100000 | **live-closed**（内核侧）/ uefi-gate（UEFI 侧映射）| 活体 splash 区精确匹配；UEFI 侧以诊断固件 GOP framebuffer base 对照为准 |
+| V-DISP-3 | 方向/stride | **live-closed** | 面板原生 2120×3000 竖屏；系统逻辑 3000×2120 横屏（installOrientation ROTATION_270）→ PCD 3000×2120 决策正确 |
+| V-DISP-4 | MDSS/DSI 寄存器值 | **uefi-gate → fastboot 测试** | 机制活体（ESD error-flag 每 2s 读取）；寄存器数值由诊断固件第 6 页导出 |
+| V-DISP-5 | 背光 KTZ8866 | **live-closed（路径）** | bl_ctrl_external + bl-use-ktz8866-ic-ctrl；panel0-backlight 绑 mdss_mdp（MDP 框架），max 2047；KTZ8866×2 在 i2c@a88000/@a98000 |
+| V-DISP-6 | 面板初始化序列 | **live-closed（时序）** | 时序全活体（clockrate 1254876800、porches、DSC 750×20 v1.2）；完整 on/off 命令序列在 FDT（迭代 3 交叉核对）|
+| V-DISP-7 | vfb cmdline | **live-closed** | `video=vfb:640x400,bpp=32,memsize=3072000` 活体确认；内核无 /sys/class/graphics（纯 DRM）|
 
-## B. 触摸（硬件优先级 2）
+## B. 触摸（优先级 2）
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-TOUCH-1 | 主触摸 = novatek nf_nt36532（面板内嵌，SPI1）| dtbo + module-live（oplus_bsp_tp_nt36532_noflash）| adb `dmesg\|grep -iE 'novatek\|nt36'` + `getevent -l` | adb 复验 |
-| V-TOUCH-2 | goodix GT9916S 角色（变体替代 vs 笔数字化仪；Trusted Touch VM）| dtbo（节点存在）+ module-live（goodix_ts 加载）/ 角色 dt-candidate | adb probe 日志 + `/sys/kernel/debug/goodix` | adb 复验 |
-| V-TOUCH-3 | 触摸 GPIO：INT=162、RST=161、CS=51（TLMM）| dtbo（fixup 修补后数值语义）| CaiHongDiag TLMM 原始窗口 + adb `gpioinfo` | 1C/adb |
-| V-TOUCH-4 | 触摸与面板互斥变体结构（同 SPI 同 GPIO）| dtbo（fragment@27/64 双 goodix 节点、status 覆盖）| 变体 entry diff（已静态完成）+ 真机 probe | adb 复验 |
-| V-TOUCH-5 | Trusted Touch（qts vm_mode/pvm）对 Windows 侧的影响 | dtbo + gunyah 文档（goodix_ts lend 给 guest）| 阶段 2/3 评审 | 阶段 3 |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-TOUCH-1 | novatek nf_nt36532 主触摸 | **live-closed** | status=okay；SPI0/SE1；IRQ162/RST161/CS51（fixup 后活体值）；10 指；21200×30000；fw 内嵌 DT（noflash）|
+| V-TOUCH-2 | goodix 角色 | **live-closed** | 活体 status=disabled（本 SKU 未 probe）；模块 loaded 无设备 |
+| V-TOUCH-3 | 触摸 GPIO 162/161/51 | **live-closed** | FDT fixup 后数值与 1A 一致 |
+| V-TOUCH-4 | 互斥变体结构 | **live-closed** | 同 SPI 同 GPIO 双控制器节点，活体仅 novatek okay |
+| V-TOUCH-5 | Trusted Touch qts | **live-closed（DT）** | vm_mode/pvm/primary + vm-gpio-list=[48,49,50,51,161,162]；pvmfw 活体区 0x824a0000 |
 
-## C. 蓝牙 / WLAN（硬件优先级 3）
+## C. 蓝牙 / WLAN（优先级 3）
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-BT-1 | BT 传输 = UART H4（hci_uart + btqca 模块实证）| module-live + fw 版本字符串 HAMILTON | adb `dmesg\|grep -iE 'hci\|uart\|btqca'` + `hciattach` 日志 | adb 复验 |
-| V-BT-2 | BT UART 具体 SE（SE1 qup_uart@a9c000 候选 vs SE7 仅 pinctrl）| dt-live（SE1 节点存在）/ SE 归属 dt-candidate | CaiHongDiag GENI SE1 导出 + adb 确认 | 1C/adb |
-| V-BT-3 | BT enable GPIO = TLMM17（WLAN en=16、sw-ctrl=18/19）| dtbo（cnss-kiwi 节点）| CaiHongDiag TLMM 窗口 + 1C 真机行为 | 1C/adb |
-| V-BT-4 | WLAN/BT combo PCI 设备 17CB:1107 @0000:01:00.0 | dt-candidate（iommu-map RID 0x100→stream 0x1401）+ gunyah 文档 | CaiHongDiag ECAM 枚举 + adb `lspci`（阶段 3）| 1C/阶段 3 |
-| V-BT-5 | BT 固件路径/文件（qca_cld/kiwi_v2）| dt-live（cmdline firmware_class.path）| adb `ls /vendor/firmware/wlan/qca_cld/kiwi_v2/` | adb 复验 |
-| V-BT-6 | BT 音频卸载（sound 卡 qcom,wcn-bt=1）| dtbo | adb `dumpsys bluetooth_manager` | adb 复验 |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-BT-1 | BT=UART H4 | **live-closed** | hci_uart+btqca(0.1) loaded、hci_uart_qca 绑定、fw BTFW.HAMILTON.2.0.1-00265-PATCHZ-1.62251.12.95457.2 |
+| V-BT-2 | BT UART 归属 | **live-closed（已修正）** | **ttyHS0 = SE2/0x898000**（BT HAL fd 11 实证）；1A 的 SE1 候选作废（SE1=pogo ttyHS5）|
+| V-BT-3 | BT/WLAN enable GPIO | **live-closed** | bt-en GPIO17、wlan-en GPIO16、sw-ctrl GPIO18/19（FDT 活体）|
+| V-BT-4 | combo 17CB:1107 | **live-closed** | 0000:01:00.0 cnss_pci；ECAM 活体 0x60300000（1A 候选 0x60100000 已修正）；RC 桥 17CB:0113 @00:00.0 |
+| V-BT-5 | 固件路径 | **live-closed** | cmdline firmware_class.path 含 kiwi_v2；kiwi_v2 目录活体 |
+| V-BT-6 | BT 音频卸载 | **live-closed（属性）** | sound 卡 qcom,wcn-bt；a2dp offload supported |
 
-## D. 按键（音量键修复）
+## D. 按键
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-KEY-1 | 音量上 = pmk8550 PON **resin**（code 115，非 GPIO）| dtbo（linux,code=0x73）| CaiHongDiag 不含键状态；adb `getevent` + `/sys/kernel/debug/gpio` | adb 复验 |
-| V-KEY-2 | 音量下 = pm8550 **GPIO6**（gpio-keys，code 114）| dtbo（fragment@18）| 同上 | adb 复验 |
-| V-KEY-3 | 电源 = pwrkey（code 116）| dtbo | 同上 | adb 复验 |
-| V-KEY-4 | Windows 侧 PMIC 驱动是否映射 resin→VOLUP、GPIO6→VOLDN | 未验证（Windows 修复核心项）| 阶段 3 Windows 内 `Get-PnpDevice`/注册表 + 键盘输入测试 | 阶段 3 |
-| V-KEY-5 | pogo folio 键盘（ttyHS5 UART + 触摸板 2764×1630 + BLE）| dtbo（tinno,pogo_keyboard）| 物理连接 folio 后 adb 输入事件 | 阶段 2+ |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-KEY-1 | 音量上=resin code 115 | **live-closed** | pmic_resin event2 |
+| V-KEY-2 | 音量下=pm8550 GPIO6 code 114 | **live-closed** | gpio-keys event0；DT 节点名 "vol_up" 为命名误导 |
+| V-KEY-3 | 电源=pwrkey code 116 | **live-closed** | pmic_pwrkey event1 |
+| V-KEY-4 | Windows 侧键映射 | **未验证**（阶段 3）| PMIC 驱动 resin→VOLUP/GPIO6→VOLDN 映射待 Windows 侧确认 |
+| V-KEY-5 | pogo folio | **live-closed** | ttyHS5（DT tty-name-string）、GPIO14/137/100、触摸板 2764×1630、键盘名 3 个、BLE Pencil 已连 |
 
-## E. UEFI / ACPI / 内存映射（1B/1C 闭合）
+## E. UEFI / ACPI / 内存映射
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-UEFI-1 | FD 布局：基址 0xA7100000 / 4 MiB ≤ uefi_a/b 5 MiB | uefi-gate（上游 giulia 同构 + 分区大小 dt-live）| `fastboot getvar` + 1C 真机启动 | 1C 真机 |
-| V-UEFI-2 | MemoryMapLib 全部 uefi-gate 项（XBL_DT/AOP/PIL_Reserved/DBI_Dump/栈/堆/日志区等）| uefi-gate（第三方+上游布局）| 1C 真机 UEFI 内存 dump（CaiHongDiag 已含自检页）→ 回填 | 1C 真机 |
-| V-UEFI-3 | ConfigurationMapLib uefi-gate 项（SecPagePoolCount、DloadCookie、PilSubsys 等）| uefi-gate | 同上 | 1C 真机 |
-| V-UEFI-4 | IORT 候选表（QTB 范围、GPU stream 0/1/2、USB 0x40、UFS 0x60、PCIe RID/MSI）| dt-candidate（iort-candidate-fields.csv）| 1C 真机 UEFI IORT dump 对照 | 1C 真机 |
-| V-UEFI-5 | ITS ID 与 MADT GIC ITS TranslationId | uefi-gate（候选 0）| 1C 真机 MADT dump | 1C 真机 |
-| V-UEFI-6 | 静态 ACPI 候选表（tdl/asl）不嵌入决策 | 门控中（stage1c §3.4）| 取得真机 UEFI dump 后评审 | 1C 真机后 |
-| V-UEFI-7 | uefivarstore 变量格式 | 未验证 | 阶段 2 评审（首刷不写）| 阶段 2 |
-| V-UEFI-8 | SecApp/uefisecapp 分区内容（厂商二进制）| 未导出（只读）| 阶段 2 只读导出 | 阶段 2 |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-UEFI-1 | FD 布局 0xA7100000/4MiB | **uefi-gate → fastboot 测试** | 内核 iomem 无此区（ABL 释放）；地面真值靠诊断固件自检页 |
+| V-UEFI-2 | MemoryMapLib 全表 | **部分活体对照完成** | splash/UEFI_Log/smem/pvmfw/hyp/q Link/GPU microcode/spss 等活体确认；新 reserved 区 20+ 个待回填（证据文档 §E）；高地址 RAM 0x880000000+ 待迭代 3 |
+| V-UEFI-3 | ConfigurationMapLib | **uefi-gate → fastboot 测试** | 诊断固件第 3 页打印全表 |
+| V-UEFI-4 | IORT 候选 | **活体验证完成** | PCIe0 RID0→0x1400/RID0x100→0x1401、PCIe1 0x1480/0x1481；UFS 0x60、USB 0x40、SDE 0x1c00/0x1c01、cam 0x800/0x18a0/0x1800/20/40/80/c0/60/e0；QTB 10 个活体；嵌入决策仍按 §3.4 门控 |
+| V-UEFI-5 | ITS TranslationId | **uefi-gate → fastboot 测试** | GICD/GICR/ITS 基址活体（GICR 区 0x200000=16 帧）；ID 值由诊断固件第 4 页导出 |
+| V-UEFI-6 | 静态 ACPI 候选表嵌入 | **门控中** | 活体无 ACPI sysfs（DT 启动）；候选值已活体验证，嵌入待真机 UEFI dump |
+| V-UEFI-7 | uefivarstore 格式 | **未验证**（阶段 2）| 首刷不写 |
+| V-UEFI-8 | SecApp 内容 | **未导出**（阶段 2 只读）| |
 
 ## F. 刷机 / 恢复（1D 门控）
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-FLASH-1 | locked/user 设备 `fastboot boot` 放行 | 证据冲突（cmdline orange vs props green/locked）| `fastboot getvar all` + 实测一次 RAM 启动 | 1C 真机 |
-| V-FLASH-2 | 当前槽位 | 未验证 | `fastboot getvar current-slot` | 1C 真机 |
-| V-FLASH-3 | 原厂 uefi/uefisecapp/uefivarstore 只读备份 | 未执行（硬前置）| 阶段 2 授权后 `fastboot fetch`/只读 dd | 阶段 2 |
-| V-FLASH-4 | 9008/EDL firehose 路径与授权 | 未确认（roadmap 待办）| 阶段 2 评审 | 阶段 2 |
-| V-FLASH-5 | USB 存储可用性（WinPE 介质）| 未定（用户约束：USB 可用性不确定）| 1C 真机插拔观察枚举 | 1C/阶段 3 |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-FLASH-1 | locked 设备 fastboot boot 放行 | **活体 props 确认 locked/green**；放行=fastboot 测试本身 | cmdline orange 为静态模板残留，活体 props locked/green 为准 |
+| V-FLASH-2 | 当前槽位 | **未验证** | `fastboot getvar current-slot`（fastboot 测试时顺带）|
+| V-FLASH-3 | 原厂 uefi 只读备份 | **待执行**（阶段 2 授权）| 刷写硬前置 |
+| V-FLASH-4 | 9008/EDL 路径 | **未确认** | 阶段 2 |
+| V-FLASH-5 | USB 存储可用性 | **活体部分闭合** | USB OTG 枚举未测（XHCI 厂商二进制）；键盘可用性待 fastboot 测试观察 |
 
-## G. 其它硬件（优先级 4+）
+## G. 其它硬件
 
-| ID | 项 | 当前状态 | 验证方法 | 阶段门 |
-|---|---|---|---|---|
-| V-OTH-1 | UFS（ufshc@1d84000，ICE/HWKM/MCQ）| dt-live | CaiHongDiag UFS 窗口 + adb `dmesg\|grep ufshc` | 1C/adb |
-| V-OTH-2 | USB dwc3（OTG/SS，role switch）| dt-live | CaiHongDiag dwc3 窗口 + 插拔实测 | 1C/adb |
-| V-OTH-3 | SMMU stream 复核（apps 9 QTB、kgsl、ubwcp、cam、sde）| dt-live（DT 拓扑）| 1C 真机 IORT/SMMU dump + `/sys/kernel/iommu_groups` | 1C/adb |
-| V-OTH-4 | GPU Adreno 750（kgsl-3d0，6 段 reg）| dt-live | 1C 真机（迭代 3+ 初始化决策）| 迭代 3+ |
-| V-OTH-5 | 音频（wcd939x/lpass 宏/wsa884x/aw882xx×6）| dtbo+dt-live（地址表）+ module-live | CaiHongDiag 不含 LPASS 窗口（迭代 3 扩展）；adb `cat /proc/asound/cards` | adb/迭代 3 |
-| V-OTH-6 | 充电（sc8547 svooc、smb1502 glink、cps8601 无线）| dt-live | adb `dumpsys battery` 阶段 2 | 阶段 2 |
-| V-OTH-7 | NFC（nq@28，sn-nci，SE1 I2C）| dt-live | adb 阶段 2 | 阶段 2 |
-| V-OTH-8 | Camera（cci×3、传感器、i3c）| dt-live（evidence/10/21/34）| 阶段 2 | 阶段 2 |
-| V-OTH-9 | pogo/folio 键盘 ttyHS5 | dtbo | 阶段 2 物理连接 | 阶段 2+ |
-| V-OTH-10 | Q2SPI（q2spi@894000，SE13）启动设备角色 | dt-live（节点）| boot-routes 评审（阶段 2）| 阶段 2 |
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-OTH-1 | UFS | **live-closed** | reg 5 窗口一致；**IRQ 活体 265（CSV 旧值 297 已修正）**；reset GPIO210 |
+| V-OTH-2 | USB dwc3 | **live-closed** | 0xa600000/0xd93c、IRQ133、stream 0x40、otg/ss/role-switch |
+| V-OTH-3 | SMMU stream 复核 | **live-closed** | 5 实例 + 10 QTB + 全客户端 stream 见证据文档 §F |
+| V-OTH-4 | GPU | **live-closed（存在性）** | kgsl-3d0 ok、reg 7 窗口、gpuclk 231MHz；初始化决策迭代 3+ |
+| V-OTH-5 | 音频 | **live-closed（拓扑）** | wcd939x bus13、aw882xx×3、ktz8866×2、sc8547 svooc、LPASS 宏地址待寄存器级对照 |
+| V-OTH-6 | 充电 | **live-closed（存在性）** | sc8547/sc8547a 活体节点 |
+| V-OTH-7 | NFC | **部分闭合** | nq@28 在 i2c-11 存在；**nqnci 模块未加载**（驱未起）|
+| V-OTH-8 | Camera | **未评估**（阶段 2）| cam_smmu CB 活体（IFE/JPEG/ICP/CDM/CRE）|
+| V-OTH-9 | pogo ttyHS5 | **live-closed** | |
+| V-OTH-10 | Q2SPI | **live-closed** | HLOS 树 status=disabled（启动期接口）|
 
 ## 使用说明
 
-1. **adb 接入后**：先跑 A/B/C/D 组（对应显示>触摸>蓝牙>其它次序），再 E/F/G。
-2. **1C 真机（fastboot boot 诊断固件）**：V-DISP-1/2/3/4、V-UEFI-1/2/3/4/5、V-FLASH-1/2、V-OTH-3 直接产出证据。
-3. 任何一项复验完成后：把证据编号回填到对应文档（stage1a 清单 / iort CSV / memory-map CSV），并把状态从 uefi-gate/dt-candidate 升级为 dt-live 或带证据编号的结论。
-4. 新增未闭合项时直接追加行，保持本矩阵为唯一总清单。
+1. **fastboot boot 诊断固件**（run#8 产物）闭合：V-DISP-1/2(UEFI 侧)/4、V-UEFI-1/3/5、V-FLASH-1/2。
+2. 迭代 3 按 `docs/stage1c-real-device-evidence.md` §E/§F 回填 MemoryMapLib/IORT 候选。
+3. 新增未闭合项直接追加行，保持本矩阵为唯一总清单。

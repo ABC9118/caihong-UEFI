@@ -1,0 +1,103 @@
+# stage 1C 真机验证证据（adb root 只读，2026-12-19）
+
+> 状态：**活体验证轮次 1 完成**。设备 OPD2513（OnePlus Pad Pro / SM8650 / pineapple），ColorOS 17.0.2.300(CN01)，Android 17，`ro.boot.flash.locked=1`、`ro.boot.vbmeta.device_state=locked`、`ro.boot.verifiedbootstate=green`、`ro.build.type=user`、`ro.debuggable=0`；**adb 会话为 root（KSU 提权）**，serial `6b0b02a`。全部命令只读；无任何写入/刷写。adb：`C:\platform-tools-latest-windows\platform-tools`。
+> 意义：把 1A/1B 的 dt-candidate / uefi-gate 项大面积升级为 **dt-live**；修正了 3 处 1A 候选错误（ECAM 基址、BT UART 归属、UFS IRQ 号）；为迭代 2.1 驱动修正与 fastboot boot RAM 测试提供地面真值。
+
+## A. 显示（优先级 1）
+
+| 项 | 活体值 | 证据命令 |
+|---|---|---|
+| 面板兼容串 | `qcom,mdss_dsi_panel_csot_nt36532_2120_3000_dual_dsc_144hz_vid`，PanelID-0x00488000 | `/proc/cmdline`（`msm_drm.dsi_display0=...`）|
+| 触摸绑定 | `touch_panel0=0:novatek,nf_nt36532:`、`oplus_bsp_tp_custom.dsi_display0=...:novatek,nf_nt36532` | 同上 |
+| 逻辑方向 | 面板原生 2120×3000（竖屏）；系统逻辑 **3000×2120 横屏**（installOrientation ROTATION_270；viewport logicalFrame 3000×2120）→ **1C PCD 3000×2120 横屏决策正确** | `dumpsys display` |
+| 刷新率 | supportedRefreshRates [144,120,90,72,60,50,48,45,40,36,30]；DFPS 列表 [120,144,90,60,50,48,30]；当前 50Hz render | `dumpsys display` / `dumpsys SurfaceFlinger` |
+| DRM 连接 | card0-DSI-1 **status=connected**，modes `3000x2120x{120,30,48,50,60,90,144}vid`；sde-crtc-0..5（6 个）；card0-DP-1、Virtual-1/2 | `/sys/class/drm/` |
+| 面板时序（live FDT） | clockrate **0x4acbe680=1254876800** ✓；per-DSI 1500×2120（0x5dc×0x848）；hpw 20/hbp 100/hfp 118/vpw 2/vfp 26/vbp 208；DSC slice 750×20、8bpp、v1.2、1 encoder；traffic non_burst_sync_event；制造 csot-novatek；物理 250×177mm；peak 540nits | 活体 FDT `/sys/firmware/fdt` |
+| ESD/error-flag | dmesg 每 ~2s `dsi_display_status_check_error_flag` first read master=0 slave=0（机制活体）| `dmesg` |
+| 面板 GPIO（live FDT fixup 后） | reset=**GPIO133**（0x85）、error-flag=**GPIO86**（0x56）、error-flag-slave=**GPIO43**（0x2b）| 活体 FDT |
+| 背光 | `bl_ctrl_external` + `oplus,bl-use-ktz8866-ic-ctrl`（KTZ8866 外部 IC 控光）✓；`/sys/class/backlight/panel0-backlight` 绑定 **mdss_mdp**（MDP 框架），max_brightness **2047**（11bit PWM）；KTZ8866×2 在 i2c@a88000/@a98000 addr 0x11（活体节点存在）| 活体 FDT + sysfs |
+| 帧缓冲 | **无 /sys/class/graphics（无 fb0）**——内核纯 DRM；`video=vfb:640x400,bpp=32,memsize=3072000` 在 cmdline 但未注册 legacy fb；无 /sys/firmware/efi（DT 启动）| sysfs 探测 |
+| UEFI 侧（1C 关） | GOP=SimpleFbDxe 复用 Display_Reserved 0xD5100000/0x2B00000 —— **活体 splash 区确认**（`/proc/iomem` d5100000-d7bfffff reserved；live FDT `splash_region` label=`cont_splash_region` reg=0xd5100000/0x2b00000）| iomem + FDT |
+
+## B. 触摸（优先级 2）
+
+| 项 | 活体值 |
+|---|---|
+| 主触摸 | **novatek nf_nt36532 status=okay**，SPI0（qupv3_1 SE1 0xac0000/spi@a90000，spi0.0）；IRQ=**GPIO162**（interrupts [0xa2 0x2002]）；rst=**GPIO161**；cs=**GPIO51**；10 指（max-num-support 0xa）；坐标 21200×30000（panel-coords 2120×3000×10）；spi-max 12MHz；fw 名 `0X21N2NI9N19`；**noflash（FW 内嵌 DT firmware-data-0）**；incell；pen 支持；external name FA261 |
+| 输入设备 | event6=touchpanel（ABS_X max 21199/ABS_Y max 29999/10 指 slot max 9）；event8=touchpanel_pen（独立笔设备）；event7=touchpanel_kpd；Handlers 含 touch_boost_cpufreq/kgsl/oplus_keyevent_notifier |
+| goodix GT9916S | **活体 status=disabled**（本 SKU 未 probe；goodix_ts 模块 loaded 但无设备）；与 novatek 同 GPIO（161/162/51）互斥变体结构活体验证 ✓ |
+| Trusted Touch | goodix 节点带 qts 属性活体：`qts,trusted-touch-mode="vm_mode"`、`qts,touch-environment="pvm"`、`qts,trusted-touch-type="primary"`、spi-irq 0x256(598)、io-bases 0xa90000/0x1000、**vm-gpio-list=[48,49,50,51,161,162]** ✓ 与 1A 一致 |
+| TP 驱动日志 | dmesg `[TP0]touchpanel: irq gpio is 0`（TP0 活体循环检查）|
+
+## C. 蓝牙 / WLAN（优先级 3）
+
+| 项 | 活体值 |
+|---|---|
+| BT 栈 | State **ON**；`bluetooth.fwversion=BTFW.HAMILTON.2.0.1-00265-PATCHZ-1.62251.12.95457.2` ✓；`persist.vendor.qcom.bluetooth.soc=hamilton`；`vendor.bluetooth-1-1-qti` 服务 running；`hci_uart`+`btqca`(0.1) 模块 loaded，`hci_uart_qca` 驱动已绑定 |
+| **BT UART（活体定论）** | **ttyHS0 = qupv3_2 SE2 (0x8c0000) / uart@898000**（phandle 0x43f）——BT HAL（pid 1787, user bluetooth）**fd 11 → /dev/ttyHS0** 实证；该节点 4 态 pinctrl（default/active/sleep/**shutdown**=BT 固件下载特征）、wakeup GPIO27。**1A 的 "SE1/a9c000 候选" 作废**（SE1/a9c000=ttyHS5=pogo 键盘）|
+| WLAN/BT combo | PCIe **0000:01:00.0 = 17CB:1107** class 0x028000，driver **cnss_pci**，OF 路径 `qcom,pcie@1c00000/pcie0_rp/cnss_pci0` ✓；`0000:00:00.0 = 17CB:0113`（class 0x060400 RC 桥，无驱动，pcie-msm 平台管理）；ECAM 活体 bus0@**0x60300000**、bus1@0x60400000 |
+| cnss-kiwi | bt-en=**GPIO17**、wlan-en=**GPIO16**、sw-ctrl=GPIO18、wlan-sw-ctrl=GPIO19 ✓ 全活体；supported-ids [0x1107]；memory-region→cnss_wlan_region（2MB 池）；iommu-group → geometry **[0x98000000 0x18010000]**、dma-pool [0x98000000 0x18000000]、msi 0x1000、fastmap/coherent；reg smmu_iova_ipa 0xb0000000/0x10000 |
+| WLAN | wlan0+p2p0+wifi-aware0 up；cnss-daemon/wifi_hal_legacy/wificond running；`wlan.driver.status=ok`；ko=qca_cld3_wlan.ko；fw path cmdline `.../vendor/firmware/wlan/qca_cld/kiwi_v2`；QSPA wlan enabled |
+| 固件文件 | `/vendor/firmware/wlan/qca_cld/kiwi_v2/` 仅 WCNSS_qcom_cfg.ini + wlan_mac.bin（BTFW 在 firmware_mnt/persist 分区，cmdline firmware_class.path 多路径）|
+
+## D. 按键
+
+| 通道 | 活体值 |
+|---|---|
+| 电源 | event1 `pmic_pwrkey`（pmk8550 pon_hlos@1300:pwrkey，code **116** BE-int）✓ |
+| 音量上 | event2 `pmic_resin`（code **115**）✓ |
+| 音量下 | event0 `gpio-keys` → `//soc/gpio_keys/vol_up` 节点（**DT 节点名 "vol_up" 是命名误导**）：gpios=[pm8550-gpio phandle 0x57f, **GPIO6**, flags 1]，linux,code=**114 (KEY_VOLUMEDOWN)**，debounce 15ms，wakeup ✓ |
+| bark | event3 `pmic_pwrkey_resin_bark` ✓ |
+| pogo 唤醒 | event4 `pogo_wakeup`（virtual，Vendor 8286 Product 8002，KEY_POWER+oem 028e/028f）✓ |
+| 触觉 | event5 `qcom-hv-haptics`（pm8550b）✓ |
+| Pencil | event11 `OnePlus Pencil`（uhid 330a:0001，BLE 已连接，MAC 78:6c:ab:a4:9b:b8）✓ |
+
+## E. 内存映射（uefi-gate → 活体对照）
+
+- **/proc/iomem 活体关键区**：`d5100000-d7bfffff reserved`（=Display_Reserved/splash ✓）、`15000000 apps-smmu`、`17100000 GICD`、`17180000-1737ffff GICR`（**0x200000 = 16 帧**，rd stride 0x20000 ✓）、`179a0000 ubwcp-smmu`、`03da0000 kgsl-smmu`、`0f000000 pinctrl(TLMM)`、`0c42d000 spmi-0 cnfg`+`0c4c0000 intr`、`1d840000 ufs_mem`（+ice/hwkm/mcq×2）、`0a60c100 dwc3`、`89c000 qup_uart se_phys`（控制台）、`ac0000 qupv3_1`、`8c0000 qupv3_2`、`60300000-63ffffff qcom,pcie@1c00000`（ECAM；bus0 子项 00:00.0、PCI Bus 0000:01 子项 01:00.0 cnss）、`a8010000-a9c0ffff Kernel code`、`aa040000 Kernel data`、initrd `b6a4b000-b7ffedd4`。
+- **/memory 活体 reg**（与 iomem 逐一吻合）：低区 816e0000/0x320000、81cf5000/0xb000、81f20000/0x580000、e1bb0000/0x1dc50000、ffe00000/0x200000、82800000/0x2000000、84a00000/0x16600000、a3180000/0x31ca3000、d5100000/0x2f00000；高区 **0x880000000/0x2f700000、0x8b0000000/0x5f00000**（16GB，DRAM 主体在 0x880000000+）。
+- **reserved-memory 活体全表**（= UEFI 不得踩区 + MemoryMapLib 回填材料）：gunyah_hyp 0x80000000/0xE00000 ✓、cpusys_vm 0x80e00000/0x400000（**新**）、xbl_aop_merged 0x81a00000/0x260000（我们拆成 XBL_DT+XBL_Ramdump 两段）、aop_cmd_db 0x81c60000/0x20000（**新**）、aop_tme_uefi_merged 0x81c80000/0x74000（**新**）、chipinfo 0x81cf4000/0x1000（**新，紧邻 UEFI_Log**）、smem 0x81d00000/0x200000 ✓（hwlocks 2,3）、adsp_mhi 0x81f00000/0x20000（**新**）、pvmfw 0x824a0000/0x100000 ✓、global_sync 0x82600000/0x100000（**新**）、tz_stat 0x82700000/0x100000（**新**）、qdss 0x82800000/0x2000000、qlink_logging 0x84800000/0x200000 ✓、mpss_dsm 0x86b00000/0x4900000(disabled)、q6_mpss_dtb 0x9b000000/0x80000、ipa_fw 0x9b080000/0x10000、ipa_gsi 0x9b090000/0xa000、gpu_microcode 0x9b09a000/0x2000 ✓、lost_reg_mem 0x9b09c000/0x4000、spss 0x9b0a0000/0x1e0000 ✓、spu×2、camera 0x9b300000/0x800000（**新**）、video 0x9bb00000/0x80000、cvp 0x9c300000/0x700000、cdsp 0x9ca00000/0x1400000、q6_cdsp_dtb 0x9de00000、q6_adsp_dtb 0x9de80000、adspslpi 0x9df00000/0x5280000、tz_merged 0xd8000000/0x800000、hwfence-shmem 0xd4e23000/0x2dd000、trust_ui_vm 0xf3800000/0x4400000、oem_vm 0xf7c00000/0x4c00000、llcc_lpi 0xff800000/0x600000、qseecom 池 0x1400000、qseecom_ta 0x1000000、qmc_dma 0x1000000、non_secure_display 池 0xa400000、vm_comm_mem 0x400000、va_md 0x1000000、sp 0x1000000、cdsp_eva 0x400000、adsp_heap 0xc00000、secure_cdsp 0x4800000、linux,cma 0x2000000、debug_kinfo 0x1000、ramoops 0x240000（pmsg 0x200000+console 0x40000）、mem_dump 0x1800000、**cnss_wlan_region 0x2000000（可重用池）**、**splash_region label=cont_splash_region 0xd5100000/0x2b00000** ✓✓、**botloader_mem@0x81CE4000 label=bootloader_log_mem 0x10000** ✓✓（=我们的 UEFI_Log）、**device_info_mem@0xA4F00000 label=dump_device_info_mem 0x8000**（**新**）、demura_region_0/1（reg=0 占位）。
+- **注意**：内核 iomem **没有** 0xA7000000-0xA7FFF000（FD_Reserved/UEFI_FD/Info_Blk/MMU_PageTables/Log_Buffer/UEFI_Stack/SEC_Heap/Sched_Heap/FV_Region/UEFI_RESV）——这些是 UEFI 侧 giulia 布局约定（内核启动时 ABL 已释放），**UEFI 地面真值只能靠 fastboot boot 诊断固件的自检页 + CHDD/CHLG 导出回填**（fastboot 测试第 2/3 页即打印我们的表）。
+
+## F. IORT / SMMU（1B 候选 → 活体确认）
+
+- **PCIe0 iommu-map（活体）**：`[0x0 0x52 0x1400 0x1, 0x100 0x52 0x1401 0x1]` → RID 0x0→stream **0x1400**、RID 0x100→**0x1401**，SMMU=apps(phandle 0x52) ✓ 与 1B CSV 一致。
+- **PCIe1 iommu-map**：`[0x0 0x52 0x1480 0x1, 0x100 0x52 0x1481 0x1]` → 0x1480/0x1481（RP 虽 disabled，stream 已保留）。
+- **设备 stream（活体 iommus 属性）**：UFS=**0x60**（apps-smmU）、DWC3=**0x40**、SDE unsec CB=**0x1c00**(2 ctx)、SDE sec CB=**0x1c01**(vmid 0xa)、cam IFE=**0x800**(32ctx)、JPEG=**0x18a0**(64ctx)、ICP=**0x1800/0x1820/0x1840/0x1880/0x18c0**(5 CB)、CDM=**0x1860**、CRE=**0x18e0**。
+- **QTB 活体表（10 个）**：kgsl gpu_qtb@3de8000 stream **0x0-0x3ff**；ubwcp_qtb@179e8000 **0x0-0x2**；apps-smmu 下 8 个：anoc_1@16f1000 **0x0-0x3ff**、anoc_2@171a000 **0x400-0x7ff**、cam_hf@17d2000 **0x800-0xbff**、nsp@7d3000 **0xc00-0xfff**、lpass@7b3000 **0x1000-0x13ff**、**pcie@16cd000 0x1400-0x17ff**（opt-out-tbu-halting）、sf@17d1000 **0x1800-0x1bff**、mdp_hf@17d0000 **0x1c00-0x1fff**。apps-smmu `qcom,handoff-smrs=[0x1c00 0x2]`。
+- **SMMU 实例基址活体**：apps 0x15000000/0x100000 + TCU 0x151fe000/0x40 ✓；kgsl 0x3da0000/0x40000 + TCU 0x3de6000/0x40（256KB 基窗）；ubwcp 0x179a0000/0x10000 ✓。
+- **IOMMU geometry 活体**：cnss_pci0 组 [0x98000000 0x18010000]；GENI SE（qupv3_1/qupv3_2）与 sdhci 几何 [0x40000000 0x10000000]；UFS dma-pool [0x1000 0xfffff000]；DWC3 pool [0x90000000 0x60000000]；SDE unsec pool [0xd50a0000 0xd7c00000 0x283f0000]；cam ife/jpeg/cdm/cre pool [0x100000 0xffe00000]；cam icp pool [0xf9500000 0x6a00000]。
+
+## G. 其它硬件（优先级 4+）
+
+- **UFS**：ufshc@1d84000 status ok；reg 5 窗口活体一致（ufs_mem 0x1d84000/0x3000、ice 0x1d88000/0x8000、hwkm 0x1d90000/0x9000、mcq_sqd 0x1da5000/0x2000、mcq_vs 0x1da4000/0x10）；**IRQ 活体 = 0x109(265)**（1A/CSV 记的 0x129 有误，修正）；reset-gpio=**GPIO210**（新）；lanes 2；prime 0x80/silver 0xf；interconnect ufs-ddr/cpu-ufs。
+- **USB**：dwc3@a600000 reg 0xa600000/0xd93c、IRQ 0x85(133)、stream **0x40**、dr_mode otg、super-speed、usb-role-switch ✓。
+- **SPMI**：spmi-0 cnfg 0xc42d000-0xc42d0fff + intr 0xc4c0000 ✓（pmk8550@0、pm8550b@7、pm8550、pm8010 等在其上）。
+- **TLMM**：pinctrl@f000000（1MB）活体；Q2SPI pinctrl pins=gpio21/22/23（SE13）；wcd939x_reset=gpio107；pogo_power=gpio100。
+- **pogo folio（活体全量）**：`tty-name-string="ttyHS5"` ✓✓；uart-tx-en=**GPIO14**、uart-wake=**GPIO137**、pogo 电源=**GPIO100**；键盘名 "OPPO Pad 3 Pro Keyboard|OnePlus Pad Pro Keyboard|OnePlus Pad Smart Keyboard"；触摸板 2764×1630（touchpad-xy-max [0xacc 0x65e]）、分辨率 23。
+- **GPU**：kgsl-3d0 status ok；reg 7 窗口（0x3d00000/0x40000、0x3d61000/0x3000、0x3d50000/0x1000、0x3d9e000/0x2000、0x10900000/0x8000、0x10048000/0x8000、0x10b05000/0x1000）；gpuclk 当前 231MHz；gpu-mempools×6；Adreno 750。
+- **音频**：wcd939x_i2c@e 在 i2c@a8c000（bus 13）活体；aw882xx smartPA×3（addr 0x34/0x35/0x37，qupv3_i2c SE 0x9c0000 bus）；sc8547 svooc（bus 10/11）+ sc8547a + cp；pencil 无线充 @0x41；ktz8866×2（bus 11/12? i2c@a88000、i2c@a98000 addr 0x11）。
+- **Q2SPI**：q2spi@894000（qupv3_2 子节点）**活体 status=disabled**——HLOS 不用（启动期 XBL/ABL 使用后关闭）→ Q2SPI=启动闪存接口结论闭合。
+- **NFC**：nq@28 在 i2c bus 11（a80000）设备存在（11-0028），但 **nqnci 模块未加载**（NFC 驱动未起）——待迭代 3 评估。
+- **其它活体**：vidc@aa00000 okay；hvc0-63 = Gunyah pVM 控制台 64 个；`console=ttynull`（无内核串口控制台）；`kvm-arm.mode=protected`；bootconfig 在用；`oplusboot.prjname=23927`。
+
+## 修正清单（对 1A/1B 文档）
+
+1. **PCIe ECAM 基址 0x60100000 → 0x60300000**（/proc/iomem 活体；bus0@60300000=17CB:0113 RC 桥，bus1@60400000=cnss 17CB:1107）。驱动已修（迭代 2.1）。
+2. **BT UART：SE1/a9c000 → SE2/0x898000（ttyHS0）**（BT HAL fd 实证 + 4 态 pinctrl shutdown 特征）。驱动已修。
+3. **UFS IRQ 0x129(297) → 0x109(265)**（live FDT interrupts=[0x0 0x109 0x4]）。
+4. **QTB 表**：活体 10 个（apps 8 + gpu + ubwcp），与 1A §3.2 的 9 个（apps 8 + gpu）+ ubwcp 逐值一致；活体树无 mdp_sf/wb/rot/video QTB（1A 亦未列）。
+5. **gpio_keys 节点名 "vol_up" 实为 VOL DOWN**（GPIO6/code 114）——DT 命名误导，以 linux,code 与输入系统为准。
+6. **pogo**：ttyHS5 + GPIO14(tx-en)/GPIO137(wake)/GPIO100(power)。
+7. **goodix 本 SKU 活体 disabled**（非"变体未定"）。
+8. **NFC nqnci 未加载**（硬件在，驱未起）。
+9. **UFS reset GPIO210**、面板 reset GPIO133/err 86/43、触摸 162/161/51、cnss 17/16/18/19 —— 全部 fixup 后活体值与 1A 提取一致（1A 的 fixup 数值语义解释正确）。
+
+## 未闭合（需 UEFI 侧 / 阶段 2）
+
+- **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。
+- UEFI 内存映射地面真值（我们的 MemoryMapLib 表 vs 活体）：fastboot 测试第 2/3 页自检 + 迭代 3 按本文 §E 回填（含高地址 RAM 0x880000000+ 与新 reserved 区）。
+- IORT/ACPI 表生成：候选值已活体验证（§F），嵌入决策仍按 stage1c §3.4 门控（真机 UEFI dump 取得后）。
+- 物理串口：控制台候选 0x89c000（qcom,geni-debug-uart，stdout-path 115200n8）——迭代 3 评估 GENI 驱动。
+- USB 键盘：XHCI 主机初始化仍为厂商二进制专属（v1 无输入通道不变）。
+- fastboot boot 放行（locked/user）：V-FLASH-1 活体复验（即 fastboot 测试本身）。
