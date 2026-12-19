@@ -311,70 +311,11 @@ DumpWindow (IN CONST REG_WINDOW *W)
 }
 
 //
-// PCIe ECAM 枚举（PCI 标准配置空间只读，安全）。
-// 迭代 3.8：恢复调用（见入口 §6 活体实验）；DXE 解码未验证，halt 即证据。
-// 迭代 3.12：run#30 活体 halt（ECAM+0x8 同步异常，窗口部分解码）→ 调用已
-//   注释；函数保留供阶段 2 PCIe bring-up（XPU/SMMU 映射调查）复用。
+// PCIe ECAM 枚举（PcieEnumerate）——迭代 3.12 起从本文件移除：run#30 活体
+//   halt（ECAM+0x8 同步异常，窗口部分解码）后按双证纪律门控实验；-Werror
+//   下未用静态函数不可编译。函数全文见 git 历史 379610d（阶段 2 PCIe
+//   bring-up / XPU-SMMU 映射调查时回取复用）。
 //
-STATIC
-VOID
-PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
-{
-  UINT8  Dev, Fn;
-  UINTN  Count = 0;
-  UINTN  t;
-  CHAR16 Tmp[96];
-  CHAR16 Hex[16];
-  CHAR16 TagW[16];
-  for (t = 0; Tag[t] != '\0' && t < 15; t++) {
-    TagW[t] = (CHAR16)Tag[t];
-  }
-  TagW[t] = L'\0';
-  for (Dev = 0; Dev < 32; Dev++) {
-    for (Fn = 0; Fn < 8; Fn++) {
-      UINTN  Addr = (UINTN)EcamBase + ((UINTN)Bus << 20) + ((UINTN)Dev << 15) + ((UINTN)Fn << 12);
-      UINT32 VidDid = Rd32(Addr);
-      if (VidDid == 0xFFFFFFFF) {
-        continue;
-      }
-      UINT32 ClassRev = Rd32(Addr + 0x08);
-      // 屏幕：PCI b00 00:11.0 17CB:1107 class=0x0C0330
-      Tmp[0] = L'\0';
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  PCI ");
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), TagW);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
-      FmtHex32(Hex, (UINT32)Bus);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L":");
-      FmtHex32(Hex, (UINT32)Dev);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L".");
-      FmtHex32(Hex, (UINT32)Fn);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  vid:did=");
-      FmtHex32(Hex, VidDid);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  class=");
-      FmtHex32(Hex, ClassRev & 0xFFFFFF);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-      Line(Tmp);
-      Count++;
-      // 内存导出区
-      LogAscii("PCI ");
-      LogAscii(Tag);
-      LogAscii(" ");
-      LogHex32((UINT32)Bus);
-      LogHex32(VidDid);
-      LogHex32(ClassRev);
-    }
-  }
-  if (Count == 0) {
-    Line(L"  (no devices responded on this bus)\n");
-    LogAscii("(no devices)\n");
-  }
-}
-
 //
 // 按名查内存映射区（MemoryMapLib 运行时自检 + 定位 Display_Reserved/UEFI_Log）。
 //
