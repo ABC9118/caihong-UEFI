@@ -127,9 +127,11 @@
   # 只读导出；屏幕分页轮播 + 内存区原始导出（详见该模块头注释）。
   caihongPkg/Applications/CaiHongDiag/CaiHongDiag.inf
   # 阶段 2 批 2（设备无关准备，run#33 起）：开源 UFS/SCSI 存储栈 + SPMI
-  # 按键 + 板级 Sec（ABL FDT 保存 + handoff HOB）。链上 [Components] 未覆盖
-  # 这 5 个模块（Mu 裁剪树不含 UfsPassThru/Scsi 栈），显式声明（Shell 三件套
-  # 同模式）。UefiScsiLib 消费见 [LibraryClasses] 映射。
+  # 按键 + 板级 Sec（ABL FDT 保存 + handoff HOB）。5 个上游模块在
+  # Mu_Basecore pin（cfb93724）存在且可构建（UfsPassThru.h 为模块本地
+  # 自包含头；ScsiBus/ScsiDisk 的 [Protocols] 令牌全由 MdePkg.dec 声明），
+  # 链上 [Components] 未列（无 Silicium 平台用 UFS），按 Shell 三件套同模式
+  # 显式声明。UefiScsiLib 消费见 [LibraryClasses] 映射。
   MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
   MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
   MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf

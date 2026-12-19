@@ -185,7 +185,7 @@ SecMain (VOID)
   // Initialize Platform HOBs
   Status = PlatformPeim ();
   if (EFI_ERROR (Status)) {
-    return Status;
+    return;   // SecMain is VOID (Mu 约定)；Status 仅用于 DEBUG 流
   }
 
   // 迭代 3.13：handoff HOB（boot base/span + 保存的 ABL FDT）——DXE 阶段

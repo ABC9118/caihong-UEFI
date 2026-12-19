@@ -106,8 +106,9 @@ typedef struct {
 } CH_UFS_MAP;
 
 //
-// Controller device path（Qualcomm UFS HCI 控制器硬件标识 GUID，
-// 与同设备工程一致；UfsPassThruDxe 经 HC 协议绑定，不依赖 DP 形态）。
+// Controller device path（caihong 本地控制器标识 GUID，项目自生成——
+// 非高通官方 GUID。UfsPassThruDxe 经 EDKII_UFS_HOST_CONTROLLER_PROTOCOL
+// 绑定，不依赖 DP 形态；DP 仅用于控制器句柄标识）。
 //
 STATIC struct {
   VENDOR_DEVICE_PATH        Vendor;
@@ -115,7 +116,7 @@ STATIC struct {
 } mChUfsDp = {
   {
     { HARDWARE_DEVICE_PATH, HW_VENDOR_DP, { sizeof (VENDOR_DEVICE_PATH), 0 } },
-    { 0x8650a111, 0x1d84, 0x4000, { 0x9c, 0x01, 0xca, 0x1a, 0x00, 0x00, 0x00, 0x01 } }
+    { 0x2b5e1c4d, 0x9a7f, 0x4c3e, { 0x8b, 0x6d, 0x1f, 0x2e, 0x3a, 0x4b, 0x5c, 0x6d } }
   },
   { END_DEVICE_PATH_TYPE, END_ENTIRE_DEVICE_PATH_SUBTYPE, { sizeof (EFI_DEVICE_PATH_PROTOCOL), 0 } }
 };

@@ -62,7 +62,7 @@ STATIC BOOLEAN mChKeysOk = FALSE;
 STATIC UINT16 mChPonApid = 0;
 STATIC UINT16 mChGpioApid = 0;
 
-STATIC EFI_KEY_DATA mChKeyQueue[CH_KEYS_QUEUE];
+STATIC EFI_INPUT_KEY mChKeyQueue[CH_KEYS_QUEUE];
 STATIC UINTN mChKeyHead = 0;
 STATIC UINTN mChKeyTail = 0;
 STATIC UINTN mChKeyCount = 0;
@@ -76,7 +76,7 @@ STATIC EFI_SIMPLE_TEXT_INPUT_PROTOCOL mChKeysConIn = {
 STATIC
 VOID
 ChKeysPush (
-  IN EFI_KEY_DATA *Key
+  IN EFI_INPUT_KEY *Key
   )
 {
   if (mChKeyCount >= CH_KEYS_QUEUE) {
@@ -164,7 +164,7 @@ ChKeysTimerCallback (
   )
 {
   UINT8 Pon, Gpio, Now;
-  EFI_KEY_DATA Key;
+  EFI_INPUT_KEY Key;
   (VOID)Event; (VOID)Context;
 
   if (!mChKeysOk) {
@@ -186,17 +186,20 @@ ChKeysTimerCallback (
     Now |= 0x04;  // GPIO6 active-low = volume down
   }
 
-  ZeroMem (&Key, sizeof (Key));
-  Key.KeyState.KeyToggleState = 0;
+  // 每次推送前清零：EFI_INPUT_KEY 两字段互斥，否则音量键事件会残留
+  // 电源键的 UnicodeChar=0x000D（消费者先解释 UnicodeChar）。
   if ((Now & 0x01U) != 0 && (mChKeysLast & 0x01U) == 0) {
+    ZeroMem (&Key, sizeof (Key));
     Key.UnicodeChar = (CHAR16)0x000D;  // power = confirm/enter
     ChKeysPush (&Key);
   }
   if ((Now & 0x02U) != 0 && (mChKeysLast & 0x02U) == 0) {
+    ZeroMem (&Key, sizeof (Key));
     Key.ScanCode = SCAN_UP;
     ChKeysPush (&Key);
   }
   if ((Now & 0x04U) != 0 && (mChKeysLast & 0x04U) == 0) {
+    ZeroMem (&Key, sizeof (Key));
     Key.ScanCode = SCAN_DOWN;
     ChKeysPush (&Key);
   }
@@ -231,15 +234,16 @@ ChKeysReadKeyStroke (
   if (mChKeyCount == 0) {
     return EFI_NOT_READY;
   }
-  *Key = mChKeyQueue[mChKeyHead].Key;
+  *Key = mChKeyQueue[mChKeyHead];
   mChKeyHead = (mChKeyHead + 1) % CH_KEYS_QUEUE;
   mChKeyCount--;
   return EFI_SUCCESS;
 }
 
 //
-// 虚拟输入设备路径（厂商 GUID；控制台聚合 best-effort，阶段 2 菜单
-// 经 LocateProtocol 直取本协议，不依赖控制台变量）。
+// 虚拟输入设备路径（caihong 本地标识 GUID，项目自生成——非任何厂商
+// 官方 GUID；控制台聚合 best-effort，阶段 2 菜单经 LocateProtocol
+// 直取本协议，不依赖控制台变量）。
 //
 STATIC struct {
   VENDOR_DEVICE_PATH        Vendor;
@@ -247,7 +251,7 @@ STATIC struct {
 } mChKeysDp = {
   {
     { HARDWARE_DEVICE_PATH, HW_VENDOR_DP, { sizeof (VENDOR_DEVICE_PATH), 0 } },
-    { 0x3f2b1c84, 0x7a5b, 0x4d9e, { 0x9f, 0x6c, 0x2b, 0x8d, 0x4a, 0x1e, 0x5c, 0x73 } }
+    { 0x1a2b3c4d, 0x5e6f, 0x4a7b, { 0x8c, 0x9d, 0x0e, 0x1f, 0x2a, 0x3b, 0x4c, 0x5d } }
   },
   { END_DEVICE_PATH_TYPE, END_ENTIRE_DEVICE_PATH_SUBTYPE, { sizeof (EFI_DEVICE_PATH_PROTOCOL), 0 } }
 };
@@ -305,8 +309,9 @@ ChKeysStart (
 
   mChKeysConIn.Reset = ChKeysReset;
   mChKeysConIn.ReadKeyStroke = ChKeysReadKeyStroke;
+  mChKeysConIn.WaitForKey = mChKeysWaitEvent;
 
-  // 虚拟输入设备：厂商设备路径 + SimpleTextIn，安装于新句柄。
+  // 虚拟输入设备：本地标识设备路径 + SimpleTextIn，安装于新句柄。
   // GUID 变量名 = gEfiSimpleTextInProtocolGuid（SimpleTextIn.h 声明；
   // 与协议类型名 EFI_SIMPLE_TEXT_INPUT_PROTOCOL 不同名，勿混）。
   Status = gBS->InstallMultipleProtocolInterfaces (
