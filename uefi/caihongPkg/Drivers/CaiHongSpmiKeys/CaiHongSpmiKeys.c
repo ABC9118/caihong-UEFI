@@ -43,7 +43,6 @@
 #include <Library/DebugLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/IoLib.h>
-#include <Library/TimerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiDriverEntryPoint.h>
 #include <Protocol/DevicePath.h>
@@ -298,7 +297,7 @@ ChKeysStart (
   Status = gBS->SetTimer (
                   mChKeysTimerEvent,
                   TimerPeriodic,
-                  EFI_TIMER_PERIOD_MILLISECONDS (CH_KEYS_POLL_MS)
+                  (UINT64)CH_KEYS_POLL_MS * 10000ULL   // 100ns 单位：1ms = 10000
                   );
   if (EFI_ERROR (Status)) {
     return Status;
@@ -308,10 +307,12 @@ ChKeysStart (
   mChKeysConIn.ReadKeyStroke = ChKeysReadKeyStroke;
 
   // 虚拟输入设备：厂商设备路径 + SimpleTextIn，安装于新句柄。
+  // GUID 变量名 = gEfiSimpleTextInProtocolGuid（SimpleTextIn.h 声明；
+  // 与协议类型名 EFI_SIMPLE_TEXT_INPUT_PROTOCOL 不同名，勿混）。
   Status = gBS->InstallMultipleProtocolInterfaces (
                   &Handle,
                   &gEfiDevicePathProtocolGuid,      &mChKeysDp,
-                  &gEfiSimpleTextInputProtocolGuid, &mChKeysConIn,
+                  &gEfiSimpleTextInProtocolGuid,    &mChKeysConIn,
                   NULL
                   );
   if (EFI_ERROR (Status)) {

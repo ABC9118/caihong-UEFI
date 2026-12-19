@@ -31,10 +31,12 @@
   DebugLib
   DevicePathLib
   IoLib
-  TimerLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
 
 [Protocols]
   gEfiDevicePathProtocolGuid
-  gEfiSimpleTextInputProtocolGuid
+  # DEC 令牌名 gEfiSimpleTextInProtocolGuid（无 "put"）——与协议类型名
+  # EFI_SIMPLE_TEXT_INPUT_PROTOCOL 不同名（EDK2 经典不一致；MdePkg.dec
+  # L1594 实证）。run#34 error 4000 即误用 gEfiSimpleTextInputProtocolGuid。
+  gEfiSimpleTextInProtocolGuid
