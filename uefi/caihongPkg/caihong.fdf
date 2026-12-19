@@ -46,8 +46,15 @@ READ_LOCK_STATUS   = TRUE
   !include Include/DXE.inc
   !include Include/RAW.inc
 
-  # RAM Manager
-  INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
+  # RAM Manager —— 迭代 3.4 起排除（真机证据 evidence §L）：
+  # RamManagerDxe 入口经 RamManagerLib 的 GetRamPartitions() 消费
+  # gEfiRamPartitionProtocolGuid（RAM Partition Protocol）；该协议在开源树内
+  # 无发布方（厂商 EnvDxe/SmemDxe 专属，code search 全树仅协议头/库实现/
+  # dec GUID 声明 4 处），LocateProtocol 失败 → ASSERT_EFI_ERROR(Not Found)
+  # → AutoGen.c(346) 死循环（run#17 DEBUG 真机实拍）。RamManagerLib 的消费
+  # 者全树仅此驱动（其余为 Samsung/MediaTek 各自实现与 SiliciumNullPkg 的
+  # Null 库），移除对 FV 内其它模块零影响；yake 同设备硬件验证配方其 FDF
+  # 同样不含 RamManagerDxe。
 
   # SmBios
   INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
