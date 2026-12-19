@@ -11,8 +11,8 @@
 |---|---|---|
 | 真机 `/proc/device-tree` 只读导出 `caihong-device-tree.tar` | DT 节点、`reg/interrupts/ranges`、保留内存、兼容串 | 高，来自当前运行系统 |
 | `scripts/parse_device_tree.py` | 生成 `release-repo/acpi/resource-map.csv`、`memory-map.csv`、`acpi-resource-map-auto.md` | 可复现解析结果；二进制解码仍需人工复核 |
-| `63-uefi-acpi-resource-probe.txt` | 早期 ADB 只读探测、CPU/GIC/UFS/PCIe/CMA 原始输出 | 高，真机命令输出 |
-| `64-dt-live-crosscheck.txt` | `/proc/interrupts`、`/proc/iomem`、`/proc/cmdline` 与 DT 交叉验证 | 高，真机命令输出；序列号已脱敏 |
+| `evidence/63-uefi-acpi-resource-probe.txt` | 早期 ADB 只读探测、CPU/GIC/UFS/PCIe/CMA 原始输出 | 高，真机命令输出 |
+| `evidence/64-dt-live-crosscheck.txt` | `/proc/interrupts`、`/proc/iomem`、`/proc/cmdline` 与 DT 交叉验证 | 高，真机命令输出；序列号已脱敏 |
 | 公开参考仓库 `rm9`、`giulia`、`giulia-acpi-archive`、`lanai`、`sheng` | 方法学、ACPI 排错清单、工程结构 | 中，只能复用方法，不能照搬设备值 |
 
 证据等级：
@@ -288,14 +288,14 @@ PMIC、电池、充电、按键、RTC、看门狗和 SPMI 中断仍需在阶段 
 - [x] 生成 `release-repo/acpi/resource-map.csv`（8156 条属性）。
 - [x] 生成 `release-repo/acpi/memory-map.csv`（`/memory` 与 reserved-memory）。
 - [x] 生成 `release-repo/docs/acpi-resource-map-auto.md` 自动摘要。
-- [x] 用真机 `/proc/interrupts`、`/proc/iomem`、`/proc/cmdline` 交叉验证关键资源，保存为 `64-dt-live-crosscheck.txt`。
+- [x] 用真机 `/proc/interrupts`、`/proc/iomem`、`/proc/cmdline` 交叉验证关键资源，保存为 `evidence/64-dt-live-crosscheck.txt`。
 - [x] 修正活动 SPMI 控制器为 `c42d000`，确认 `c432000` disabled。
 - [x] 确认 Gunyah VM/消息队列/静态 VM 内存布局，但不把 `rm9` guest 模型直接套用。
 - [x] 形成本人工策展资源表。
 
 ### 7.2 进入 1B 前仍需处理
 
-1. ~~从 `boot_b` / `dtbo_b` 只读导出 DTB~~：已获授权并完成 `boot_b`/`dtbo_b` 只读导出；`dtbo_b` 为高通 QCDT，已提取 8 个 DTB 条目，证据见信息库 `65-boot-dtbo-export.txt`。
+1. ~~从 `boot_b` / `dtbo_b` 只读导出 DTB~~：已获授权并完成 `boot_b`/`dtbo_b` 只读导出；`dtbo_b` 为高通 QCDT，已提取 8 个 DTB 条目，证据见信息库 `evidence/65-boot-dtbo-export.txt`。
 2. 对照上游 SM8650 DTS 与 `giulia-acpi-archive` 确认 GICR stride、ITS 类型、GTDT NEL2、FADT 标志；当前 DT 已给出 GICR stride `0x40000` 和 ITS compatible，但 UEFI/ACPI 层仍需验证。
 3. 提取 Apps/GPU SMMU stream ID、PCIe root complex 映射和 IORT 所需数据。
 4. 确认 `caihong` 的启动模型：原生 Mu-Silicium/UEFI 直启、Gunyah guest，还是先做 UEFI Shell 诊断再决定。

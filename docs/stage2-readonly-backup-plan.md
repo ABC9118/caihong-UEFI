@@ -17,7 +17,7 @@
 
 ## 2. 已确认的本机分区事实
 
-证据来自信息库 `73-stage1c-partition-lock-inventory.txt`，采集时间 2026-12-18；以下大小由 `blockdev --getsize64` 取得，起始扇区来自 `/sys/block`。
+证据来自信息库 `evidence/73-stage1c-partition-lock-inventory.txt`，采集时间 2026-12-18；以下大小由 `blockdev --getsize64` 取得，起始扇区来自 `/sys/block`。
 
 | 分区 | 节点 | 大小 | 起始扇区 | 备份优先级 |
 |---|---|---:|---:|---|

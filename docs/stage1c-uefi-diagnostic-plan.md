@@ -6,7 +6,7 @@
 
 ## 1. 本轮本机新增只读证据
 
-原始证据已归档到私有信息库：`caihong-woa-info/73-stage1c-partition-lock-inventory.txt`，采集脚本为 `caihong-woa-info/scripts/collect-stage1c-partition-inventory.ps1`。该证据只读取属性、符号链接、`/proc`、`/sys` 和块设备大小，没有读取分区内容，也没有写入分区。
+原始证据已归档到私有信息库：`caihong-woa-info/evidence/73-stage1c-partition-lock-inventory.txt`，采集脚本为 `caihong-woa-info/scripts/collect-stage1c-partition-inventory.ps1`。该证据只读取属性、符号链接、`/proc`、`/sys` 和块设备大小，没有读取分区内容，也没有写入分区。
 
 ### 1.1 启动锁状态
 
@@ -72,7 +72,7 @@
 
 ### 1.4 本机运行时 sysfs 补充证据
 
-信息库新增 `75-stage1c-sysfs-live.txt` 与 `76-stage1c-display-ufs-sysfs.txt`，均为只读采集：
+信息库新增 `evidence/75-stage1c-sysfs-live.txt` 与 `evidence/76-stage1c-display-ufs-sysfs.txt`，均为只读采集：
 
 | 子系统 | 本机运行时证据 | 阶段 1C 用途 |
 |---|---|---|

@@ -2,7 +2,7 @@
 
 > 日期：2026-12-18  
 > 设备：一加平板 Pro `caihong` / SM8650 / Pineapple  
-> 证据来源：私有信息库 `66-gunyah-readonly-inventory.txt` 至 `71-mnt-vm.txt`，以及 `scripts/collect-gunyah-*.sh`、`scripts/collect-qvirtmgr-*.sh`、`scripts/collect-mnt-vm.sh`。  
+> 证据来源：私有信息库 `evidence/66-gunyah-readonly-inventory.txt` 至 `evidence/71-mnt-vm.txt`，以及 `scripts/collect-gunyah-*.sh`、`scripts/collect-qvirtmgr-*.sh`、`scripts/collect-mnt-vm.sh`。  
 > 安全边界：仅使用 `id/ls/find/cat/od/strings/getprop/ps/mount/stat/sgdisk --info` 等只读命令；未 `dd` 读取 `hyp/vm-bootsys/pvmfw/vm-data/vm-persist`，未写分区、未重启、未修改 VM 状态。
 
 ## 1. 结论摘要

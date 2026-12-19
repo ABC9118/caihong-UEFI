@@ -110,7 +110,7 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 | CPU | `CPU0..CPU7`，`_HID=ACPI0007`，`_UID=0..7` | 本机 DT `cpu@0..7` reg 为 `0x000..0x700`；当前 `acpi/asl/DSDT.asl` 已写同构候选。 | 保留为编译候选；最终仍需 MPIDR/UEFI MADT 验证。 |
 | UFS | `UFS0`，`_HID=QCOM24A5`，`Memory32Fixed(0x01D84000, 0x23000)`，IRQ `0x129` | 本机 UFS `0x1d84000`，raw SPI 265→GIC 297（`0x129`）。 | 后续可在 DSDT 中增加 UFS 候选，但必须先核对资源跨度、驱动 HID 和 UEFI/Windows 枚举。 |
 | USB3 | `USB0`，`_HID=QCOM0C8B`，`Memory32Fixed(0x0A600000, 0x100000)`，IRQ `0xA5` | 本机 `a600000.dwc3`，raw SPI 133→GIC 165（`0xA5`）。 | 可作为 USB 控制器 DSDT 候选；Type-C、role switch、redriver、DP Alt Mode 仍缺。 |
-| TLMM/GPIO | `GIO0`，`_HID=QCOM0C0C`、`_CID=QCOMFFEB`，`0xF000000/0x1000000`，IRQ `0xF0` | 本机原始 DT 已确认 `/soc/pinctrl@f000000`：compatible `qcom,pineapple-pinctrl`，reg `0xf000000/0x1000000`，raw SPI 208→GIC 240，phandle 197，`qcom,gpios-reserved` 为 36–39、74；证据见信息库 `74-stage1c-key-dt-nodes.txt`。 | 可作为 ACPI GPIO 候选地址/中断来源；HID、GPIO 中断模型和 Windows 驱动仍需 UEFI 枚举验证，不直接照抄第三方 AML。 |
+| TLMM/GPIO | `GIO0`，`_HID=QCOM0C0C`、`_CID=QCOMFFEB`，`0xF000000/0x1000000`，IRQ `0xF0` | 本机原始 DT 已确认 `/soc/pinctrl@f000000`：compatible `qcom,pineapple-pinctrl`，reg `0xf000000/0x1000000`，raw SPI 208→GIC 240，phandle 197，`qcom,gpios-reserved` 为 36–39、74；证据见信息库 `evidence/74-stage1c-key-dt-nodes.txt`。 | 可作为 ACPI GPIO 候选地址/中断来源；HID、GPIO 中断模型和 Windows 驱动仍需 UEFI 枚举验证，不直接照抄第三方 AML。 |
 | SPMI | `SPMI`，`_HID=QCOM0C0B`、`_CID=PNP0CA2`，`0xC42D000/0x4000` | 本机活动 SPMI 为 `qcom,spmi@c42d000`，`c432000` disabled。 | 可作为控制器候选；PMIC 子设备、GPIO/RTC/ADC/charger/fuel gauge 仍需逐项提取。 |
 | GTDT | 公开参考包含 `timer@17420000`/frame 与 GSIV29/30 等线索 | 本机 DT 有 `/soc/timer@17420000`（`arm,armv7-timer-mem`，19.2MHz），frame0 `0x17421000/0x1000` 未标 disabled，中断原始单元 8/6（候选 GIC 40/38）；frame1–6 多为 disabled；另有 `gh-qtimer@17425000` raw IRQ10。当前 GTDT TDL 未写 memory-mapped block。 | 下一轮按 GTDT 规范核对 frame0 中断号、flags、物理/虚拟定时器和是否暴露；不直接照抄公开 GTDT。 |
 
@@ -136,7 +136,7 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 
 ### 阶段 1C：Mu-Silicium 诊断 UEFI
 
-已新增 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md)，并在信息库归档 `73-stage1c-partition-lock-inventory.txt`。
+已新增 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md)，并在信息库归档 `evidence/73-stage1c-partition-lock-inventory.txt`。
 
 - `Axiang-dev/uefi-caihong` 可作为工程结构参考：`Platforms/OnePlus/caihongPkg`、`Resources/Configs/caihong.toml`、`Resources/DTBs/caihong.dtb`、`.github/workflows/build.yml`、`scripts/build.sh`；其构建脚本固定 Mu-Silicium 提交 `3aa95a72d469234755e2bcf2841ec6c0e83863e9`，使用 Ubuntu 官方源和板级构建脚本。
 - 该参考的 `caihong.toml` 使用 `0xA7100000/0x400000` FD、boot image header v4、gzip、追加 DTB；这些参数来自第三方 OPD2404/Android 15/16 基线，不能直接套到当前 ColorOS 17 混合基线。

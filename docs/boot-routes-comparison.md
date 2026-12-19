@@ -92,7 +92,7 @@
 
 #### 3.2.1 G1/G2 真机补充（2026-12-18）
 
-完整证据见 [`gunyah-route-evidence.md`](./gunyah-route-evidence.md)，原始日志在信息库 `66-gunyah-readonly-inventory.txt` 至 `71-mnt-vm.txt`。
+完整证据见 [`gunyah-route-evidence.md`](./gunyah-route-evidence.md)，原始日志在信息库 `evidence/66-gunyah-readonly-inventory.txt` 至 `evidence/71-mnt-vm.txt`。
 
 - Gunyah 内核栈已加载：`gunyah_loader`、`gh_rm_drv`、`gh_msgq`、`gh_irq_lend`、`gh_mem_notifier`、`qrtr_gunyah`、`hvc_gunyah` 等。
 - RM 消息队列在线：GICv3 960/961 对应 `gh_msgq_tx/rx`；RM 节点消息大小 240 字节、队列深度 8。

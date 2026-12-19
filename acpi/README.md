@@ -19,9 +19,9 @@
 - MADT/GTDT/FADT/MCFG 的最终字段必须结合上游 SM8650 DTS、参考 ACPI 表、UEFI 启动日志和真机枚举结果确认。
 - 设备树解析脚本与原始取证记录位于私有信息库 `caihong-woa-info`：
   - `scripts/parse_device_tree.py`
-  - `63-uefi-acpi-resource-probe.txt`
-  - `64-dt-live-crosscheck.txt`
-  - `65-boot-dtbo-export.txt`
+  - `evidence/63-uefi-acpi-resource-probe.txt`
+  - `evidence/64-dt-live-crosscheck.txt`
+  - `evidence/65-boot-dtbo-export.txt`
 
 ## CI
 

@@ -3,7 +3,7 @@
 > 日期：2026-12-18  
 > 设备：一加平板 Pro `caihong` / SM8650 / Pineapple / Adreno 750v2  
 > 状态：G3 本地工作稿，尚未提交；本文不构成刷写、分区读取或 VM 启动授权。  
-> 本地证据：信息库 `66-gunyah-readonly-inventory.txt` 至 `72-gunyah-g3-live-check.txt`，以及 `scripts/collect-gunyah-*.sh`。  
+> 本地证据：信息库 `evidence/66-gunyah-readonly-inventory.txt` 至 `evidence/72-gunyah-g3-live-check.txt`，以及 `scripts/collect-gunyah-*.sh`。  
 > 关联文档：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)、[`boot-routes-comparison.md`](./boot-routes-comparison.md)、[`uefi-acpi-plan.md`](./uefi-acpi-plan.md)。
 
 ## 1. G3 结论先行
@@ -61,7 +61,7 @@ Qualcomm 公开博客区分了两类受保护 VM：
 
 ### 3.1 RM 与设备节点
 
-`72-gunyah-g3-live-check.txt` 新增以下只读事实：
+`evidence/72-gunyah-g3-live-check.txt` 新增以下只读事实：
 
 - `/sys/class/misc/gunyah` 符号链接到：
   `/sys/devices/platform/hypervisor/hypervisor:qcom,resource-manager-rpc@ea6bd8b9992a805c/misc/gunyah`。
@@ -277,7 +277,7 @@ C:\Users\ABC32\Downloads\tools\adb.exe shell rm /sdcard/hyp_b.img
 
 - 对照 `rm9` README、boot-flow、Wi-Fi bring-up 和 safety lessons；
 - 对照 Qualcomm Gunyah 公开文档、QCOM AVF/QTVM 博客和 Linux Gunyah RM 邮件资料；
-- 新增 `72-gunyah-g3-live-check.txt` 与 `scripts/collect-gunyah-g3-sysfs.sh`；
+- 新增 `evidence/72-gunyah-g3-live-check.txt` 与 `scripts/collect-gunyah-g3-sysfs.sh`；
 - 确认本机 RM core、`/dev/gunyah`、`/dev/qgunyah`、QRTR OEM/TUI、panic notifier 和 mem_buf_vm 的运行时视图；
 - 形成 P1/P2 启动路径、资源矩阵、安全门和 G4 取证清单。
 
