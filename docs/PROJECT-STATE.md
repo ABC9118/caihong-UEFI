@@ -134,6 +134,9 @@
 - build-uefi 迭代节奏：run#1 缺 .dec → run#2 F001 Shell 未入 DSC 组件 → run#3 DSC 组件带 INF 前缀 → **run#4（`1061cb6`）RELEASE_CLANGPDB 全绿**；每轮约 3 分钟（克隆+子模块+venv+全量编译+GenFv+payload），故障定位快。
 - v1 诊断固件**无输入通道**（USB 主机/XHCI、GENI 串口、触摸初始化均为厂商二进制专属）→ 诊断组件设计为 **depex=TRUE 开机自动运行 + FV 末尾排序**（SimpleFbDxe/控制台之后），输出走屏幕分页轮播 + 保留内存区原始导出（Display_Reserved 尾部 CHDD / UEFI_Log 区 CHLG），不依赖 Shell 交互、串口或存储。
 - GitHub Actions `with: path:` **不展开 `$RUNNER_TEMP`**（字面量匹配不到文件）→ 用 `${{ runner.temp }}` 表达式；`$RUNNER_TEMP` 只在 `run:` shell 上下文有效。
+- **C 源文件头注释必须用 `/* */`**（run#5 失败根因）：误把 INF/DSC 的 `#` 注释风格带进 `.c`（`##` → 1:1 "expected identifier or '('"；`# Copyright` → 3:4/5:4 "invalid preprocessing directive"）。INF/DSC/FDF/.inc 用 `#`，C 源用 `/* */`，勿混。
+- **EDK2 SafeString 的 Size/DestMax 单位是「字符数」（含 NUL），不是字节**（Mu_Basecore `cfb93724` 的 `MdePkg/Library/BaseLib/SafeString.c`，StrCatS 文档："maximum number of Destination Unicode char"）。传 `sizeof(数组)`（字节）让守卫宽松一倍——内容有界时不溢出，但守卫失效；正确写法 `sizeof(X)/sizeof(X[0])`。
+- **栈缓冲区 StrCatS 拼接前必须显式 NUL 终止**：padding/分隔符循环会覆盖之前的 `Tmp[j]=L'\0'`，StrCatS 靠扫描 Dest 的 NUL 定位末尾——未终止会扫到栈垃圾（UB）。内存表/配置表屏幕行各中过一次（run#5 复查发现，迭代 2 修复）。
 
 ---
 
@@ -158,3 +161,5 @@
   - **1C 首次构建全绿**：run#4（head `1061cb6`）RELEASE_CLANGPDB，`SILICIUM_UEFI.fd size: 4194304 bytes`（恰 4MiB，≤5MiB uefi 分区校验通过），`Mu-caihong-0.bin` sha256 `1faa8a228a3b47d28cbb8ab7a85b18a8d4c2646d9978479cf6175c239a2ec922`，artifact `Mu-caihong-diagnostic-1061cb69ae2395884ef242f151e412679bd2fb83.zip`（974KB，LZMA 压缩正常）。开源-only 骨架端到端编译通过（含 Shell 三件套、SimpleFb、我们的 MemoryMapLib/ConfigurationMapLib）。小跟进：workflow 的 BUILDLOG artifact 路径未命中（warn 级，非阻塞）。
   - **1A 收尾（9/9）**：新增 `docs/stage1a-sm8650-hardware-inventory.md`（PMIC 全型号表、按键三通道精确映射 pwrkey/resin/pm8550-GPIO6、SMMU 5 实例全景 + 9 个 QTB stream 表 + 设备 stream、显示面板完整时序/DSC/DFPS/KTZ8866 双路 BL、触摸双控制器互斥结构 + Trusted Touch VM GPIO 清单、BT=UART H4+btqca+HAMILTON 固件+GPIO16/17、音频 LPASS 宏地址表（ACIPA 输入）、pogo folio、Q2SPI、NFC）；`acpi/candidates/iort-candidate-fields.csv` 追加 QTB/GPU stream/ubwcp/cam/sde 行。
   - **1C 迭代 2 落地**（本批提交已推 main，run#5 验证中）：`caihongPkg/Applications/CaiHongDiag` 只读诊断驱动（开机自动运行设计见 §6 新坑位；GOP/帧缓冲自检、内存/配置映射表运行时自检、GIC/GICR/ITS/SMMU/PCIe ECAM/TLMM/MDSS/DSI/USB/UFS/SPMI/UART 原始导出；屏幕分页轮播 + CHDD/CHLG 双内存导出）；workflow 增 `target` 输入（RELEASE/DEBUG）+ BUILDLOG artifact 路径修复（`${{ runner.temp }}`）。寄存器窗口基址全部来自 1A 提取（dt-live/dtbo 标注）。
+  - **run#5 失败（编译）→ 迭代 2 修复轮**：CaiHongDiag.c 5 个编译错误（.c 头误用 `#` 注释风格；`OutputString` 非 const 参数需 cast；PCIe Tag CHAR8→CHAR16 宽化）+ 代码复查发现 2 个潜在运行时 bug（内存/配置表屏幕行 StrCatS 前未 NUL 终止；StrCatS Size 误传字节数）+ 全部 StrCatS 调用统一为字符数单位。修复提交只含 `uefi/**`（已推），文档按 USER.md 收紧规则留本地。run#6 验证中。
+  - 新增静态文档（本地提交，未推）：`docs/stage1d-flash-package-prep.md`（fastboot boot RAM 零写入路径、分区地图、打包/刷写/EDL 门控、WinPE 开空清单）、`docs/verification-matrix.md`（A–G 组全部未闭合项总清单，每项标证据状态+验证方法+阶段门）。
