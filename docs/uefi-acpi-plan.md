@@ -1,11 +1,12 @@
 # caihong UEFI/ACPI 适配阶段 1 方案（本地草案）
 
-> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`、`2e2326d`）；`7d9f183`、`f9e0e75` 对应 Actions #4、`2e2326d` 均已由用户确认绿灯无报错；OnePlusOSS 官方源码审计见 [`upstream-source-audit.md`](./upstream-source-audit.md)；尚未刷写**。
+> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`、`2e2326d`）；`7d9f183`、`f9e0e75` 对应 Actions #4、`2e2326d` 均已由用户确认绿灯无报错；OnePlusOSS 官方源码审计见 [`upstream-source-audit.md`](./upstream-source-audit.md)；当前运行系统为 OPD2513/Android17 移植 system 与 ColorOS V17.0.0 vendor/odm/bootimage 混合基线，公开官方源码为 ColorOS16/6.1.118 旧基线；尚未刷写**。
 > 日期：2026-12-18。
 > 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，3000×2120 LCD，16GB，UFS。
 > 阶段 1A 策展表：[`acpi-resource-map.md`](./acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
 > 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；Gunyah G1/G2 证据：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)；G3 静态对照：[`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；公开源码审计：[`upstream-source-audit.md`](./upstream-source-audit.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `65-boot-dtbo-export.txt`。
 > 本方案只定义只读调研、静态 ACPI、GitHub Actions 构建和真机测试门；任何刷写/分区/Windows 启动都必须另行明确授权。
+> 证据优先级：本机 ADB/`/proc`/`/sys`/`/proc/device-tree`、已授权导出镜像与本地解析结果 > UEFI/真机枚举 > OnePlusOSS 官方源码；官方源码仅在本地缺失、难读或反编译成本高时补充。用户已确认无 ColorOS 17 开源源码，不再检索。
 
 ---
 
@@ -77,15 +78,16 @@
 | GPU SMMU | `3da0000.qcom,kgsl-smmu-v2`，`0x3da0000/0x40000` | 早期不做 GPU 驱动，只保留资源表 |
 | GPU | Adreno 750v2，`3d00000.qcom,kgsl-3d0`，231–903MHz | Windows GPU 驱动属于后期阶段，不能用 SM8550 驱动直接替代 |
 | 显示 | MDSS `0xae00000`；DSI PHY1 `0xae97500`；面板 `csot_nt36532_2120_3000_dual_dsc_144hz`，3000×2120 | 早期目标是 GOP framebuffer；DSI/DSC/面板初始化和背光需 UEFI 平台代码 |
-| UFS | 控制器 `1d84000.ufshc`，reg `0x1d84000/0x30000`；ICE `0x1d88000`、HWKM `0x1d90000`；DT 中断原始单元 `SPI 0x109, flags 4` | 六个 LUN；Windows 早期必须做安卓 LUN 写保护和 GPT 保护 |
+| UFS | 控制器 `/soc/ufshc@1d84000`（`qcom,ufshc`），主寄存器 `0x1d84000/0x3000`；ICE `0x1d88000/0x8000`、HWKM `0x1d90000/0x9000`、MCQ `0x1da5000/0x2000` 与 `0x1da4000/0x10`；raw SPI 265→GIC 297；`qcom,iommu-dma=fastmap` | 六个 LUN；Windows 早期必须做安卓 LUN 写保护和 GPT 保护 |
 | PCIe0 | 控制器 `qcom,pcie@1c00000`；候选 ECAM `0x60100000/0x100000`；中断原始单元含 `0x8c/0x95/0x96/0x97/0x98` | ECAM/ranges 需解析完整 DT `ranges` 并对照 Lanai/giulia；Wi-Fi 位于 PCIe0 `0000:01:00.0` |
 | PCIe1 | 控制器 `qcom,pcie@1c08000`；候选 ECAM `0x40100000/0x100000`；中断原始单元含 `0x132/0x1b2/0x1b3/0x1b6/0x1b7` | 先记录，不假设 PCIe1 已接外设 |
-| USB | `a600000.dwc3`，reg `0xa600000/0xd93c`，SPI133，OTG/SuperSpeed | 早期可用于 UEFI/Windows 调试和设备模式，需确认 PHY/role switch |
+| USB | `/soc/ssusb@a600000/dwc3@a600000`（`snps,dwc3`），DWC3 reg `0xa600000/0xd93c`，父 SSUSB reg `0xa600000/0x100000`；raw SPI 133→GIC 165，OTG/SuperSpeed/role switch/`qcom,iommu-dma=atomic` | 早期可用于 UEFI/Windows 调试和设备模式，需确认 PHY/role switch |
 | Wi-Fi | PCIe `17CB:1107`，`qca_cld3_kiwi_v2`，WCN7850/FastConnect 7800 系列线索 | rm9 同 WCN7850 可参考，但中断/IOMMU/电源序列必须按 caihong 验证 |
 | 蓝牙 | BT 5.4，`hamilton` 固件，A2DP/LHDC/LE Audio | 晚于 Wi-Fi，先做资源记录 |
 | 音频 | WCD939x I2C `0x0e`；RX/TX/VA/WSA/WSA2 macro；6 路 AW882xx `0x34/0x35/0x37` | Mic 路由、amp enable GPIO、SWR port map 未闭环，不进入早期启动关键路径 |
 | 相机 | CCI0 `0xac15000`；后摄 SC1320CS、前摄 SC820CS；EEPROM/执行器拓扑已记录 | 相机不是早期启动阻塞项；公开地址仍需授权后真机 CCI 探测 |
 | PMIC/SPMI | 活动 SPMI 控制器为 `qcom,spmi@c42d000`（`0x0c42d000/0x4000` cnfg、`0x0c4c0000/0x10000` intr）；`c432000` disabled；PMIC 含 pmk8550/pm8550/pm8550vs/pm8550b/pm8550ve/pm8010/pmr735d | 电源、按键、电池、热、SPMI 中断和看门狗需要在 UEFI 平台层早期梳理 |
+| TLMM/GPIO | `/soc/pinctrl@f000000`，compatible `qcom,pineapple-pinctrl`，reg `0xf000000/0x1000000`，raw SPI 208→GIC 240，phandle 197；保留 GPIO 36–39、74 | ACPI GPIO 控制器 HID/中断模型仍需 UEFI 枚举和 Windows 驱动验证，不能直接照抄第三方 `QCOM0C0C` |
 | 热 | TSENS0 `0xc228000`、TSENS1 `0xc229000`、TSENS2 `0xc22a000`；TSENS1 raw SPI 507/641 对应 GIC 539/673 | Windows 无完整热管理前禁止无人值守运行 |
 | 存储分区 | `sda` 483,540MiB、`sde` 3,960MiB、`sdf` 572MiB；A/B 槽位和 GPT GUID 已记录 | 任何分区调整前必须备份 GPT、关键槽位和 `userdata` |
 
@@ -125,19 +127,21 @@
 
 目标：构建可下载但不自动刷写的诊断镜像。
 
-- [ ] 在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码；参考边界见 [`upstream-source-audit.md`](./upstream-source-audit.md)。
+- [~] 已形成 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md) 与信息库 `73-stage1c-partition-lock-inventory.txt`；待在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码；参考边界见 [`upstream-source-audit.md`](./upstream-source-audit.md)。
 - [ ] 先对照 `LanaiPkg`、`giuliaPkg`、`rm9`、`Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup` 的平台初始化，整理时钟、电源、PCIe、UFS、显示、USB、SPMI、看门狗差异。
 - [ ] 第一版 UEFI 只做：串口/文件日志、GOP framebuffer、UEFI Shell、内存地图、PSCI/CPU 诊断、GIC/定时器诊断。
 - [ ] GitHub Actions 官方源构建，上传 `Mu-caihong-*.img/.elf` 和构建日志；禁止本地或 VM 构建。
 - [ ] 镜像命名和产物说明必须明确“未验证、禁止直接刷入”。
+- [ ] 本机当前 `ro.boot.vbmeta.device_state=locked`、`ro.boot.flash.locked=1`、`ro.secure=1`、`ro.build.type=user`；`fastboot boot`、解锁和 bootloader 重启均属于阶段 2 授权门控，不能在阶段 1 提前执行。
 
 ### 1D. 真机 PE 门控
 
 只有在用户明确授权、备份完成、救砖路径确认后进入。
 
-- [ ] 备份 `sda/sde/sdf` GPT、`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`uefi_a/b`、`uefisecapp_a/b`、`uefivarstore`。
+- [ ] 备份 `sda/sde/sdf` GPT、`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`uefi_a/b`、`uefisecapp_a/b`、`uefivarstore`、`abl_a/b`、`xbl_a/b`、`hyp_a/b`、`pvmfw_a/b`、`vbmeta_*`、`vm-bootsys_a/b`；精确大小/扇区见信息库 `73-stage1c-partition-lock-inventory.txt`。
+- [~] 阶段 2 备份、只读导出、A/B 测试与恢复命令草案见 [`stage2-readonly-backup-plan.md`](./stage2-readonly-backup-plan.md)；当前未执行，待单独授权。
 - [ ] 确认当前活动槽位为 `_b`，测试只允许使用独立测试槽位或可回滚的 `boot_a`，不得覆盖日常 `_b`。
-- [ ] 首次启动必须有人值守，准备 9008/EDL/Sahara 复位和长按电源恢复方案。
+- [ ] 首次启动必须有人值守，准备 9008/EDL/Sahara 复位和长按电源恢复方案；第三方 OPD2404 恢复资料不能证明本机 ColorOS 17 基线存在可用 firehose。
 - [ ] 先验证 UEFI Shell/GOP，再验证 WinPE；不直接安装完整 Windows。
 - [ ] 每次启动采集串口/屏幕/USB/UEFI 日志，禁止无人值守运行。
 
@@ -192,7 +196,7 @@ scripts/
 ```powershell
 $adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
 & $adb devices -l
-& $adb shell 'id; getprop ro.boot.slot_suffix; getprop ro.boot.flash.locked; getprop verifiedbootstate'
+& $adb shell 'id; getprop ro.boot.slot_suffix; getprop ro.boot.flash.locked; getprop ro.boot.vbmeta.device_state; getprop ro.boot.verifiedbootstate; getprop ro.secure; getprop ro.build.type'
 & $adb shell 'for d in /proc/device-tree/cpus/cpu@*; do printf "%s " "$d"; od -An -tx1 "$d/reg"; done'
 & $adb shell 'find /proc/device-tree/soc -maxdepth 3 \( -iname "*its*" -o -iname "*pcie*" -o -iname "*ufshc*" -o -iname "*spmi*" -o -iname "*tsens*" \) -type d'
 ```
@@ -211,9 +215,9 @@ $adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
 ## 7. 等待用户决策的点
 
 1. ~~是否批准进入 1A 只读 DTB/设备树导出与结构化资源表阶段？~~ 已完成 `/proc/device-tree` 只读导出、解析、真机交叉验证，以及 `boot_b/dtbo_b` 只读导出和 DTBO 提取。
-2. ~~是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**？~~ 初版已推送；`7d9f183` 已由用户确认 Actions 绿灯，`f9e0e75` 已推送 TDL/IORT/Gunyah 文档，Actions #4 已由用户反馈完成；DSDT CPU/PCIe0 候选仍在本地等待推送。
+2. ~~是否批准进入 **1B 静态 ACPI 骨架 + GitHub Actions 校验**？~~ 初版已推送；`7d9f183`、`f9e0e75`、`2e2326d` 均已推送，用户确认 `f9e0e75` Actions #4 与 `2e2326d` Actions 绿灯无报错。
 3. 路线决策：**不锁死单一路线**；原生 Mu-Silicium/UEFI + ACPI 作为主线前置资产，Gunyah guest 路线已完成 G3 静态对照初稿，下一步是 G4 只读取证（需单独授权）和继续源码对照。
-4. 后续是否允许在完成备份和救砖方案后，于独立 A/B 测试槽位进行 UEFI Shell/WinPE 真机测试？仍待明确授权。
+4. 后续是否允许在完成备份和救砖方案后，于独立 A/B 测试槽位进行 UEFI Shell/WinPE 真机测试？仍待明确授权；当前设备为 locked/user/verified，`fastboot boot` 与解锁路径必须先在阶段 2 门控中确认。
 5. `caihong-woa` 当前保持私有，直到首个可验证 Release；如后续需要公开仓库，再单独确认。
 
 在用户明确说“推”之前，本方案、新增探测日志、设备树解析结果和本地 ASL 草案只保留在本地，不提交、不推送。

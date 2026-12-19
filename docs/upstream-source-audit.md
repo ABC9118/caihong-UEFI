@@ -56,6 +56,37 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 - 不把 GPL 内核/DTS 大段复制进私有发布库；本仓库只保留事实摘要、链接和自行整理的 CSV/文档。
 - 官方源码构建仍遵守用户规则：所有编译/打包走 GitHub Actions，不在本地或 VM 自行构建。
 - 官方 DT 能证明 Android 内核视角的资源布局，不能替代 UEFI ACPI dump、Windows PE 枚举或真机刷写门控。
+- **证据优先级**：本机 ADB/`/proc`/`/sys`/`/proc/device-tree`、已授权导出的 `boot_b/dtbo_b` 与本地解析结果 > UEFI/真机枚举 > OnePlusOSS 官方源码。官方源码只在本地读不到、读取成本高或反编译困难时作为补充，不主动用旧版本源码覆盖本机证据。
+
+## 1B. 运行系统与公开源码版本错配（2026-12-18 真机补充）
+
+> 用户补充：当前运行系统由一加平板 3 Pro 系统移植而来，但 `boot`、`dtbo`、`odm`、`vendor` 等分区为官方 ColorOS `17.0.0.101`；OnePlusOSS 公开源码分支 `oneplus/sm8650_b_16.0.0_pad_pro` 对应 ColorOS `16.0.0.202` 基线。以下为只读 `adb getprop`/`/proc/cmdline` 取证与源码核对，未读取或刷写分区。
+
+### 1B.1 真机当前版本证据
+
+| 证据 | 当前值 | 含义 |
+|---|---|---|
+| 设备/产品属性 | `ro.product.model=OPD2513`、`ro.product.device=OP6547L1`、`ro.product.name=OPD2513` | 移植系统/产品属性与公开 OPD2513 资料一致，但不能覆盖 `ro.soc.model=SM8650`、`ro.board.platform=pineapple` 和本机 DT `caihong` 证据。 |
+| 系统分区 | `ro.system.build.fingerprint=qti/qssi/qssi:17/CP2A.260605.016/1796451991073:user/release-keys`；`ro.product.system.model=ossi` | system 为 Android 17/SDK37 的 QSSI 移植系统，产品名被改为 `ossi`。 |
+| vendor/odm/bootimage | `OnePlus/OPD2513/OP6547L1:17/CP2A.260605.016/B.3912e84-11a9cfe-11b8f68:user/release-keys`；`ro.vendor.build.version.release=14`、`ro.vendor.build.version.sdk=34` | vendor/odm/bootimage 指纹为 OPD2513/Android17 风格，但 vendor 版本字段仍显示 Android14/SDK34，存在混合基线特征。 |
+| ColorOS 版本 | `ro.build.version.oplusrom=V17.0.0`；`ro.build.version.oplusrom.display=17.0.2 | 結束いのりがんばれ` | 真机属性显示 ColorOS V17.0.0 与自定义显示后缀；用户所述官方分区基线 `17.0.0.101` 尚未通过分区内 `build.prop` 或分区镜像独立核验。 |
+| 内核 | `Linux version 6.1.157-android14-11-o-g0b12acfd4d40`，构建时间 2026-11-03，clang 17.0.2 | 当前运行内核比公开 b 分支 Makefile 的 `6.1.118` 更新；不能把公开源码内核版本当作当前 boot 内核精确版本。 |
+| 启动槽位/校验 | `ro.boot.slot_suffix=_b`、`ro.boot.dtb_idx=4`、`ro.boot.dtbo_idx=1`、`ro.boot.flash.locked=1`、`ro.boot.verifiedbootstate=green`；`/proc/cmdline` 中 `oplusboot.verifiedbootstate=orange` | green/orange 冲突仍未闭环；`oplusboot.prjname=23927` 与官方 23926/23927 overlay 族对应。 |
+| bootloader 锁状态 | `ro.boot.vbmeta.device_state=locked`、`ro.boot.flash.locked=1`、`ro.secure=1`、`ro.debuggable=0`、`ro.build.type=user` | 本机为 locked/user 官方基线；ADB root 来自 KernelSU 上下文，不代表 fastboot/bootloader 已解锁。阶段 2 不能假设 `fastboot boot` 可用。 |
+| 分区符号链接 | `boot_b -> sde48`、`dtbo_b -> sde52`、`vendor_boot_b -> sde59`、`init_boot_b -> sde66`、`super -> sda13`、`vm-bootsys_b -> sde56` | 仅读取 by-name 符号链接；本轮未读取这些分区内容。`boot_b/dtbo_b` 此前已在单独授权下只读导出。 |
+
+### 1B.2 公开源码基线差异
+
+- OnePlusOSS `oneplus/sm8650_b_16.0.0_pad_pro` 的 `android_kernel_oneplus_sm8650` 与 `android_kernel_common_oneplus_sm8650` 根目录 `Makefile` 均为 `VERSION=6.1.118`；当前真机内核字符串为 `6.1.157-android14-11-o-g0b12acfd4d40`。
+- 已读取的内核仓库分支列表包含 `oneplus/sm8650_b_16.0.0_pad_pro`、`oneplus/sm8650_v_15.0.0_pad_pro`、`oneplus/sm8650_u_14.1.0_onepluspad_pro` 等；用户已确认 OnePlusOSS 未开源 ColorOS 17 对应源码，后续不再搜索 `_17` 分支，公开 b 分支仅作为 ColorOS 16 旧基线参考。
+- 因此官方 ColorOS `16.0.0.202` 源码可用于板级拓扑、地址、中断、GPIO、SMMU/PCIe/UART 等方法学交叉验证，但不能替代当前 ColorOS `17.0.0.101` boot/dtbo/vendor/odm 的实机证据。
+
+### 1B.3 对 WOA/ACPI/Gunyah 路线的影响
+
+1. **原生 UEFI/ACPI 主线**：SoC、`pineapple` 平台、`caihong` DT model、`prjname=23927`、面板/触摸等硬件身份仍连续，官方源码中的大量地址和拓扑仍有参考价值；但 ColorOS 17 的 boot/dtbo/固件可能调整保留内存、IRQ、GPIO、PCIe/SMMU、UART、定时器、热和电源资源。当前 `/proc/device-tree`、已导出 `boot_b/dtbo_b`、`/proc/iomem`、`/proc/interrupts`、`/proc/cmdline` 与未来 UEFI dump 是最高优先级证据。
+2. **Android system 移植影响有限但不能忽略**：Pad 3 Pro 移植系统主要影响 Android userspace、属性、HAL 和产品名；原生 UEFI/ACPI 启动更依赖 bootloader、UEFI、DT、内核、固件和硬件资源。`OPD2513` 公开源码属于 SM8850P/`iceland` 线索，不能作为本机 SM8650/`caihong` 硬件源码。
+3. **Gunyah guest 路线影响更高**：vendor/odm、`vm-bootsys`、RM/qvirtmgr、secured loader 和 VM 镜像配置与厂商固件版本强相关；ColorOS 16 源码不能直接推断 ColorOS 17 的 Gunyah guest 资源、VM 镜像格式或 RM 协议。G4 仍需在单独授权下只读采集当前分区和运行时证据。
+4. **证据等级调整**：官方源码从“当前系统精确源码”降级为“同硬件旧版本官方参考实现”；本机实机 DT/分区导出和 UEFI/真机枚举优先。任何从官方源码提取的地址写入 ACPI 候选前，都必须与当前 `resource-map.csv`、`memory-map.csv`、`/proc/iomem`、`/proc/interrupts` 或 UEFI dump 对齐。
 
 ## 2. 来源清单
 
@@ -79,7 +110,7 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 | CPU | `CPU0..CPU7`，`_HID=ACPI0007`，`_UID=0..7` | 本机 DT `cpu@0..7` reg 为 `0x000..0x700`；当前 `acpi/asl/DSDT.asl` 已写同构候选。 | 保留为编译候选；最终仍需 MPIDR/UEFI MADT 验证。 |
 | UFS | `UFS0`，`_HID=QCOM24A5`，`Memory32Fixed(0x01D84000, 0x23000)`，IRQ `0x129` | 本机 UFS `0x1d84000`，raw SPI 265→GIC 297（`0x129`）。 | 后续可在 DSDT 中增加 UFS 候选，但必须先核对资源跨度、驱动 HID 和 UEFI/Windows 枚举。 |
 | USB3 | `USB0`，`_HID=QCOM0C8B`，`Memory32Fixed(0x0A600000, 0x100000)`，IRQ `0xA5` | 本机 `a600000.dwc3`，raw SPI 133→GIC 165（`0xA5`）。 | 可作为 USB 控制器 DSDT 候选；Type-C、role switch、redriver、DP Alt Mode 仍缺。 |
-| TLMM/GPIO | `GIO0`，`_HID=QCOM0C0C`、`_CID=QCOMFFEB`，`0xF000000/0x1000000`，IRQ `0xF0` | 公开补丁与 SM8650 平台线索一致；本机 DT 可进一步核对 `pinctrl@f000000`。 | 后续提取本机 TLMM 节点和中断后再写入。 |
+| TLMM/GPIO | `GIO0`，`_HID=QCOM0C0C`、`_CID=QCOMFFEB`，`0xF000000/0x1000000`，IRQ `0xF0` | 本机原始 DT 已确认 `/soc/pinctrl@f000000`：compatible `qcom,pineapple-pinctrl`，reg `0xf000000/0x1000000`，raw SPI 208→GIC 240，phandle 197，`qcom,gpios-reserved` 为 36–39、74；证据见信息库 `74-stage1c-key-dt-nodes.txt`。 | 可作为 ACPI GPIO 候选地址/中断来源；HID、GPIO 中断模型和 Windows 驱动仍需 UEFI 枚举验证，不直接照抄第三方 AML。 |
 | SPMI | `SPMI`，`_HID=QCOM0C0B`、`_CID=PNP0CA2`，`0xC42D000/0x4000` | 本机活动 SPMI 为 `qcom,spmi@c42d000`，`c432000` disabled。 | 可作为控制器候选；PMIC 子设备、GPIO/RTC/ADC/charger/fuel gauge 仍需逐项提取。 |
 | GTDT | 公开参考包含 `timer@17420000`/frame 与 GSIV29/30 等线索 | 本机 DT 有 `/soc/timer@17420000`（`arm,armv7-timer-mem`，19.2MHz），frame0 `0x17421000/0x1000` 未标 disabled，中断原始单元 8/6（候选 GIC 40/38）；frame1–6 多为 disabled；另有 `gh-qtimer@17425000` raw IRQ10。当前 GTDT TDL 未写 memory-mapped block。 | 下一轮按 GTDT 规范核对 frame0 中断号、flags、物理/虚拟定时器和是否暴露；不直接照抄公开 GTDT。 |
 
@@ -105,12 +136,14 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 
 ### 阶段 1C：Mu-Silicium 诊断 UEFI
 
-- `Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup` 可作为结构参考：
-  - `Platforms/OnePlus/caihongPkg`、`Resources/Configs/caihong.toml`、`Resources/DTBs/caihong.dtb`；
-  - boot image header v4、`fastboot boot` 内存启动、DEBUG 帧缓冲日志、BDS 菜单；
-  - 9 个二进制补丁和 `docs/HANDOFF.md` 中的踩坑记录。
-- 本项目仍坚持所有 UEFI/ACPI 构建走 GitHub Actions，不在本地或 VM 编译；第一版只做 Shell/GOP/内存地图/GIC/定时器诊断，不自动刷写、不创建 Release。
-- 不直接提交第三方专有 `.efi` 到私有发布库，除非后续明确许可和来源策略。
+已新增 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md)，并在信息库归档 `73-stage1c-partition-lock-inventory.txt`。
+
+- `Axiang-dev/uefi-caihong` 可作为工程结构参考：`Platforms/OnePlus/caihongPkg`、`Resources/Configs/caihong.toml`、`Resources/DTBs/caihong.dtb`、`.github/workflows/build.yml`、`scripts/build.sh`；其构建脚本固定 Mu-Silicium 提交 `3aa95a72d469234755e2bcf2841ec6c0e83863e9`，使用 Ubuntu 官方源和板级构建脚本。
+- 该参考的 `caihong.toml` 使用 `0xA7100000/0x400000` FD、boot image header v4、gzip、追加 DTB；这些参数来自第三方 OPD2404/Android 15/16 基线，不能直接套到当前 ColorOS 17 混合基线。
+- `Axiang-dev/uefi-caihong/Binaries/caihong` 与二进制补丁包含原厂/第三方版权二进制；未经许可和来源策略确认，不复制进本私有发布库。
+- `yake1145141/caihong-uefi-bringup` 的 `docs/recovery.md` 可作为阶段 2 恢复流程清单参考；其 `docs/abl-memory-map.json` 中 `UEFI_FD=0xA7000000/0x400000` 等地址与 `Axiang` 的 `0xA7100000` 存在冲突，且不是本机 UEFI dump，只能作为待验证线索。
+- 本项目仍坚持所有 UEFI/ACPI 构建走 GitHub Actions，不在本地或 VM 编译；第一版只做 Shell/GOP/内存地图/CPU/GIC/定时器/只读枚举诊断，不自动刷写、不创建 Release。
+- 本机当前为 locked/user/verified 状态，`fastboot boot`、解锁、重启 bootloader 和刷写均属于阶段 2 授权门控；在用户单独授权前不执行。
 
 ### 阶段 1D：真机 PE 门控
 
@@ -122,6 +155,6 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 1. 优先读取 OnePlusOSS `sm8650_b_16.0.0_pad_pro` 分支的 `caihong_overlay_common.dtsi`、`caihong-23926/23976` overlay、`pineapple-pcie.dtsi`、`pineapple-qupv3.dtsi`、`msm-arm-smmu-pineapple.dtsi`，与本机 `resource-map.csv` 做地址/中断/GPIO/面板/触摸/USB-C/UFS/Wi-Fi/PCIe/SMMU 差异表。
 2. 读取 `Osilvfe/linux@caihong-v7.3` 中 `sm8650-oneplus-caihong.dts` 与 `caihong_defconfig`，作为 mainline 视角交叉参考；不得用其覆盖官方 Android 分支或本机 DT。
 3. 对比 `yake1145141/caihong-uefi-bringup` 的 `0002` ACPI 补丁与本项目 `acpi/tdl/`、`acpi/asl/DSDT.asl`，只提取方法学和待验证项，不复制二进制 AML。
-4. 阅读 `Axiang-dev/uefi-caihong/docs/HANDOFF.md` 与 `yake1145141/caihong-uefi-bringup/docs/recovery.md`，形成阶段 1C/1D 的 GitHub Actions 与安全门草案。
+4. 已阅读 `Axiang-dev/uefi-caihong/docs/HANDOFF.md`、`scripts/build.sh`、`caihong.toml`、`caihong.dsc`、`caihong.fdf` 与 `yake1145141/caihong-uefi-bringup/docs/recovery.md`，并形成 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md)；阶段 2 执行仍待单独授权。
 5. UART 已在 DT 源码层定位为 `0x89c000`；后续只在 UEFI Shell/物理串口门控中验证 SPCR/DBG2，不再把 `0xa94000` 作为 caihong 调试串口候选。
-5. 对 `OPD2404` 与 `OPD2513` 属性冲突，继续以 bootloader/UEFI/原厂固件和本机 DT 为准，不采用公开仓库型号描述覆盖真机证据。
+6. 对 `OPD2404` 与 `OPD2513` 属性冲突，继续以 bootloader/UEFI/原厂固件和本机 DT 为准，不采用公开仓库型号描述覆盖真机证据。

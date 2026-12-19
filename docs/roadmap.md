@@ -28,9 +28,10 @@
 - [x] 阶段 1B 候选字段表：`acpi/candidates/acpi-candidate-fields.csv`、`acpi/candidates/iort-candidate-fields.csv` 与 `docs/acpi-stage-1b-candidates.md`（已随 `f9e0e75` 推送）
 - [x] 阶段 1B：MADT/GTDT/FADT/MCFG generic TDL 编译候选已随 `f9e0e75` 推送；用户反馈 Actions #4 已完成，最终编译状态以 Actions 页面为准
 - [x] 阶段 1B：DSDT 已写入 8 个 CPU 与 PCIe0 最小 ASL 候选并随 `2e2326d` 推送，用户确认 Actions 绿灯无报错；完整 UFS/USB/MDSS/SPMI/热设备 AML 与 UEFI/真机门控后的表值修正仍待完成
-- [x] 公开源码首轮审计：`docs/upstream-source-audit.md`，覆盖 `Osilvfe/caihong-linux-rootfs`、`Osilvfe/linux@caihong-v7.3`、`Axiang-dev/uefi-caihong`、`yake1145141/caihong-uefi-bringup` 等来源（本地文档待推送）
-- [x] OnePlusOSS 官方源码首轮审计：`kernel_manifest/oneplus_pad_pro_b.xml` 锁定 `oneplus/sm8650_b_16.0.0_pad_pro` 三个官方仓库；已核对 caihong overlay、UART `0x89c000`、PCIe0 窗口/映射、Apps/GPU SMMU（本地文档待推送）
-- [ ] 阶段 1C：Mu-Silicium 诊断 UEFI 覆盖层与 GitHub Actions 构建方案；参考 `Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup`，但不直接复制专有二进制或第三方 AML
+- [x] 公开源码首轮审计：`docs/upstream-source-audit.md`，覆盖 `Osilvfe/caihong-linux-rootfs`、`Osilvfe/linux@caihong-v7.3`、`Axiang-dev/uefi-caihong`、`yake1145141/caihong-uefi-bringup` 等来源（本地提交 `a41d781` 待网络恢复后推送）
+- [x] OnePlusOSS 官方源码首轮审计：`kernel_manifest/oneplus_pad_pro_b.xml` 锁定 `oneplus/sm8650_b_16.0.0_pad_pro` 三个官方仓库；已核对 caihong overlay、UART `0x89c000`、PCIe0 窗口/映射、Apps/GPU SMMU（本地提交 `a41d781` 待网络恢复后推送）
+- [x] 运行系统版本错配取证：当前为 OPD2513/Android17 移植 system + ColorOS V17.0.0 vendor/odm/bootimage，公开官方 b 分支为 ColorOS16/内核 6.1.118 基线；用户已确认无 ColorOS17 开源源码，不再检索；官方源码仅作本地证据缺失时的补充，当前实机 DT/分区证据优先（详见 `docs/upstream-source-audit.md`）
+- [~] 阶段 1C：已完成只读分区/锁状态、关键 DT 节点、USB/显示/UFS/热 sysfs 取证（信息库 `73`–`76`）与 `docs/stage1c-uefi-diagnostic-plan.md` 草案；待建立 `uefi/caihongPkg` 骨架与 `build-uefi.yml`。参考上游 `Project-Silicium/Mu-Silicium/giuliaPkg`、`Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup`，但不直接复制专有二进制或第三方 AML；当前设备 locked，`fastboot boot` 不得提前假设可用
 - [x] Gunyah guest 路线 G1/G2 只读盘点：RM RPC、运行时模块、VM 状态、secured 配置、内存/分区/资源借用，见 `docs/gunyah-route-evidence.md`
 - [x] Gunyah G3 静态对照初稿：`docs/gunyah-g3-static-analysis.md`，已形成 P1/P2 启动路径、guest 资源矩阵与 G4 取证门（已随 `f9e0e75` 推送）
 - [ ] Gunyah G4：在单独授权下做 fastboot/分区只读取证，闭环 secured loader、RM 协议、`vm-bootsys` 镜像格式与资源授权
@@ -41,12 +42,12 @@
 
 目标：在有人值守、可救砖的前提下，验证 UEFI/Windows 最小启动路径。
 
-- [ ] 备份关键分区与 GPT
-- [ ] 准备可复制执行的只读导出命令
-- [ ] 设计不破坏安卓 A/B 槽位的测试方案
-- [ ] 明确 9008/EDL 救砖路径与回滚命令
-- [ ] GitHub Actions 构建 UEFI/ACPI 测试资产
-- [ ] 真机串口/屏幕/USB 日志采集方案
+- [~] 备份关键分区与 GPT：命令草案见 `docs/stage2-readonly-backup-plan.md`，尚未执行，待阶段 2 授权
+- [~] 准备可复制执行的只读导出命令：已起草 ADB/`dd`/`adb pull`/SHA256/GPT 首尾扇区命令，实际执行待授权
+- [~] 设计不破坏安卓 A/B 槽位的测试方案：优先 `fastboot boot` RAM 启动，备选非活动槽 `_a`；不得覆盖日常 `_b`
+- [ ] 明确 9008/EDL 救砖路径与回滚命令：fastboot 逐分区回滚模板已起草；当前 ColorOS 17 基线 firehose/EDL 可用性未确认
+- [ ] GitHub Actions 构建 UEFI/ACPI 测试资产：待阶段 1C 建立 `uefi/caihongPkg` 与 `build-uefi.yml`
+- [ ] 真机串口/屏幕/USB 日志采集方案：待 UEFI 诊断镜像和物理串口/GOP 门控
 
 退出条件：用户明确授权后才允许任何刷写或启动测试。
 
