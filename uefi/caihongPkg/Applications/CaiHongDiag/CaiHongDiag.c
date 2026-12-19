@@ -21,7 +21,11 @@
 // TLMM/PCIe 控制器）在前，外设段（MDSS/DSI/USB/UFS/SPMI/UART）在后——即使外设
 // 段读取异常，安全段证据已落内存与屏幕。
 //
-// 寄存器基址全部来自 1A 静态提取（docs/stage1a-sm8650-hardware-inventory.md）。
+// 寄存器基址来自 1A 静态提取 + 2026-12-19 活体修正（adb root 只读验证）：
+//   PCIe ECAM = 0x60300000（/proc/iomem: 60300000-63ffffff qcom,pcie@1c00000；
+//     bus0@60300000=17CB:0113 RC 桥，bus1@60400000=cnss 17CB:1107）——1A 候选 0x60100000 作废；
+//   BT UART = SE2/0x898000（ttyHS0，BT HAL fd 11 -> /dev/ttyHS0 实证）；
+//   SE1/0xa9c000 = pogo 键盘（ttyHS5，DT tty-name-string 实证）；0x89c000 = 控制台（stdout-path）。
 
 #include <Uefi.h>
 #include <Library/UefiDriverEntryPoint.h>
@@ -41,7 +45,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.0-stage1c-iter2"
+#define DIAG_VERSION  "2.1-stage1c-iter2"
 
 //
 // 导出区（证据 dt-live）：
@@ -99,9 +103,12 @@ STATIC CONST REG_WINDOW mPeriphWindows[] = {
   { "UFS @0x01D84000",                     0x01D84000, 0x100,   "dt-live" },
   // SPMI arb（dt-live）
   { "SPMI arb @0x0C42D000",                0x0C42D000, 0x100,   "dt-live" },
-  // UART 候选（BT 传输，stage1a §6.2）：SE1 geni 0xac0000 / uart@a9c000
-  { "GENI SE1 @0x00AC0000",                0x00AC0000, 0x100,   "dt-live(BT UART candidate)" },
-  { "QUP UART SE1 @0x00A9C000",            0x00A9C000, 0x100,   "dt-live(BT UART candidate)" },
+  // UART（活体定论 2026-12-19：BT=ttyHS0=SE2/0x898000；pogo=ttyHS5=SE1/0xa9c000；控制台=ttyMSM0=0x89c000）
+  { "GENI SE2 @0x008C0000",                0x008C0000, 0x100,   "dt-live+live-fdt(BT UART ttyHS0)" },
+  { "QUP UART SE2 @0x00898000 (BT)",       0x00898000, 0x100,   "live(BT ttyHS0; BT HAL fd 11 -> /dev/ttyHS0)" },
+  { "QUP UART SE2 @0x0089C000 (console)",  0x0089C000, 0x100,   "live(qcom,geni-debug-uart; stdout-path ttyMSM0 115200n8)" },
+  { "GENI SE1 @0x00AC0000 (pogo)",         0x00AC0000, 0x100,   "dt-live+live-fdt(pogo keyboard ttyHS5)" },
+  { "QUP UART SE1 @0x00A9C000 (pogo)",     0x00A9C000, 0x100,   "live(pogo ttyHS5; also PCIe parf-debug-reg consumer)" },
 };
 
 STATIC UINT8  *mLogCursor;
@@ -510,15 +517,15 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     DumpWindow(&mSafeWindows[i]);
   }
 
-  // ---------- 6. PCIe ECAM 枚举（WLAN/BT combo 17CB:1107 定位） ----------
+  // ---------- 6. PCIe ECAM 枚举（活体修正：ECAM=0x60300000，bus0=RC 桥 17CB:0113，bus1=combo） ----------
   Banner("PCIe ECAM enumeration");
-  Line(L"[5] PCIe ECAM (bus 0; bus 1 candidate)\n");
+  Line(L"[5] PCIe ECAM @0x60300000 (bus 0 + bus 1)\n");
   LogAscii("[5] PCIe ECAM\n");
-  LogAscii("ECAM bus0\n");
-  PcieEnumerate(0x60100000, 0, "b0");
-  LogAscii("ECAM bus1-candidate\n");
-  PcieEnumerate(0x60100000, 1, "b1c");
-  Line(L"  expect WLAN/BT combo 17CB:1107 at 0000:01:00.0 (dt-candidate)\n\n");
+  LogAscii("ECAM bus0 (expect bridge 17CB:0113 @00:00.0)\n");
+  PcieEnumerate(0x60300000, 0, "b0");
+  LogAscii("ECAM bus1 (expect WLAN/BT combo 17CB:1107 @01:00.0)\n");
+  PcieEnumerate(0x60300000, 1, "b1c");
+  Line(L"  live-confirmed: bridge 17CB:0113 @0000:00:00.0; combo 17CB:1107 @0000:01:00.0 (cnss_pci)\n\n");
   PageMaybe();
 
   // ---------- 7. 外设段 ----------
