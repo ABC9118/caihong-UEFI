@@ -100,9 +100,11 @@
   # Mu 构建规则：FDF 引用的 INF 必须在 DSC [Components] 列出（否则 GenFds
   # 报 F001 "NOT found in DSC file"）。Shell 三件套是本板级为诊断能力
   # 自上游链之外新增的模块，必须在此显式声明。
-  INF ShellPkg/Application/Shell/Shell.inf
-  INF ShellPkg/Application/AcpiViewApp/AcpiViewApp.inf
-  INF ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
+  # 注意：DSC [Components] 条目是裸路径，不带 FDF 式的 "INF" 前缀
+  # （带前缀会被当作路径字面量 "INF" 而解析失败）。
+  ShellPkg/Application/Shell/Shell.inf
+  ShellPkg/Application/AcpiViewApp/AcpiViewApp.inf
+  ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。
