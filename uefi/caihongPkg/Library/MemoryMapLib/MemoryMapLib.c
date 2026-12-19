@@ -10,6 +10,11 @@
 //
 // 注意：{"Display_Reserved", ...} 名称被 SiliciumPkg SimpleFbDxe 按名定位，
 //       改名会导致 GOP 失效。
+// 活体轮 1（2026-12-19 fastboot boot DEBUG 包装镜像）：SecMain→PEI 链已验证
+//   （面板日志通道活体输出 "Project Silicon ... / Firmware Version 4.0"），
+//   PEI 内存表校验器 halted 于 PIL_Reserved 与 gpu_microcode 重叠——本表
+//   遵循 ABL 时代粗粒度地图（第三方 yake1145141 自 xbl_config.img 提取的
+//   41 区表同构），内核 DT 的细 carved 区不单列。
 
 #include <Library/MemoryMapLib.h>
 
@@ -44,8 +49,7 @@ gMemoryDescriptor[] = {
   {"SMEM",                0x81D00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live smem_region
   {"PvmFw",               0x824A0000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // dt-live pvmfw_region
   {"qlink_logging",       0x84800000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live qlink_logging_region
-  {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
-  {"gpu_microcode",       0x9B09A000, 0x00002000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live gpu_microcode_region
+  {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate（ABL 时代粗粒度区；gpu_microcode/spss/q6_mpss_dtb/ipa 等 0x9Bxxxxxx 细区是内核 DT 在其内部的 HLOS 时代 carving——活体轮 1 实证 PEI 校验器拒绝任何重叠，细区不得单列）
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN}, // uefi-gate
   {"FD_Reserved",         0xA7000000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate
   {"UEFI_FD",             0xA7100000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate（4 MiB，与 caihong.toml 一致；giulia 为 3 MiB）
