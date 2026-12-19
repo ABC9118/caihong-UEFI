@@ -14,7 +14,7 @@
 | 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
 | CI | `acpi-check` #6 success（最新一次 acpi 触发）；**`build-uefi` 已创建并手动 dispatch**（workflow_dispatch，2026-12-19，首跑结果见 §7） |
-| 阶段 | 0 完成；1A 7/9；1B 部分完成（编译绿灯）；**1C 骨架已落地（本地 commit，未推；首次 Actions 构建待推送授权）**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
+| 阶段 | 0 完成；**1A 9/9**（SM8650 硬件清单 `docs/stage1a-sm8650-hardware-inventory.md`）；1B 部分完成（编译绿灯）；**1C 骨架已落地且首次 Actions 构建全绿（run#4 `1061cb6`，RELEASE_CLANGPDB，FD 4MiB，artifact Mu-caihong-diagnostic-1061cb6.zip）**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；两库文档引用加 `evidence/` 前缀；`MANIFEST.sha256` 重算为 151 条**自校验全过** |
 
 一句话：**仍是只读调研 + 静态 ACPI 骨架阶段，无任何可启动产物；1C（诊断 UEFI 覆盖层）是唯一“有方案没落地”的前沿。**
@@ -125,6 +125,13 @@
 - Shell 三件套库绑定核验（Mu_Basecore `cfb93724`）：Shell.inf 消费 17 个库类，链上 SiliciumPkg.dsc.inc 已绑定其中 15 个（含 UefiApplicationEntryPoint/UefiDriverEntryPoint）；板级 DSC 只需补 ShellLib/ShellCommandLib/HandleParsingLib/AcpiViewCommandLib 4 个。AcpiViewApp 仅 5 个库类、dp 16 个，均被“链+DSC 补绑”覆盖。
 - 用户直接提供 PAT 后经 `gh auth login --with-token` 入本机 gh 凭据库；git 推送用 `git credential approve` 写入 GCM。令牌不回显、不写入仓库。
 - PyPI/raw.githubusercontent 经代理偶发 schannel 握手失败；`curl.exe --http1.1` 与 pypi.org JSON API 稳定。
+- Mu **DSC `[Components]` 条目是裸路径**，不带 FDF 式 `INF ` 前缀；带前缀会被当作路径字面量 "INF"（报 `Failed to convert Edk2Relative Path ... Relative Path: INF`，run#3 失败根因）。FDF include 的 .inc 里 `INF` 语句带前缀，两者勿混。
+- Mu/GenFds 规则：**FDF 引用的 INF 必须在 DSC `[Components]` 列出**，否则报 F001 "NOT found in DSC file"（run#2 失败根因）。链上 inc（LanaiPkg/QcomPkg/SiliciumPkg 的 .dsc.inc）[Components] 已覆盖开源模块全集；板级新增模块（Shell/AcpiViewApp/dp 三件套）必须在板级 DSC 显式声明。
+- **板级包根目录必须有 `.dec`**（run#1 根因见上）：edk2-pytool-library `GetContainingPackage()` 只认直接含 `.dec` 的目录为包。
+- 8 个 dtbo entry 是含 QC `__local_fixups__` 元数据的**完整变体 DTB**（~2600 节点/个，非小 overlay）；用自写 Node FDT 解析器全量解析（脚本在 TEMP/dtb-parse，未入库）；overlay phandle 占位 0xffffffff 由 fixup 修补，GPIO/中断结论取数值语义。
+- 本 harness 控制台为 GBK：UTF-8 文件里的中文在 Select-String/Get-Content 输出中显示为乱码（δ�/���），**文件本身 UTF-8 有效**；判读用 `[System.IO.File]::ReadAllText` 等 .NET API，不要凭控制台输出判定编码。
+- PowerShell 5.1 双引号字符串内 `"$i:"` 被解析为驱动器限定变量（报"无效的 ':'…使用 ${} 限定符"）；循环拼接用 `"${i}"` 或 `"$($i)"`。
+- build-uefi 迭代节奏：run#1 缺 .dec → run#2 F001 Shell 未入 DSC 组件 → run#3 DSC 组件带 INF 前缀 → **run#4（`1061cb6`）RELEASE_CLANGPDB 全绿**；每轮约 3 分钟（克隆+子模块+venv+全量编译+GenFv+payload），故障定位快。
 
 ---
 
@@ -145,4 +152,6 @@
   - **1C 骨架落地**（`uefi/` 全套 + `build-uefi.yml`）：Mu-Silicium 钉 `3aa95a7`；开源-only（剔除专有 Binaries 子模块）；输出 raw FD（`Mu-caihong-diagnostic-<sha>.fd`）；含 Shell 核心 + AcpiViewApp + dp；无物理串口（GENI UART 非 16550）；GOP=SimpleFbDxe 覆盖 Display_Reserved。与草案 stage1c 方案 §5.3 的偏差已回写该文档。
   - **用户授权推送**：`98b3bff` 已推 origin/main（`a021252..98b3bff`，HTTP/1.1 绕过代理 schannel 问题）；build-uefi run#1 已 workflow_dispatch 手动触发。
   - **run#1 失败（PreBuild）**：DebugMacroCheckBuildPlugin `Path(None)` 崩溃。根因：edk2-pytool-library `GetContainingPackage()` 只认直接含 `.dec` 的目录为包，caihongPkg 根缺 `.dec`（上游 giulia.dec 是 0 字节占位）。修复：新增 `caihongPkg/caihong.dec`；DXE.inc 补 HiiDatabaseDxe+EmbeddedMonotonicCounter（SiliciumPkg/Extra.fdf.inc 链引入的 SetupBrowserDxe/MsBootPolicy/BootManagerMenuApp 依赖 HII 协议）；build.sh 子模块初始化加 `--recursive`（Mu_Basecore 9 个开源子模块，BaseTools BrotliCompress 编译需要）+ cp 前清目标防嵌套。详见 §6 新坑位。
-  - 用户直接提供 GitHub PAT → `gh auth login --with-token` 入本机 gh，`git credential approve` 入 GCM；推送/API/dispatch 恢复正常（令牌不回显、不入库）。
+  - 用户直接提供 GitHub PAT → `gh auth login --with-token` 入本机 gh，`git credential approve` 入 GCM；推送/API/dispatch 恢复正常（令牌不回显、不入库）。PAT scope 实测：repo（推送成功）+ workflow（dispatch 成功）+ logs/read（日志读取成功）；缺 checks:read（annotations 403，无碍）。
+  - **1C 首次构建全绿**：run#4（head `1061cb6`）RELEASE_CLANGPDB，`SILICIUM_UEFI.fd size: 4194304 bytes`（恰 4MiB，≤5MiB uefi 分区校验通过），`Mu-caihong-0.bin` sha256 `1faa8a228a3b47d28cbb8ab7a85b18a8d4c2646d9978479cf6175c239a2ec922`，artifact `Mu-caihong-diagnostic-1061cb69ae2395884ef242f151e412679bd2fb83.zip`（974KB，LZMA 压缩正常）。开源-only 骨架端到端编译通过（含 Shell 三件套、SimpleFb、我们的 MemoryMapLib/ConfigurationMapLib）。小跟进：workflow 的 BUILDLOG artifact 路径未命中（warn 级，非阻塞）。
+  - **1A 收尾（9/9）**：新增 `docs/stage1a-sm8650-hardware-inventory.md`（PMIC 全型号表、按键三通道精确映射 pwrkey/resin/pm8550-GPIO6、SMMU 5 实例全景 + 9 个 QTB stream 表 + 设备 stream、显示面板完整时序/DSC/DFPS/KTZ8866 双路 BL、触摸双控制器互斥结构 + Trusted Touch VM GPIO 清单、BT=UART H4+btqca+HAMILTON 固件+GPIO16/17、音频 LPASS 宏地址表（ACIPA 输入）、pogo folio、Q2SPI、NFC）；`acpi/candidates/iort-candidate-fields.csv` 追加 QTB/GPU stream/ubwcp/cam/sde 行。

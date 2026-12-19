@@ -107,7 +107,7 @@
 - [x] 建立 `acpi/resource-map.csv`、`acpi/memory-map.csv` 和 `docs/acpi-resource-map.md`。
 - [x] 只读导出 `boot_b` / `dtbo_b`；`dtbo_b` 为高通 QCDT，已提取 8 个 DTB 条目并记录 SHA256，证据见信息库 `evidence/65-boot-dtbo-export.txt`。
 - [ ] 核对 GICR stride、ITS 类型、GTDT NEL2、FADT 标志与上游 SM8650/giulia 修复清单。
-- [ ] 提取 SMMU stream ID/IORT、SPMI/PMIC、电池、热、看门狗、电源键/音量键、触摸中断和 GPIO。
+- [x] 提取 SMMU stream ID/IORT、SPMI/PMIC、电池、热、看门狗、电源键/音量键、触摸中断和 GPIO（2026-12-19 闭环：`docs/stage1a-sm8650-hardware-inventory.md` + `acpi/candidates/iort-candidate-fields.csv` 追加 QTB/GPU stream/ubwcp/cam/sde 行；1A 9/9）。
 
 ### 1B. 静态 ACPI 表骨架
 
