@@ -45,7 +45,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.1-stage1c-iter2"
+#define DIAG_VERSION  "2.2-stage1c-iter3.5"
 
 //
 // 导出区（证据 dt-live）：
@@ -69,7 +69,13 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   // GICv3（evidence/06 + stage1a §3；distributor/redistributor/ITS 基址 dt-live）
   { "GICD distributor @0x17100000",        0x17100000, 0x200,   "dt-live" },
   { "GICR rd0 @0x17180000",                0x17180000, 0x40,    "dt-live" },
-  { "GICR rd1 @0x171A0000",                0x171A0000, 0x40,    "dt-live(stride 0x20000 candidate)" },
+  // GICR rd1 @0x171A0000 —— 迭代 3.5 移除（真机证据 evidence §M）：
+  // 该窗口是 stride 0x20000 推断候选（非 DT 逐字地址）。run#19 真机读
+  // 0x171A0000 触发同步外部异常（Synchronous Exception at CaiHongDiag+0x27D0，
+  // 调用栈全在 CaiHongDiag.pdb 内，X8=0x171A0000；rd0 @0x17180000 读取正常
+  // ——同一 MMIO 映射下 rd1 帧设备端不解码）。yake 同设备硬件验证代码只访问
+  // 当前 CPU 的 rd0 帧（PcdGicRedistributorsBase+0x14）。窗口表纪律：
+  // 只导出 DT/cmdline 逐字地址，stride 推断帧须先活体验证。
   { "ITS @0x17140000",                     0x17140000, 0x100,   "dt-live" },
   // SMMUv500（stage1a §3.1）
   { "apps-smmu @0x15000000",               0x15000000, 0x100,   "dt-live" },
