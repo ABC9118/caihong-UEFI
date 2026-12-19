@@ -16,14 +16,14 @@ pad2-os 独立印证我方纪律：**boot image header v4**（其 toml 注释：
 ## 1. pad2-os 组成对照（同设备）
 
 其 DXE 链（100% 开源，zero proprietary Qualcomm DXEs）：核心 13 件套 + CapsuleRuntimeDxe + **RealTimeClockRuntimeDxe**（= 我方 iter3.8 已补 ✓）+ Console 栈 + SimpleFbDxe + SMBIOS（自研 Pad2SmBiosTableLib）+ **RamManagerDxe（配自研 FdtRamManagerLib）** + **UfsPassThruDxe + ScsiBusDxe + ScsiDiskDxe** + DiskIo/Partition/Fat + BdsDxe；菜单 = BootManagerLib 补丁方式（patches/basecore-menu.patch、mu-menu.patch）。
-差异（他们有我方无）：RamManagerDxe+FdtRamManagerLib、UFS/SCSI 三件、Pad2SmBiosTableLib、menu。差异（我方有他们无）：IortDtDxe、Shell/AcpiViewApp、CaiHongDiag 巡游、dp（已排除）、UsbBus/UsbKb/UsbMassStorage（惰性）。
+差异（他们有我方无）：UFS/SCSI 三件（**其自身也 inert——树内无 HC 适配器发布方**）、Pad2SmBiosTableLib、menu；~~RamManagerDxe+FdtRamManagerLib~~ → **iter3.10 已移植入链**。差异（我方有他们无）：IortDtDxe、Shell/AcpiViewApp、CaiHongDiag 巡游、dp（已排除）、UsbBus/UsbKb/UsbMassStorage（惰性）。
 其 APRIORI = 全链排序（giulia 式），DXE.inc 重复列出打包（与我方 iter3.3 后模式一致 ✓）。
 
 ## 2. 存储破局：开源 UFS 4.0 链（port-ready；审计 F7 修正）
 
-**结论修正**：审计 F7 原判「内部存储 = 墙（UFS 厂商二进制）」——pad2-os 实证**全开源路径**；墙的性质从「无驱动」降为「平台 HC 适配器移植 + 链路启动待真机验证」。
+**结论修正（iter3.10 再修正）**：审计 F7 原判「内部存储 = 墙（UFS 厂商二进制）」；pad2-os 比对显示上游开源栈（UfsPassThruDxe/ScsiBus/ScsiDisk/DiskIo/Partition/Fat）在我方 pin 树全部存在、可打包，但 **pad2-os 自身并无 UFS HC 平台适配器模块**（gEdkiiUfsHcPlatformProtocol 无发布方——其 DXE.inc 列的 UfsPassThru 栈实际 **inert**）。其**实证工作的存储路径 = 菜单驱动内 raw MMIO 探针**（Pad2StorageProbe + Pad2UfsHc.h 寄存器图 + Pad2Gpt.h，GPL）。墙的性质从「无驱动」降为「**HC 适配器自写（BSD 新代码，地址事实引用）+ 真机链路验证**」。
 
-组成（Mu_Basecore@pin `cfb93724` 已核实存在）：`UfsPassThruDxe` ✓（消费 `gEdkiiUfsHostControllerProtocolGuid` TO_START + `gEdkiiUfsHcPlatformProtocolGuid` SOMETIMES_CONSUMES）、`ScsiBusDxe` ✓、`ScsiDiskDxe` ✓；我方 FD 已在链：DiskIoDxe、PartitionDxe、Fat ✓。缺的平台件 = **UFS HC 平台适配器**（pad2-os `Pad2UfsHc.h`，~400 行）。
+组成（Mu_Basecore@pin 已核实存在）：`UfsPassThruDxe` ✓（消费 `gEdkiiUfsHostControllerProtocolGuid` TO_START + `gEdkiiUfsHcPlatformProtocolGuid` SOMETIMES_CONSUMES）、`ScsiBusDxe` ✓、`ScsiDiskDxe` ✓；我方 FD 已在链：DiskIoDxe、PartitionDxe、Fat ✓。**缺的平台件 = UFS HC 适配器驱动（自写 BSD）**——pad2-os 的 `Pad2UfsHc.h`（~400 行，GPL）仅作**寄存器图/行为规格引用**（地址与行为见下），不移植其 GPL 代码。
 
 Pad2UfsHc 移植规格（关键行为）：
 1. **MMIO bar**：UFS HCI `0x01D84000`（与我方 evidence/74 **完全一致** ✓），窗口 0x3000。
@@ -34,7 +34,7 @@ Pad2UfsHc 移植规格（关键行为）：
 6. **EBS quiesce**：doorbell 排空（轮询 UTRLDB/UTMRLDB）→ UTRLRSR=UTMRLRSR=0 → IE=0 → IS 清 → SMR 拆除（**注意：不回写 0 到 CBAR[Cb]——Qualcomm HYP 会 trap EL1 Stage-2 CBAR 写并报同步外部 abort**；SMR VALID=0 即断开）→ GCC AHB HW_CTL 恢复。
 7. **GPT/ESP 发现**（Pad2StorageProbe）：镜像主备 GPT fail-closed 校验（Pad2Gpt.h）、强制所有 BlockIo media ReadOnly=TRUE、按最大 4KiB 物理 LUN 定主盘、ESP 按 `\EFI\PAD2\BOOT0.BIN` 或 `\EFI\Linux` 文件存在优选。
 
-License 注意：pad2-os `uefi/src` 与 `uefi/mu/seed` 为 **GPL-2.0-only**（Pad2UfsHc.h/Pad2StorageProbe.h/Pad2Gpt.h/Pad2Keys.c/Pad2RamBoot.c 等），`uefi/mu` Mu 树部分 BSD。移植 = 用户裁决项（见 §9）。
+License 注意（iter3.10 按文件头 SPDX 精化）：**GPL-2.0-only** = Pad2UfsHc.h、Pad2StorageProbe.h、Pad2Keys.c、Pad2RamBoot.c、Pad2ManagedMenu.h、Pad2PowerActions.h（menu/storage/keys 主体）；**BSD-2-Clause-Patent** = FdtRamManagerLib、Sec（含 FDT 保存）、Pad2SmBiosTableLib、GraphicsConsole 缩放补丁、Pad2BootStore/BootSelection/LoadOption/Gpt/JumpAndroid/KpocFlag/ConsoleScale 头。仓库无根 LICENSE。策略：我方覆盖层 BSD-only → **引用事实/规格，自写 BSD 实现**（见 §10 批 2）。
 
 ## 3. 输入：SPMI observer 按键（只读总线命令）+ 触摸更正
 
@@ -81,24 +81,24 @@ shawude 手法（sm8750 真机验证 v35 起）：BDS/EBS 双时点读 GSNPSID(0
 
 ## 8. 可选移植参照（按需）
 
-- **FdtRamManagerLib**（pad2-os，BSD）：从 ABL 保存的 FDT 解析 `/memory`+`/memreserve`+no-map `/reserved-memory`，SKU 无关。若我方未来需要 RamManager 的 HOB 行为（目前 MemoryMapLib 活体表已覆盖诊断需求），这是 RamManagerDxe 厂商 RamPartition 协议的**开源替代答案**。
+- **FdtRamManagerLib**（pad2-os，BSD）——**iter3.10 已移植入链**（`caihongPkg/Library/FdtRamManagerLib/`，handoff GUID 0x639ed802 保持一致）：从 ABL 保存的 FDT 解析 `/memory`+`/memreserve`+no-map `/reserved-memory`，SKU 无关。配合 RamManagerDxe 重纳入（DSC RamManagerLib 库覆盖）；无 Sec handoff HOB 时优雅 NOT_FOUND（1C 行为不变），阶段 2 Sec FDT 保存后自动激活。
 - **Pad2SmBiosTableLib**：无厂商 Clock/ChipInfo/DDRInfo 协议的 SMBIOS 发布（我方 SmBiosTableDxe 目前打印厂商协议缺席——非致命；若要消除噪音可参照移植）。
 - **Pad2DxeTrace/Pad2Markers**（Sec/basecore 注入追踪）：诊断增强参照（我方 FrameBufferSerialPortLib 面板通道已覆盖类似需求）。
 
 ## 9. License 裁决清单（用户裁决项）
 
-| 件 | 来源 | 许可证 | 我方现状政策 | 建议 |
+| 件 | 来源 | 许可证（文件头 SPDX）| 我方现状政策 | iter3.10 决议 |
 |---|---|---|---|---|
-| UFS HC 适配器 + 存储探测 + GPT | pad2-os uefi/src | **GPL-2.0-only** | uefi/ 覆盖层 BSD-only | GPL 隔离组件（Renegade GPLDrivers 先例）或 BSD 重写 |
-| SPMI observer 按键 | pad2-os seed（源自 SunUEFI EarlyKeys）| **GPL-2.0-only** | 同上 | 同上 |
-| shawude Mu-Silicium 补丁 | shawude 仓库 | 仓库 LICENSE 未明示（Mu-Silicium 为 BSD-2-Clause-Patent；patch 衍生待核）| — | 移植前核对 |
-| 菜单/回跳/容器 | pad2-os uefi/src | GPL-2.0-only | — | 阶段 2 菜单阶段再裁 |
+| FdtRamManagerLib / Sec（FDT 保存+handoff）/ Pad2SmBiosTableLib / GraphicsConsole×3 缩放 / BootStore·Gpt·LoadOption·JumpAndroid·KpocFlag·ConsoleScale 头 | pad2-os uefi/mu + seed（BSD 文件）| **BSD-2-Clause-Patent** | 覆盖层 BSD-only ✓ 兼容 | FdtRamManagerLib **已移植**（iter3.10）；Sec/缩放等按批移植 |
+| UFS HC 适配器寄存器图（Pad2UfsHc.h）/ 存储探针（Pad2StorageProbe.h）/ SPMI 按键（Pad2Keys.c）/ 菜单主体（Pad2RamBoot.c、Pad2ManagedMenu.h、Pad2PowerActions.h）| pad2-os uefi/src + seed（GPL 文件）| **GPL-2.0-only** | 覆盖层 BSD-only | **不移植代码**；引用寄存器/地址/行为事实，**自写 BSD 实现**（批 2）|
+| shawude Mu-Silicium 补丁 | shawude 仓库 | 仓库 LICENSE 未明示（Mu-Silicium 为 BSD-2-Clause-Patent；patch 衍生待核）| — | 批 3 移植前核对 |
+| 仓库整体 | pad2-os | **无根 LICENSE**（按文件头 SPDX 执行）| — | 引用事实不受影响；代码移植按上表 |
 
 ## 10. 更新后批次计划（设备恢复后执行；每批一构建一真机，巡游不回归）
 
-- **批 0** ✓ iter3.8 已落地（RTC/Capsule；run#23/25 形态）。
-- **iter3.9** ✓ 本次（run#26）：ACPI 批 1 预 staged + 3b 验证页 + rd1 候选（iter3.8 起）+ ECAM 实验（iter3.8 起）。
-- **批 1**（ACPI + 变量决策）：内容门控评审（§7 坑表）→ 取消注释启用 AcpiTables 接线 → 3b 页 PRESENT 验证；启动项存储决策（文件式 Pad2BootStore 模式 vs 变量后端工程）。
-- **批 2**（存储 + 输入，license 裁决先行）：Pad2UfsHc 适配（GCC 地址 DT 核对）+ UfsPassThru/ScsiBus/ScsiDisk 激活 + SPMI 按键（若 license 通过）→ 最小菜单可用。
-- **批 3**（USB Host 实验 + 触摸难项）：DWC3 强制方案 bring-up 构建（pad2-os ADSP 属主警告先行评估）；触摸 in-cell 无开源参照，单列难项。
+- **iter3.10** ✓ 本次（run#29）：MemoryMapLib 补 9 行 DT carved 区（HYP 0xE00000 三证）+ RamManagerDxe 重纳入 + FdtRamManagerLib 移植（BSD）+ DSC 库覆盖 + APRIORI 排序 + FDF 打包。
+- **iter3.11（可选，纯诊断增强）**：GraphicsConsole×3 缩放（BSD，提升 Bds 文本在 3000×2120 上的可读性；诊断页自绘不受影响）；CaiHongDiag 内存表自检页自动反映新增行（表驱动，无需改代码）。
+- **批 1**（ACPI，门控未解除）：**决议：维持 §3.4 门控**——骨架 AML 为 generic 占位，无真机 UEFI dump 前嵌入无意义；giulia/shawude 坑表四项已录入 §7，设备恢复后评审一次完成 → 取消注释 → 3b 页 PRESENT 验证。
+- **批 2**（存储 + 输入 + 内存地基；**我方决议：自写 BSD 适配器路线**）：① BSD UFS HC 适配器（寄存器图事实引用 Pad2UfsHc.h；GCC 0x00177004/0x00177024 待 DT 核对）→ 激活上游 UfsPassThru/ScsiBus/ScsiDisk/Fat；② BSD SPMI observer 按键驱动（地址/极性事实引用 Pad2Keys）；③ Sec FDT 保存 + handoff HOB（BSD，移植其 Sec 子集）→ RamManagerDxe/FdtRamManagerLib 自动激活；④ 高 DDR 保留行已在 iter3.10 表内。**不移植 GPL 代码**（Renegade GPLDrivers 先例备而不用）。
+- **批 3**（USB Host 实验 + 菜单）：DWC3 强制（shawude 手法，bring-up 构建；pad2-os ADSP 属主警告先行评估）；自绘 BSD 菜单（参照其 Shelf 架构——我方 CaiHongDiag 帧缓冲渲染即菜单内核）；触摸 in-cell 无开源参照，单列难项。
 - **全程**：RAM-boot 零刷写纪律不变（pad2-os/zlj/SunUEFI 三重印证）；Windows 侧 bring-up 全程有人值守（giulia/zlj 双警告：无电源/热管理长跑会毁坏硬件）。

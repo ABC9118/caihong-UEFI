@@ -94,12 +94,14 @@
 | ID | 项 | 状态 | 备注 |
 |---|---|---|---|
 | V-BOOT-1 | 合体 BOOT 链评估（SunUEFI 模式：选择器附加原厂内核后）| **未启动**（审计 F7 战略选项）| 存储/USB host 同墙下的最可行参照形态 |
-| V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **port-ready**（pad2-os 同设备实证开源全链：UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + Pad2UfsHc 平台适配器规格；剩 GCC 0x00177004/0x00177024 DT 核对 + 真机验证 + GPL-2.0 license 裁决）| 审计 F7 修正（iter3.9）；stage2-prep §2 |
+| V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **port-ready（iter3.10 修正）**（上游栈 @pin 存在 ✓；**pad2-os 树内无 HC 适配器模块——其 UfsPassThru 栈 inert，实证路径=raw MMIO 探针**；我方批 2 = 自写 BSD 适配器，寄存器图事实引用 Pad2UfsHc.h；剩 GCC 0x00177004/0x00177024 DT 核对 + 真机验证）| 审计 F7 修正（iter3.9）；stage2-prep §2 |
 | V-USBH-1 | UEFI USB Host（Xhci 初始化）| **candidate**（shawude SM8750 开源解法：BDS/EBS 强制 DWC3 Host——GCTL[13:12]=1 + QSCRATCH_HS_PHY_CTRL 清 Device 强制位 + DSDT PNP0D10，Windows 原生 USBXHCI 接管；**pineapple QSCRATCH 地址链已闭合**：内核 dwc3-msm-core.c `QSCRATCH_REG_OFFSET=0xF8800` → QSCRATCH 0x0A6F8800，HS_PHY_CTRL=0x0A6F8810 = shawude sm8750 值，同 IP 布局）| 审计 F7；bring-up MMIO 写，不适用 1C 只读纪律；pad2-os 警告 USB 会话需认证 ADSP 固件 |
 | V-INPUT-1 | 触摸输入（主=NT36532 in-cell/DSI，stage1a 活体已证「novatek 全活体」；Goodix GT9916S DT status=disabled + trusted-touch pVM 配置）| **pending**（in-cell DDIC 触摸无开源 UEFI 参照，阶段 2+ 难项）| 审计 F8 更正（iter3.9）；stage2-prep §3 |
 | V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 活体实验 | **pending**（iter3.8 run#25 打包；rd1 候选=giulia stride 0x40000 证据，ECAM 基址=内核活体验证；DXE 解码均未验证，halt 即证据）| 证据 §Q；双证纪律适用 |
 | V-STOR-2 | 开源 UFS 链组成就绪（UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + DiskIo/Partition/Fat 已在链）| **ready**（静态核实；激活=批 2，license 裁决先行）| stage2-prep §2 |
 | V-INPUT-2 | SPMI observer 按键输入（音量/电源，只读 EXT_READL）| **port-ready**（pad2-os Pad2Keys 规格+地址表+极性设备实测；GPL-2.0）| stage2-prep §3；组 D 按键上游 |
+| V-MEM-1 | MemoryMapLib 表 DT carved 区完备性 | **iter3.10 补齐**（cpusys_vm/adsp_mhi/global_sync/tz_stat/qdss/mpss_dsm×2 7 行 dt-live + ramoops/mem_dump 2 行 dt-candidate；HYP 0xE00000 三证：本机 DT+giulia 同 SoC 表+活体表；pad2-os HYP 0x1200000 对本机错误且与 cpusys_vm 重叠）| 证据 §S；pad2-os 逐行比对 |
+| V-RAM-1 | RamManagerDxe 重纳入（FdtRamManagerLib 开源替代）| **iter3.10 候选**（优雅降级源码验证：无 handoff HOB→NOT_FOUND→ManageRam 无内存图副作用；run#29 构建验证；真机行为待验证）| 证据 §S；stage2-prep §8 |
 
 ## 使用说明
 

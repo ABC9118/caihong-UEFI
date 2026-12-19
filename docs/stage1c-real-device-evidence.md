@@ -200,6 +200,18 @@
 - **审计更正**：F6 变量存储（emu PCD 链式生效但无 NV FVB 提供方→读 NOT_FOUND/写失败；pad2-os 同形态，参考解=Pad2BootStore 文件式/SunUEFI persist 文件）；F7 存储（开源 UFS 全链 port-ready，墙降级为适配器移植+license 裁决）；F8 触摸更正（主触摸=NT36532 in-cell 活体已证；Goodix GT9916S DT disabled+trusted-touch pVM）。
 - **USB Host 候选地址链闭合**：DWC3 0x0A600000（本机 DT ✓）+ 内核 `QSCRATCH_REG_OFFSET=0xF8800` → QSCRATCH 0x0A6F8800 / HS_PHY_CTRL 0x0A6F8810 = shawude sm8750 值（同 IP 布局）。
 
+## S. pad2-os UEFI 树逐行比对 + iter3.10（2026-12-19，同设备深对照）
+
+用户要求参照 pad2-os 的 UEFI 查错。克隆其 `uefi/mu`（BSD）+ `uefi/src`（GPL）覆盖层（仓库无根 LICENSE，按文件头 SPDX）逐项比对：
+- **1C 组成无错误确认**。其 DXE.inc = 核心 13 件套 + RTC/Capsule + Console + SimpleFb + SMBIOS（Pad2SmBiosTableLib）+ RamManagerDxe（FdtRamManagerLib）+ UFS/SCSI/DiskIo/Partition/Fat + Bds；无 Shell/dp/USB 主机/IORT/ACPI——与我方排除项一一互证。
+- **MemoryMapLib 逐行 diff**：HYP 我方 0xE00000 = 本机 DT（evidence/25 reg=80000000/e00000）= giulia 同 SoC 表——**三重证实**；pad2-os 误作 0x1200000（大 4MB 且与 DT `cpusys_vm_region@80e00000` 重叠，其表对本机有错）。我方表缺 9 个 DT 固定地址 carved 区（cpusys_vm 4M@0x80E00000、adsp_mhi 2M@0x81F00000、global_sync 1M@0x82600000、tz_stat 1M@0x82700000、qdss 32M@0x82800000、mpss_dsm 73M@0x86B00000、mpss_dsm_2 8M@0x8B400000，全 no-map 零重叠；高 DDR ramoops 0x240000/mem_dump 0x1800000 为 size dt-live + 地址内核放置 dt-candidate）→ **iter3.10 已补齐**。
+- **RamManagerDxe 谜团解开**：他们纳入它 + 自研开源 FdtRamManagerLib（BSD；GetUsableMemoryRanges 从 ABL FDT 发现 RAM，替代厂商 RamManagerLib 的 RamPartition 协议消费）。源码验证优雅降级：无 handoff HOB → EFI_NOT_FOUND → ManageRam cleanup 返回（RamManager.c L198-230：释放缓冲、无内存图副作用、DXE 派发继续）→ **iter3.10 重纳入 RamManagerDxe + 移植 FdtRamManagerLib**（handoff GUID 0x639ed802 保持一致，阶段 2 Sec FDT 保存对接后自动激活）；1C 行为与 iter3.4 排除时一致。
+- **UFS 重要更正**：其树内**无 UFS HC 平台适配器模块**（gEdkiiUfsHcPlatformProtocol 无发布方）——DXE.inc 列的 UfsPassThruDxe/ScsiBus/ScsiDisk 实际 **inert**；pad2-os 实证工作的存储路径 = 菜单驱动内 raw MMIO 探针（Pad2StorageProbe，GPL；寄存器图 Pad2UfsHc.h）。我方批 2 策略调整为**自写 BSD HC 适配器**激活上游栈（地址事实引用 Pad2UfsHc.h）+ 可选 GPL 探针参照。
+- **Sec 源码确认**：Pad2PreserveAblFdt（0xD00DFEED 校验 + 容器 CopyMem + 容量/对齐守卫）+ handoff HOB + Pad2Mark/Trace；giulia 补丁亦示「publish bootloader-provided device tree」——FDT 保存为同设备/同 SoC 双工程共识。
+- **basecore 补丁清单**（basecore-menu.patch 16 文件 + mu-menu.patch 5 文件）：PrePiLib AllocateCodePages、DxeMain/Dispatcher 全文件替换（注入 Pad2DxeTrace）、GraphicsConsole ×3 缩放（BSD）、BootManagerLib/BootManagerMenuApp 替换（Shelf 菜单，GPL）、UsbBus.h TPL_NOTIFY→TPL_CALLBACK、AuthVariableLib 运行时写拒绝（EfiAtRuntime→WRITE_PROTECTED）、定时器库追踪。stage-2 移植参照。
+- **变量存储**：AuthVariableLib 补丁 + Pad2BootStore 文件式——与我方 F6 结论一致（无 NV FVB 提供方）。
+- **iter3.10**：代码已提交推送（MemoryMapLib 9 行 + RamManagerDxe 重纳入 + FdtRamManagerLib 移植 + DSC 库覆盖 + APRIORI 排序 + FDF 打包），**run#29 构建中**；预期 GenFfs 46（DRIVER 38）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
