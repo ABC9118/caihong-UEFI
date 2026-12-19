@@ -22,8 +22,12 @@
 //   dt-live 基址不保证 DXE 阶段可解码——run#21 ITS @0x17140000 前 12 字节
 //   可读、+0xC 同步外部异常（ESR EC=0x25/ISS=0x10，FAR=0x1714000C）实证。
 //   未验证窗口注释保留在表内，待逐个活体验证后分批加回。
+// 迭代 3.8（交叉比对审计）：GICR rd1 @0x171C0000 按 giulia 同 SoC 硬件表
+//   stride 0x40000 恢复为活体候选（候选未验证，halt 即证据）；ECAM 枚举恢复
+//   为活体实验（基址内核活体验证，DXE 解码未验证）。
 // 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）→ 安全段已验证寄存器
-// （GICD/GICR rd0）→ 暂缓标记页（ECAM/外设段）→ 结束页 + CHDD/CHLG 导出。
+// （GICD/GICR rd0 + rd1 候选）→ ECAM 活体实验 → 暂缓标记页（外设段）→
+// 结束页 + CHDD/CHLG 导出。
 //
 // 寄存器基址来自 1A 静态提取 + 2026-12-19 活体修正（adb root 只读验证）：
 //   PCIe ECAM = 0x60300000（/proc/iomem: 60300000-63ffffff qcom,pcie@1c00000；
@@ -49,7 +53,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.3-stage1c-iter3.6"
+#define DIAG_VERSION  "2.4-stage1c-iter3.8"
 
 //
 // 导出区（证据 dt-live）：
@@ -73,6 +77,11 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   // GICv3（evidence/06 + stage1a §3；distributor/redistributor/ITS 基址 dt-live）
   { "GICD distributor @0x17100000",        0x17100000, 0x200,   "dt-live" },
   { "GICR rd0 @0x17180000",                0x17180000, 0x40,    "dt-live" },
+  // GICR rd1 @0x171C0000 —— 迭代 3.8 恢复为活体候选（交叉比对证据：giulia
+  //   同 SoC 硬件表 GICR stride 0x40000 × 8 CPU = 0x200000 = 活体区域大小；
+  //   iter3.5 删除的 0x171A0000 为 stride 0x20000 误推断，run#20 halt 实证）。
+  //   候选未活体验证——真机若 halt 于本窗口即证据（下一轮按双证纪律移除或保留）。
+  { "GICR rd1 @0x171C0000 (candidate)",    0x171C0000, 0x40,    "giulia stride 0x40000 candidate (live-pending)" },
   // GICR rd1 @0x171A0000 —— 迭代 3.5 移除（真机证据 evidence §M）：
   // 该窗口是 stride 0x20000 推断候选（非 DT 逐字地址）。run#19 真机读
   // 0x171A0000 触发同步外部异常（Synchronous Exception at CaiHongDiag+0x27D0，
@@ -100,7 +109,7 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   //   { "PCIe0 parf @0x01C00000",              0x01C00000, 0x100,   "dt-live" },
   //   { "PCIe0 phy @0x01C06000",               0x01C06000, 0x100,   "dt-live" },
   //   { "PCIe0 pcie_sm @0x01D07000",           0x01D07000, 0x100,   "dt-live(cmdline pci-msm-drv.pcie_sm_regs)" },
-  { "ITS/SMMU/TLMM/PCIe DEFERRED (pending live decode verify)", 0, 0, "iter3.6-deferred" },
+  { "ITS/SMMU/TLMM/PCIe-ctrl DEFERRED (ECAM restored iter3.8)", 0, 0, "iter3.8-deferred" },
 };
 
 // 外设段（ABL/前序阶段已为 splash/枚举上电；读取风险由顺序设计兜底）
@@ -293,10 +302,8 @@ DumpWindow (IN CONST REG_WINDOW *W)
 
 //
 // PCIe ECAM 枚举（PCI 标准配置空间只读，安全）。
-// 迭代 3.6：ECAM 在 DXE 阶段解码未活体验证，调用已暂缓（见入口 §6）。
-// 函数保留，验证后恢复调用。
+// 迭代 3.8：恢复调用（见入口 §6 活体实验）；DXE 解码未验证，halt 即证据。
 //
-#if 0
 STATIC
 VOID
 PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
@@ -355,7 +362,6 @@ PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
     LogAscii("(no devices)\n");
   }
 }
-#endif
 
 //
 // 按名查内存映射区（MemoryMapLib 运行时自检 + 定位 Display_Reserved/UEFI_Log）。
@@ -537,19 +543,23 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   // ---------- 5. 安全段寄存器导出 ----------
   Banner("SAFE REGISTER WINDOWS");
-  Line(L"[4] SAFE REGISTER DUMPS (GICD + GICR rd0 live-verified; rest deferred)\n");
+  Line(L"[4] SAFE REGISTER DUMPS (GICD/GICR rd0 verified; rd1 candidate; rest deferred)\n");
   LogAscii("[4] SAFE REGISTER DUMPS\n");
   for (i = 0; i < sizeof(mSafeWindows) / sizeof(mSafeWindows[0]); i++) {
     DumpWindow(&mSafeWindows[i]);
   }
 
-  // ---------- 6. PCIe ECAM 枚举（迭代 3.6 暂缓：ECAM 在 DXE 阶段解码未活体
-  //   验证——Android /proc/iomem 证据不能外推到 UEFI 阶段，同 §N ITS 教训） ----------
-  Banner("PCIe ECAM enumeration - DEFERRED (pending live decode verify)");
-  Line(L"[5] PCIe ECAM @0x60300000 enumeration deferred (iter3.6, evidence §N)\n");
-  LogAscii("[5] PCIe ECAM deferred\n");
-  Line(L"  Android /proc/iomem evidence: bus0 RC bridge 17CB:0113 @00:00.0;\n");
-  Line(L"  bus1 WLAN/BT combo 17CB:1107 @01:00.0 (cnss_pci). Re-verify at DXE.\n\n");
+  // ---------- 6. PCIe ECAM 枚举（迭代 3.8 恢复为活体实验：基址 0x60300000
+  //   为内核 /proc/iomem 活体验证值；DXE 阶段解码未验证——若 halt 即证据，
+  //   同 §N 双证纪律。bus0 预期 RC 桥 17CB:0113，bus1 预期 WLAN/BT combo） ----------
+  Banner("PCIe ECAM enumeration (live experiment iter3.8)");
+  Line(L"[5] PCIe ECAM @0x60300000 (bus 0 + bus 1) - live experiment\n");
+  LogAscii("[5] PCIe ECAM live experiment\n");
+  LogAscii("ECAM bus0 (expect bridge 17CB:0113 @00:00.0)\n");
+  PcieEnumerate(0x60300000, 0, "b0");
+  LogAscii("ECAM bus1 (expect WLAN/BT combo 17CB:1107 @01:00.0)\n");
+  PcieEnumerate(0x60300000, 1, "b1c");
+  Line(L"  base 0x60300000 live-kernel-verified (/proc/iomem); DXE decode = experiment\n\n");
   PageMaybe();
 
   // ---------- 7. 外设段 ----------

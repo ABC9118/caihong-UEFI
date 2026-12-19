@@ -11,6 +11,11 @@
 # evidence §O：派发末期 ASSERT [dpDynamicCommand] AutoGen.c(380)
 # Status=Not Found——缺协议依赖，与 RamManagerDxe 同类；v1 无输入通道
 # Shell 本身不可达，dp 对诊断零价值却阻塞 Bds 链）。
+# 迭代 3.8（交叉比对审计批 0）：补 RealTimeClockRuntimeDxe（库类链
+#   RealTimeClockLib=SiliciumNullPkg Null 实现，与 vayu 同 pin 范式一致）
+#   与 CapsuleRuntimeDxe（DxeCapsuleLibNull）——开源零厂商依赖、vayu 在用；
+#   FvSimpleFileSystemDxe 经核实不在 Mu_Basecore 裁剪树（Mu-Silicium 亦不带），
+#   不补。
 
   INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
 
@@ -30,6 +35,9 @@
   INF EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf
 
   INF EmbeddedPkg/SimpleTextInOutSerial/SimpleTextInOutSerial.inf
+  # RTC（审计批 0 补项；RealTimeClockLib 链上映射 SiliciumNullPkg Null 实现，
+  #   EFI_TIME 读时间能力以 Null 库为限——Windows bring-up 需要 RTC arch 协议成员）
+  INF EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
   INF MdeModulePkg/Universal/PrintDxe/PrintDxe.inf
   INF MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf
   INF MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
@@ -56,6 +64,8 @@
   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
 
   INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+  # Capsule（审计批 0 补项；链上 CapsuleLib=DxeCapsuleLibNull，vayu 同款）
+  INF MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
   INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
   INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
   INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
