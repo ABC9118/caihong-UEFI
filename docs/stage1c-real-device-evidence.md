@@ -167,7 +167,7 @@
   - **stage1C 诊断固件证据目标达成：巡游 + CHDD/CHLG 双导出全闭合。**
 - **巡游后 halt（Bds 阶段，run#22 新证据）**：DXE 派发继续 → `BdslIxe.efi` 加载 → `PrepareRfsProtection: Failed to Locate SCM Protocol! Status = Not Found`（RfsProtectionLib 构造器，QcomPkg/Library/RfsProtectionLib；LocateProtocol 失败仅打印后返回 SUCCESS，**非致命**）→ `dpDynamic...` 加载 → **`ASSERT_EFI_ERROR (Status = Not Found)` / `ASSERT [dpDynamicCommand] AutoGen.c(380)` / `Status: 0x0000000E`** 死循环。
 - **dp 根因类**（源审计 @ microsoft/mu_basecore `cfb93724a06f`）：DpDynamicCommand 为 DEPEX=TRUE 的 DXE_DRIVER，`DpCommandInitialize` 在 `InstallProtocolInterface(gEfiShellDynamicCommandProtocolGuid)` 后 `ASSERT_EFI_ERROR`；镜像内构造路径存在缺协议依赖（Not Found 0xE）。**v1 无输入通道**（USB 主机栈未初始化、Shell 不可达），`dp` 命令零诊断价值，却 halt Bds 链——与 RamManagerDxe 同类的「依赖未满足」排除法。
-- **修复（迭代 3.7，`f524954`，run#23 `50471012950` DEBUG 构建中）**：DXE.inc 注释排除 DpDynamicCommand（本地 .inc，无需子模块补丁）。
+- **修复（迭代 3.7，`f524954`，run#23 `50471012950` DEBUG 构建成功）**：DXE.inc 注释排除 DpDynamicCommand（本地 .inc，无需子模块补丁）。run#23 静态校验：.img sha256 与 CI 产物一致、`ANDROID!` v4 头、gzip@4096 解压 4194416B（4MiB FD+112B BootShim）；构建日志 GenFfs 直方图 **DRIVER×35（run#22 为 36，dp 打包行 0）**/APPLICATION×6/DXE_CORE×1/SECURITY_CORE×1；DpDynamicCommand 仅编译不打包；RamManagerDxe 仍缺席；CaiHongDiag GenFfs DRIVER 行在。
 - **静态审计（run#23 下一预期）**：dp 之后的派发尾 = BootGraphicsResourceTableDxe + SetupBrowserDxe（均标准 MdeModulePkg，无厂商协议消费）；Bds 侧 PlatformBootManager.c（QcomPkg）全 benign（BeforeConsole/AfterConsole/UnableToBoot 均 no-op 或 DummyNotify 事件；Rfs 警告非致命）；UsbBus/UsbKb/UsbMassStorage 三个 USB 驱动 depex 不满足（无 Xhci 主机栈）天然惰性。**预期：派发链走通 → Bds → 无启动项 → BootManagerMenuApp 或复位落 fastboot，无 ASSERT。**
 - **后续窗口加回批次（待设备恢复，双证纪律）**：批 1 = ECAM 枚举（bus0 RC 桥 17CB:0113 活体核对）；批 2 = ITS（先 12 字探测再定窗口）；批 3 = SMMU×2/kgsl/ubwcp；批 4 = TLMM/PCIe ctrl；批 5 = 外设段（MDSS/DSI 优先）。每批一次重启验证。
 
