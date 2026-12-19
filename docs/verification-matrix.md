@@ -95,7 +95,7 @@
 |---|---|---|---|
 | V-BOOT-1 | 合体 BOOT 链评估（SunUEFI 模式：选择器附加原厂内核后）| **未启动**（审计 F7 战略选项）| 存储/USB host 同墙下的最可行参照形态 |
 | V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **wall**（UFSDxe 厂商二进制；开源无 pineapple 候选）| 审计 F7 |
-| V-USBH-1 | UEFI USB Host（Xhci 初始化）| **wall**（厂商 USB init；SunUEFI SM8750 同墙）| 审计 F7 |
+| V-USBH-1 | UEFI USB Host（Xhci 初始化）| **candidate**（shawude SM8750 开源解法：BDS/EBS 强制 DWC3 Host——GCTL[13:12]=1 + QSCRATCH_HS_PHY_CTRL 清 Device 强制位 + DSDT PNP0D10，Windows 原生 USBXHCI 接管；pineapple 对应寄存器地址待 DT 核对）| 审计 F7；属 bring-up 阶段 MMIO 写，不适用 1C 只读纪律 |
 | V-INPUT-1 | 触摸输入（Goodix Berlin，SPI qupv3_1）| **pending**（策展 DT 实证 IC 型号；开源 UEFI 驱动需移植）| 审计 F8；组 B 触摸的上游依赖 |
 
 ## 使用说明

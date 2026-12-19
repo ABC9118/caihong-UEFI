@@ -6,7 +6,7 @@
 
 ## 1. 首轮结论
 
-1. 公开资料中的 `caihong` 与本机 DT/SoC 证据一致：OnePlus Pad Pro / `OPD2404` / SM8650 / `pineapple`。`OPD2513` 在公开仓库中对应 OnePlus Pad 3 Pro / SM8850P / `iceland`，不能作为本机机型依据；本机 `ro.product.model=OPD2513` 等属性冲突仍保留，需 UEFI/bootloader 或原厂固件进一步闭环。
+1. 公开资料中的 `caihong` 与本机 DT/SoC 证据一致：OnePlus Pad Pro / `OPD2404` / SM8650 / `pineapple`。`OPD2513` 在公开仓库中对应 OnePlus Pad 3 Pro / SM8850P / `iceland`，不能作为本机机型依据；本机 `ro.product.model=OPD2513` 等属性冲突仍保留，需 UEFI/bootloader 或原厂固件进一步闭环。**（2026-12-19 闭环：用户确认设备原型号 OPD2404——OnePlus Pad Pro / 国际版 OnePlus Pad 2；OPD2513/OP6547L1 属性属移植系统镜像残留，硬件身份以 DT `caihong`/SM8650 证据为准。）**
 2. 最高优先级是一加官方 `OnePlusOSS` 源码：[`kernel_manifest`](https://github.com/OnePlusOSS/kernel_manifest) 的 `oneplus_pad_pro_b.xml` 锁定 `oneplus/sm8650_b_16.0.0_pad_pro` 分支；OnePlusOSS 自有项目只有三个内核/模块/DT 仓库，模块与设备树仓库内部还包含大量厂商模块和 DT 子树。
 3. 其它高价值公开来源分为三类：
    - Linux 设备树/内核与 rootfs 构建：`Osilvfe/caihong-linux-rootfs`、`Osilvfe/linux@caihong-v7.3`、`Lenovo-Yoga-Tab-Plus/linux-lapis`；

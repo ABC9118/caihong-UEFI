@@ -23,7 +23,7 @@
 
 ## 重要身份冲突
 
-移植系统属性显示 `OPD2513/OP6547L1`，但设备树、SM8650、Adreno 750v2、LCD、UFS/PCIe/MDSS 地址和 `caihong` 项目线索均指向本机为 SM8650/Pineapple 平板。公开目录中的 `OPD2513` 对应不同 SoC/GPU/屏幕，因此 WOA 适配以设备树和硬件总线证据为准。
+移植系统属性显示 `OPD2513/OP6547L1`，但设备树、SM8650、Adreno 750v2、LCD、UFS/PCIe/MDSS 地址和 `caihong` 项目线索均指向本机为 SM8650/Pineapple 平板。公开目录中的 `OPD2513` 对应不同 SoC/GPU/屏幕，因此 WOA 适配以设备树和硬件总线证据为准。**2026-12-19 用户确认设备原型号 OPD2404（OnePlus Pad Pro / 国际版 OnePlus Pad 2），属性冲突闭环。**
 
 ## 分区风险
 

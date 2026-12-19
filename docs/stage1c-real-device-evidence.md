@@ -1,6 +1,6 @@
 # stage 1C 真机验证证据（adb root 只读，2026-12-19）
 
-> 状态：**活体验证轮次 1 完成**。设备 OPD2513（OnePlus Pad Pro / SM8650 / pineapple），ColorOS 17.0.2.300(CN01)，Android 17，`ro.boot.flash.locked=1`、`ro.boot.vbmeta.device_state=locked`、`ro.boot.verifiedbootstate=green`、`ro.build.type=user`、`ro.debuggable=0`；**adb 会话为 root（KSU 提权）**，serial `6b0b02a`。全部命令只读；无任何写入/刷写。adb：`C:\platform-tools-latest-windows\platform-tools`。
+> 状态：**活体验证轮次 1 完成**。设备原型号 **OPD2404**（OnePlus Pad Pro / 国际版 OnePlus Pad 2 / SM8650 / pineapple；2026-12-19 用户确认——运行系统属性 `OPD2513/OP6547L1` 为移植镜像残留，不作机型依据，冲突闭环见 `upstream-source-audit.md`），ColorOS 17.0.2.300(CN01)，Android 17，`ro.boot.flash.locked=1`、`ro.boot.vbmeta.device_state=locked`、`ro.boot.verifiedbootstate=green`、`ro.build.type=user`、`ro.debuggable=0`；**adb 会话为 root（KSU 提权）**，serial `6b0b02a`。全部命令只读；无任何写入/刷写。adb：`C:\platform-tools-latest-windows\platform-tools`。
 > 意义：把 1A/1B 的 dt-candidate / uefi-gate 项大面积升级为 **dt-live**；修正了 3 处 1A 候选错误（ECAM 基址、BT UART 归属、UFS IRQ 号）；为迭代 2.1 驱动修正与 fastboot boot RAM 测试提供地面真值。
 
 ## A. 显示（优先级 1）
