@@ -551,7 +551,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       LogAscii("[3b] ACPI table protocol PRESENT handles=");
       LogHex32((UINT32)AcpiHandleCount);
       LogAscii("\n");
-      if (AcpiHandles != NULL) { FreePool(AcpiHandles); }
+      if (AcpiHandles != NULL) { gBS->FreePool(AcpiHandles); }
     }
     (VOID)AcpiSt;
   }
