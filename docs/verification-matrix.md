@@ -58,8 +58,8 @@
 | V-UEFI-7 | uefivarstore 格式 | **未验证**（阶段 2）| 首刷不写 |
 | V-UEFI-8 | SecApp 内容 | **未导出**（阶段 2 只读）| |
 | V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
-| V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）；iter3.8-3.11 变更后回归：run#30 halt 于 ECAM 实验（巡游中段），**iter3.12 门控后 run#31 复验** | 证据文档 §O/§U |
-| V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建成功，dp 已剔除 FV；run#30 活体：派发段 RamManager 优雅降级后继续，推进至巡游——巡游 completion + Bds 干净退出待 run#31 iter3.12 ECAM 门控后验证）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
+| V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22 首闭合；iter3.12 回归闭合 run#32 `d311451`：[1]-[8] 全页走完无 halt，END 页宣布 CHDD @Display_Reserved+0x1C00000 + CHLG @0x81CE4000；ECAM 门控页不 halt；rd1 活体验证窗口再次解码）| 证据文档 §O/§V |
+| V-BDS-1 | Bds 链无 ASSERT 干净运行至设计终态（dp 排除后）| **live-closed**（run#32 `d311451`：Bds → `[Bds] Booting USB Storage` + MsBootPolicy → 无 USB 设备（v1 预期）→ SetupKeypad STI Not Found（v1 预期）→ BGRT start failed Not Found（AcpiTable ABSENT 必然镜像）→ 终态屏 `Failed to Find an Operating System!`——全程无 ASSERT/halt；良性 Not Found 链全部可解释）| 证据 §V；静态审计：Extra 链惰性 ✓ |
 | V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **活体运行**（run#30：`InitializeRealTimeClock: using default timezone/daylight settings` 打印；EFI_TIME 语义仍 Null 库限制）| 审计 F4；run#30 |
 | V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **pre-staged**（iter3.9 `997ef9a`+`30282f8`：AcpiTables.inf + 5 骨架 AML（CI iasl 编译、签名校验通过；AML 二进制已强制跟踪）+ FDF/DSC 注释接线 + 诊断 3b 页协议自检验证器；内容门控 §3.4 未解除；**run#30 真机 3b 打印 ABSENT 按设计 ✓**）| 审计 F3；stage2-prep §7；批 1 |
 | V-UEFI-13 | UEFI 变量持久化后端 | **修正**（iter3.9：emu PCD 链式生效但 Mu_Basecore@pin 无 EmuVariable FVB 提供方→读 NOT_FOUND/写失败，与 pad2-os 同形态；参考解=pad2 Pad2BootStore ESP 文件式 / SunUEFI persist 文件）| 审计 F6 修正；stage2-prep §5；批 1/2 决策 |

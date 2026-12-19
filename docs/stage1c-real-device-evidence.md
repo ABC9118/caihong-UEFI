@@ -238,6 +238,15 @@
 - **iter3.12**：ECAM 实验按双证纪律移出默认巡游（实验门控；枚举函数移除——git 历史 `379610d` 可回取，阶段 2 PCIe bring-up 复用）；rd1 转正；版本 2.5-stage1c-iter3.12。**run#31 构建失败**（-Werror 下未用静态函数 PcieEnumerate 不可编译——「门控即删除」的教训），函数删除后 **run#32 构建成功**（`d311451`；GenFfs 46=38 DRIVER+6 APP+SEC+DXE_CORE 同 iter3.10 形态；img 692224B v4+gzip，sha256 `cf6af7b817a5289e38378ed0ec5a0d82a78cc5f0d2604fee85c1b808e47b1e72`；fd 4194304B，sha256 `fdf3eca47416d5b48e6004fb452d685deac5303126a66aee657aefa3d9d84d08`）。预期：巡游走完全部 8 页 → CHDD/CHLG 导出 → Bds（dp 排除）→ V-BDS-1 可测。
 - **阶段 2 bring-up 新增调查项**：PCIe ECAM 的 DXE 阶段 MMIO/XPU 部分解码机制（与 ITS/SMMU 同批调查）；SPMI/USB 等外设段仍 deferred。
 
+## V. 真机轮 5（2026-12-19，run#32 `d311451` iter3.12）—— 巡游闭合 + Bds 干净终态
+
+用户刷入 d311451，10 屏抓拍（build stamp 13:49:06）：
+- **巡游 [1]–[8] 全部走完**（iter3.7 dp 排除后首次完整闭合）：`== CaiHongDiag 2.5-stage1c-iter3.12 (Mu-Silicium 3aa95a7) ==` → [1] GOP ALIVE + framebuffer MATCH → [2] 内存表全量（iter3.10 9 新行全部 hob=1 在场）→ [3] 配置表全量 → [3b] `ACPI table protocol: ABSENT` 按设计 → [4] GICD/GICR rd0 + **rd1 @0x171C0000 (live-verified) 再次活体解码**（0x171C0000: 0x4/0x47000070/0x101/0x100）→ [5] **ECAM DEFERRED 标记页（不再 halt——iter3.12 门控实证）** → [6] 外设 DEFERRED → [7] `summary also written to UEFI_Log @0x81CE4000 (magic CHLG)` → [8] END：`full raw dump: Display_Reserved + 0x1C00000 = 0xD6D00000 一带 (magic CHDD, 字节数照片 OCR 不确)` + `this driver is read-only; no register was written.`
+- **派发段复证**：RamManagerDxe → `FdtRamManagerLib: missing handoff HOB` → `start failed: Not Found` → **派发继续**（优雅降级稳定复现）；RTC `InitializeRealTimeClock: using default timezone/daylight settings` 活体。
+- **Bds 段**：`[Bds] Booting USB Storage` + MsBootPolicy.efi → `Unable to locate any 964E5B22-… handles - code=Not Found` + `USB boot desired, but no USB devices found on first attempt`（无 USB 主机初始化——v1 预期）；SetupKeypad `Failed to Locate STI Device Path`（无输入通道——v1 预期）；BootGraphicsResourceTableDxe `start failed: Not Found`（AcpiTable 协议 ABSENT——3b 门控的必然镜像）；终态屏 **`Failed to Find an Operating System!`** = v1 设计终端（无 OS/无输入/无存储），**全程无 ASSERT、无 halt**。
+- **闭合判定**：V-UEFI-10（巡游+导出宣布）live-closed ✓；V-BDS-1（Bds 链无 ASSERT 干净运行至设计终态）live-closed ✓；V-UEFI-5 rd1 部分 → rd1 活体闭合；V-PCIE-1 ECAM 部分解码故障 → 门控生效不 halt。**1C 诊断固件功能完整闭合**（v1 范围）。
+- 良性 Not Found 链（BGRT/SetupKeypad/MsBootPolicy/RamManager）全部可解释、无一 ASSERT——与静态审计（Extra 链惰性、USB 三驱动 depex 惰性）一致。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

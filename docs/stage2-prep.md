@@ -96,7 +96,9 @@ shawude 手法（sm8750 真机验证 v35 起）：BDS/EBS 双时点读 GSNPSID(0
 
 ## 10. 更新后批次计划（设备恢复后执行；每批一构建一真机，巡游不回归）
 
-- **iter3.10** ✓ 本次（run#29）：MemoryMapLib 补 9 行 DT carved 区（HYP 0xE00000 三证）+ RamManagerDxe 重纳入 + FdtRamManagerLib 移植（BSD）+ DSC 库覆盖 + APRIORI 排序 + FDF 打包。
+- **iter3.10** ✓（run#29）：MemoryMapLib 补 9 行 DT carved 区（HYP 0xE00000 三证）+ RamManagerDxe 重纳入 + FdtRamManagerLib 移植（BSD）+ DSC 库覆盖 + APRIORI 排序 + FDF 打包。
+- **iter3.11** ✓（run#30）：FdtRamManagerLib Out 参数初始化（上游 ManageRam 失败路径缺陷修复，真机 Pool.c(730) ASSERT 消除）。
+- **iter3.12** ✓（run#32 `d311451`）：ECAM 活体实验门控（run#30 部分解码故障）+ rd1 转正——**真机轮 5 巡游 [1]-[8] 完整闭合 + Bds 干净终态（证据 §V）→ 1C 诊断固件 v1 功能完整闭合**。
 - **iter3.11（可选，纯诊断增强）**：GraphicsConsole×3 缩放（BSD，提升 Bds 文本在 3000×2120 上的可读性；诊断页自绘不受影响）；CaiHongDiag 内存表自检页自动反映新增行（表驱动，无需改代码）。
 - **批 1**（ACPI，门控未解除）：**决议：维持 §3.4 门控**——骨架 AML 为 generic 占位，无真机 UEFI dump 前嵌入无意义；giulia/shawude 坑表四项已录入 §7，设备恢复后评审一次完成 → 取消注释 → 3b 页 PRESENT 验证。
 - **批 2**（存储 + 输入 + 内存地基；**我方决议：自写 BSD 适配器路线**）：① BSD UFS HC 适配器（寄存器图事实引用 Pad2UfsHc.h；GCC 0x00177004/0x00177024 待 DT 核对）→ 激活上游 UfsPassThru/ScsiBus/ScsiDisk/Fat；② BSD SPMI observer 按键驱动（地址/极性事实引用 Pad2Keys）；③ Sec FDT 保存 + handoff HOB（BSD，移植其 Sec 子集）→ RamManagerDxe/FdtRamManagerLib 自动激活；④ 高 DDR 保留行已在 iter3.10 表内。**不移植 GPL 代码**（Renegade GPLDrivers 先例备而不用）。
