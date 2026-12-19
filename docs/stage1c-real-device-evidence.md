@@ -196,7 +196,7 @@
 
 用户授权真机暂缓期间的设备无关准备；全文 `docs/stage2-prep.md`。要点：
 - **同设备参照**：`conasg/pad2-os`（caihong/OPD2403/SM8650P，OnePlus Pad 2；100% 开源零 blob）——开源 UFS 4.0 链（Pad2UfsHc 平台适配器 + 标准 UfsPassThruDxe/ScsiBus/ScsiDisk，地址与我 evidence/74 全吻合）、SPMI observer 只读按键（地址表+极性设备实测）、ESP 文件式启动项存储、Android 原生回跳、RAM 容器 0xA8000000-0xB8000000；其 toml FD 布局/v4 头/RAM-boot 纪律与我方一致（独立印证）。
-- **iter3.9（`997ef9a`/`30282f8`/`d2cf540`；run#26 因 3b 裸 FreePool 未声明构建失败→`gBS->FreePool` 修复，run#27 误派旧 head 已取消，run#28 构建中）**：ACPI 批 1 预 staged——`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML，CI iasl 编译、签名校验通过）+ FDF/DSC 注释接线 + CaiHongDiag 3b 页 ACPI 表协议自检验证器（只读）。
+- **iter3.9（`997ef9a`/`30282f8`/`d2cf540`；run#26 因 3b 裸 FreePool 未声明构建失败→`gBS->FreePool` 修复，run#27 误派旧 head 已取消，**run#28 构建成功**）**：ACPI 批 1 预 staged——`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML，CI iasl 编译、签名校验通过）+ FDF/DSC 注释接线 + CaiHongDiag 3b 页 ACPI 表协议自检验证器（只读）。构建地面真值：GenFfs 45 文件 = 37 DRIVER（CaiHongDiag GUID 097A288F 在列）+ 6 APP + SEC + DXE_CORE；RamManagerDxe/DpDynamicCommand 仅编译不打包（GenFfs=0，FD 组成与 run#25 一致）；.img 688128B = boot v4 头 + gzip 压缩 FD（sha256 `a84a695364cca55b88e99094f008c5d48ff679c3d2fde1c94107d92dbedd9643`，与 CI sha256 文件一致）；.fd 4194304B（sha256 `66740c8316e888fcbc0eb2dfd811c359933c6d6df81d21471eb75b9fb3ef5d0d`）；3b 页预期 ABSENT（§3.4 门控未解除）。
 - **审计更正**：F6 变量存储（emu PCD 链式生效但无 NV FVB 提供方→读 NOT_FOUND/写失败；pad2-os 同形态，参考解=Pad2BootStore 文件式/SunUEFI persist 文件）；F7 存储（开源 UFS 全链 port-ready，墙降级为适配器移植+license 裁决）；F8 触摸更正（主触摸=NT36532 in-cell 活体已证；Goodix GT9916S DT disabled+trusted-touch pVM）。
 - **USB Host 候选地址链闭合**：DWC3 0x0A600000（本机 DT ✓）+ 内核 `QSCRATCH_REG_OFFSET=0xF8800` → QSCRATCH 0x0A6F8800 / HS_PHY_CTRL 0x0A6F8810 = shawude sm8750 值（同 IP 布局）。
 
