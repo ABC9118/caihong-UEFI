@@ -1,0 +1,28 @@
+## @file
+#  caihong 批 1 预 staged ACPI 表打包模块（迭代 3.9 预置，FDF/DSC 接线保持注释）。
+#
+#  内容门控（stage1c 方案 §3.4 未解除）：
+#    AML 为 CI acpi-check（iasl）编译的骨架候选表——DSDT 为 8 CPU + PCI0 占位，
+#    MADT/FADT/GTDT/MCFG 为 TDL 结构验证产物——均非可启动表。批 1 启用前须过
+#    内容门控（真机 UEFI dump 或骨架评审 + giulia 同 SoC 坑表核对：MADT GICC
+#    UID/flags、FADT HW_REDUCED_ACPI/PSCI、ITS 条目、ECAM 基址）。
+#
+#  接线模板 = shawude/oneplus13-sm8750-woa acpi/dodge/AcpiTables.inf
+#  （USER_DEFINED + [Binaries] ASL|*.aml，FDF 以 RuleOverride = ACPITABLE 打包）。
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = AcpiTables
+  FILE_GUID                      = B7E4A2C8-9F15-4E6B-8A2D-3C9F0E51D47C
+  MODULE_TYPE                    = USER_DEFINED
+  VERSION_STRING                 = 1.0
+
+[Binaries]
+  ASL|DSDT.aml
+  ASL|MADT.aml
+  ASL|FADT.aml
+  ASL|GTDT.aml
+  ASL|MCFG.aml

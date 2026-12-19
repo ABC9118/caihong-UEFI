@@ -62,9 +62,13 @@ READ_LOCK_STATUS   = TRUE
 
   # ACPI
   # 静态候选表按 stage1c 方案 §3.4 门控：真机 UEFI dump 取得前不嵌入。
+  # 迭代 3.9 预 staged：AML 骨架（DSDT/MADT/FADT/GTDT/MCFG，CI acpi-check iasl
+  #   编译产物）已就位于 caihongPkg/AcpiTables/ + AcpiTables.inf（内容仍为
+  #   编译验证骨架，非可启动表）；批 1 启用 = 取消注释以下三行 + DSC 组件
+  #   声明 + 内容门控评审（坑表见 cross-repo-audit F3 / stage2-prep §7）。
   #INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
   #INF MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf
-  #INF RuleOverride = ACPITABLE caihongPkg/AcpiTables.inf
+  #INF RuleOverride = ACPITABLE caihongPkg/AcpiTables/AcpiTables.inf
 
   # IORT DT
   INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf

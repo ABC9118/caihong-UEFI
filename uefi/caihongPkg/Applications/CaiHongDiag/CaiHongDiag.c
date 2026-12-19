@@ -25,9 +25,9 @@
 // 迭代 3.8（交叉比对审计）：GICR rd1 @0x171C0000 按 giulia 同 SoC 硬件表
 //   stride 0x40000 恢复为活体候选（候选未验证，halt 即证据）；ECAM 枚举恢复
 //   为活体实验（基址内核活体验证，DXE 解码未验证）。
-// 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）→ 安全段已验证寄存器
-// （GICD/GICR rd0 + rd1 候选）→ ECAM 活体实验 → 暂缓标记页（外设段）→
-// 结束页 + CHDD/CHLG 导出。
+// 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）+ ACPI 协议自检（3b）→
+// 安全段已验证寄存器（GICD/GICR rd0 + rd1 候选）→ ECAM 活体实验 →
+// 暂缓标记页（外设段）→ 结束页 + CHDD/CHLG 导出。
 //
 // 寄存器基址来自 1A 静态提取 + 2026-12-19 活体修正（adb root 只读验证）：
 //   PCIe ECAM = 0x60300000（/proc/iomem: 60300000-63ffffff qcom,pcie@1c00000；
@@ -43,6 +43,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Protocol/GraphicsOutput.h>
+#include <Protocol/AcpiTable.h>
 
 //
 // 上游板级库头（Mu-Silicium 树内：SiliciumPkg/Include/Library/MemoryMapLib.h、
@@ -53,7 +54,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.4-stage1c-iter3.8"
+#define DIAG_VERSION  "2.5-stage1c-iter3.9"
 
 //
 // 导出区（证据 dt-live）：
@@ -523,6 +524,37 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   }
   Line(L"\n");
   PageMaybe();
+
+  // ---------- 3b. ACPI 表协议自检（迭代 3.9：批 1 嵌入路径验证器） ----------
+  //   只读：LocateProtocol + LocateHandleBuffer 计数，不消费任何表内容。
+  //   预期（iter3.9）：ABSENT——AcpiTableDxe/AcpiPlatformDxe/AML 接线预 staged
+  //   于 caihong.fdf/caihong.dsc 注释（内容门控 stage1c §3.4 未解除）；
+  //   批 1 启用后此处应打印 PRESENT + handle 数（验证嵌入路径）。
+  {
+    EFI_STATUS AcpiSt;
+    VOID *AcpiTableIf = NULL;
+    EFI_HANDLE *AcpiHandles = NULL;
+    UINTN AcpiHandleCount = 0;
+    AcpiSt = gBS->LocateProtocol(&gEfiAcpiTableProtocolGuid, NULL, &AcpiTableIf);
+    if (EFI_ERROR(AcpiSt) || AcpiTableIf == NULL) {
+      Line(L"  [3b] ACPI table protocol: ABSENT (batch-1 embedding pre-staged, content gated)\n");
+      LogAscii("[3b] ACPI table protocol ABSENT (pre-stage gated)\n");
+    } else {
+      AcpiSt = gBS->LocateHandleBuffer(ByProtocol, &gEfiAcpiTableProtocolGuid, NULL, &AcpiHandleCount, &AcpiHandles);
+      Line(L"  [3b] ACPI table protocol: PRESENT (batch-1 embedding path OK)\n");
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [3b] protocol handles: ");
+      FmtHex32(Hex, (UINT32)AcpiHandleCount);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" (expect 1)\n");
+      Line(Tmp);
+      LogAscii("[3b] ACPI table protocol PRESENT handles=");
+      LogHex32((UINT32)AcpiHandleCount);
+      LogAscii("\n");
+      if (AcpiHandles != NULL) { FreePool(AcpiHandles); }
+    }
+    (VOID)AcpiSt;
+  }
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");
