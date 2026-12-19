@@ -235,7 +235,7 @@
   - SmBiosTableDxe 厂商协议缺席噪音（Clock/DDRInfo/ChipInfo Not Found、PlatformUpdateSMBios* Not Ready）——既有良性。
   - RTC：`InitializeRealTimeClock: using default timezone/daylight settings` → RealTimeClockRuntimeDxe 活体运行 ✓（Null 库语义限制不变）。
   - CHDD/CHLG 导出未达（halt 在巡游中段）。
-- **iter3.12**：ECAM 实验按双证纪律移出默认巡游（实验门控；枚举函数移除——git 历史 `379610d` 可回取，阶段 2 PCIe bring-up 复用）；rd1 转正；版本 2.5-stage1c-iter3.12。**run#31 构建失败**（-Werror 下未用静态函数 PcieEnumerate 不可编译——「门控即删除」的教训），函数删除后 **run#32 重建**。预期：巡游走完全部 8 页 → CHDD/CHLG 导出 → Bds（dp 排除）→ V-BDS-1 可测。
+- **iter3.12**：ECAM 实验按双证纪律移出默认巡游（实验门控；枚举函数移除——git 历史 `379610d` 可回取，阶段 2 PCIe bring-up 复用）；rd1 转正；版本 2.5-stage1c-iter3.12。**run#31 构建失败**（-Werror 下未用静态函数 PcieEnumerate 不可编译——「门控即删除」的教训），函数删除后 **run#32 构建成功**（`d311451`；GenFfs 46=38 DRIVER+6 APP+SEC+DXE_CORE 同 iter3.10 形态；img 692224B v4+gzip，sha256 `cf6af7b817a5289e38378ed0ec5a0d82a78cc5f0d2604fee85c1b808e47b1e72`；fd 4194304B，sha256 `fdf3eca47416d5b48e6004fb452d685deac5303126a66aee657aefa3d9d84d08`）。预期：巡游走完全部 8 页 → CHDD/CHLG 导出 → Bds（dp 排除）→ V-BDS-1 可测。
 - **阶段 2 bring-up 新增调查项**：PCIe ECAM 的 DXE 阶段 MMIO/XPU 部分解码机制（与 ITS/SMMU 同批调查）；SPMI/USB 等外设段仍 deferred。
 
 ## 未闭合（需 UEFI 侧 / 阶段 2）
