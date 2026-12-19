@@ -60,9 +60,9 @@
 | V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
 | V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）| 证据文档 §O |
 | V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建成功，dp 已剔除 FV，待真机）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
-| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **iter3.8 打包**（RealTimeClockLib=SiliciumNullPkg Null 实现，vayu 同 pin 范式；EFI_TIME 语义待真机）| 审计 F4；run#24 |
-| V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **gated**（§3.4；FDF L63-67 注释预置；acpi/ 骨架 + CI acpi-check ✓；giulia 坑表见审计 F3）| 批 1 |
-| V-UEFI-13 | UEFI 变量持久化后端 | **pending**（VariableRuntimeDxe 在链无后端；SunUEFI persist 文件方案参照）| 批 1 决策 |
+| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **iter3.8 打包**（RealTimeClockLib=SiliciumNullPkg Null 实现，vayu 同 pin 范式；EFI_TIME 语义待真机）| 审计 F4；run#25 |
+| V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **pre-staged**（iter3.9 `997ef9a`+`30282f8`：AcpiTables.inf + 5 骨架 AML（CI iasl 编译、签名校验通过；AML 二进制已强制跟踪）+ FDF/DSC 注释接线 + 诊断 3b 页协议自检验证器；内容门控 §3.4 未解除）| 审计 F3；stage2-prep §7；批 1 |
+| V-UEFI-13 | UEFI 变量持久化后端 | **修正**（iter3.9：emu PCD 链式生效但 Mu_Basecore@pin 无 EmuVariable FVB 提供方→读 NOT_FOUND/写失败，与 pad2-os 同形态；参考解=pad2 Pad2BootStore ESP 文件式 / SunUEFI persist 文件）| 审计 F6 修正；stage2-prep §5；批 1/2 决策 |
 
 ## F. 刷机 / 恢复（1D 门控）
 
@@ -94,10 +94,12 @@
 | ID | 项 | 状态 | 备注 |
 |---|---|---|---|
 | V-BOOT-1 | 合体 BOOT 链评估（SunUEFI 模式：选择器附加原厂内核后）| **未启动**（审计 F7 战略选项）| 存储/USB host 同墙下的最可行参照形态 |
-| V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **wall**（UFSDxe 厂商二进制；开源无 pineapple 候选）| 审计 F7 |
-| V-USBH-1 | UEFI USB Host（Xhci 初始化）| **candidate**（shawude SM8750 开源解法：BDS/EBS 强制 DWC3 Host——GCTL[13:12]=1 + QSCRATCH_HS_PHY_CTRL 清 Device 强制位 + DSDT PNP0D10，Windows 原生 USBXHCI 接管；pineapple 对应寄存器地址待 DT 核对）| 审计 F7；属 bring-up 阶段 MMIO 写，不适用 1C 只读纪律 |
-| V-INPUT-1 | 触摸输入（Goodix Berlin，SPI qupv3_1）| **pending**（策展 DT 实证 IC 型号；开源 UEFI 驱动需移植）| 审计 F8；组 B 触摸的上游依赖 |
-| V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 活体实验 | **pending**（iter3.8 run#24 打包；rd1 候选=giulia stride 0x40000 证据，ECAM 基址=内核活体验证；DXE 解码均未验证，halt 即证据）| 证据 §Q；双证纪律适用 |
+| V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **port-ready**（pad2-os 同设备实证开源全链：UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + Pad2UfsHc 平台适配器规格；剩 GCC 0x00177004/0x00177024 DT 核对 + 真机验证 + GPL-2.0 license 裁决）| 审计 F7 修正（iter3.9）；stage2-prep §2 |
+| V-USBH-1 | UEFI USB Host（Xhci 初始化）| **candidate**（shawude SM8750 开源解法：BDS/EBS 强制 DWC3 Host——GCTL[13:12]=1 + QSCRATCH_HS_PHY_CTRL 清 Device 强制位 + DSDT PNP0D10，Windows 原生 USBXHCI 接管；**pineapple QSCRATCH 地址链已闭合**：内核 dwc3-msm-core.c `QSCRATCH_REG_OFFSET=0xF8800` → QSCRATCH 0x0A6F8800，HS_PHY_CTRL=0x0A6F8810 = shawude sm8750 值，同 IP 布局）| 审计 F7；bring-up MMIO 写，不适用 1C 只读纪律；pad2-os 警告 USB 会话需认证 ADSP 固件 |
+| V-INPUT-1 | 触摸输入（主=NT36532 in-cell/DSI，stage1a 活体已证「novatek 全活体」；Goodix GT9916S DT status=disabled + trusted-touch pVM 配置）| **pending**（in-cell DDIC 触摸无开源 UEFI 参照，阶段 2+ 难项）| 审计 F8 更正（iter3.9）；stage2-prep §3 |
+| V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 活体实验 | **pending**（iter3.8 run#25 打包；rd1 候选=giulia stride 0x40000 证据，ECAM 基址=内核活体验证；DXE 解码均未验证，halt 即证据）| 证据 §Q；双证纪律适用 |
+| V-STOR-2 | 开源 UFS 链组成就绪（UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + DiskIo/Partition/Fat 已在链）| **ready**（静态核实；激活=批 2，license 裁决先行）| stage2-prep §2 |
+| V-INPUT-2 | SPMI observer 按键输入（音量/电源，只读 EXT_READL）| **port-ready**（pad2-os Pad2Keys 规格+地址表+极性设备实测；GPL-2.0）| stage2-prep §3；组 D 按键上游 |
 
 ## 使用说明
 

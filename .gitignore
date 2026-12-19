@@ -1,5 +1,6 @@
 build/
 *.aml
+!uefi/caihongPkg/AcpiTables/*.aml
 *.lst
 *.tmp
 *.bak
