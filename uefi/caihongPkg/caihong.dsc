@@ -93,6 +93,17 @@
 [Components]
   # 板级模块全部来自上游 include 链：
   #   LanaiPkg.dsc.inc -> QcomPkg.dsc.inc -> SiliciumPkg.dsc.inc
+  # 链上 [Components] 已覆盖 APRIORI/DXE/FDF 引用的全部开源模块
+  # （DxeCore/Pcd/Cpu/Gic/Timer/Console/Disk/Fat/Bds/Smbios/RamManager/
+  #   SimpleFb/MassStorage/UFLoader 等，含 HiiDatabaseDxe、
+  #   EmbeddedMonotonicCounter、SetupBrowserDxe、BootManagerMenuApp）。
+  # Mu 构建规则：FDF 引用的 INF 必须在 DSC [Components] 列出（否则 GenFds
+  # 报 F001 "NOT found in DSC file"）。Shell 三件套是本板级为诊断能力
+  # 自上游链之外新增的模块，必须在此显式声明。
+  INF ShellPkg/Application/Shell/Shell.inf
+  INF ShellPkg/Application/AcpiViewApp/AcpiViewApp.inf
+  INF ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
+  #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。
   #caihongPkg/AcpiTables.inf
