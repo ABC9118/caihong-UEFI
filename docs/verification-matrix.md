@@ -60,7 +60,7 @@
 | V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
 | V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）| 证据文档 §O |
 | V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建成功，dp 已剔除 FV，待真机）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
-| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **pending**（交叉比对审计 F4：开源零依赖，vayu/Exynos 平台在用，我们缺）| 批 0 候选 |
+| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **iter3.8 打包**（RealTimeClockLib=SiliciumNullPkg Null 实现，vayu 同 pin 范式；EFI_TIME 语义待真机）| 审计 F4；run#24 |
 | V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **gated**（§3.4；FDF L63-67 注释预置；acpi/ 骨架 + CI acpi-check ✓；giulia 坑表见审计 F3）| 批 1 |
 | V-UEFI-13 | UEFI 变量持久化后端 | **pending**（VariableRuntimeDxe 在链无后端；SunUEFI persist 文件方案参照）| 批 1 决策 |
 
@@ -97,6 +97,7 @@
 | V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **wall**（UFSDxe 厂商二进制；开源无 pineapple 候选）| 审计 F7 |
 | V-USBH-1 | UEFI USB Host（Xhci 初始化）| **candidate**（shawude SM8750 开源解法：BDS/EBS 强制 DWC3 Host——GCTL[13:12]=1 + QSCRATCH_HS_PHY_CTRL 清 Device 强制位 + DSDT PNP0D10，Windows 原生 USBXHCI 接管；pineapple 对应寄存器地址待 DT 核对）| 审计 F7；属 bring-up 阶段 MMIO 写，不适用 1C 只读纪律 |
 | V-INPUT-1 | 触摸输入（Goodix Berlin，SPI qupv3_1）| **pending**（策展 DT 实证 IC 型号；开源 UEFI 驱动需移植）| 审计 F8；组 B 触摸的上游依赖 |
+| V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 活体实验 | **pending**（iter3.8 run#24 打包；rd1 候选=giulia stride 0x40000 证据，ECAM 基址=内核活体验证；DXE 解码均未验证，halt 即证据）| 证据 §Q；双证纪律适用 |
 
 ## 使用说明
 

@@ -11,7 +11,7 @@
 5. **GICR stride 修正**：giulia 硬件表 stride `0x40000` × 8 CPU = `0x200000` = 活体区域大小 → iter3.5 删除的 rd1@`0x171A0000`（stride 0x20000 推断）确认错误，**正确 rd1 候选 = `0x171C0000`**（仍须活体验证后按双证纪律加回）。
 6. **触摸 IC 实证**（策展 DT，无需设备）：**Goodix Berlin**（`qupv3_1_geni_se@ac0000/spi@a90000/goodix-berlin@0`）；面板 CSOT NT36532 2120×3000 与 SimpleFb PCD 自洽。Mu-Silicium 树内无开源触摸驱动；shawude 的 Synaptics S3910（SPMI）在 UEFI 阶段撞 SPMI XPU 墙（FAR `0x0C58A008`）放弃——我们的 Goodix 在 SPI 总线上，墙型不同但仍无现成开源驱动。
 7. **型号闭环**：用户 2026-12-19 确认原型号 OPD2404；`OPD2513/OP6547L1` 属性为移植系统残留（与 DT/SoC/Adreno 750v2/LCD 证据冲突，文档早已以此为准）。
-8. 本轮**只审计不改码**（1C 诊断固件）；批次建议见 §6。
+8. 本轮审计后**已按批 0 落地 iter3.8**（RTC/Capsule 两个开源驱动 + GICR rd1@0x171C0000 活体候选 + ECAM 活体实验，run#24 构建中，证据 §Q）；其余批次建议见 §6。
 
 ## 1. 对照仓库与方法
 
@@ -76,7 +76,7 @@
 - **F1 [确认·无问题]** 1C 诊断组成 = 工作平台开源子集的严格子集 + 诊断增量；43 文件地面真值与 FDF 完全一致；APRIORI/DXE 重复列出模式符合上游 giulia 惯例。
 - **F2 [确认·排除正确]** RamManagerDxe（vayu 含它因有其厂商发布方）、dp（派发末期缺协议 ASSERT）排除经对照验证自洽。
 - **F3 [缺口·门控中] ACPI 子系统**：Windows 硬需求。接线参考双模板：① vayu `AcpiTableDxe + AcpiPlatformDxe + RuleOverride=ACPITABLE <pkg>/AcpiTables.inf`（Common.fdf.inc 的 USER_DEFINED.ACPITABLE Rule 已随 include 引入 ✓）；② **shawude `AcpiTables.inf`（USER_DEFINED + `[Binaries] ASL|DSDT.aml/APIC.aml/FACP.aml/GTDT.aml`，345 字节 INF，最简）**。我们缺：`caihongPkg/AcpiTables.inf`（FDF 注释已引用但文件未创建）+ AML 编译嵌入步骤。**坑表（giulia + shawude 双重实证，必须进 candidates 评审）**：① MADT GICC 全 UID=1/flags=0（未启用）——giulia 继承表即此坑，shawude 直接生成 8 GICC 正确条目；我们的 MADT TDL 候选须逐项核对 UID/enabled；② FADT 需 `HW_REDUCED_ACPI`+PSCI（`0x00030000`/`0x0002`），继承表常 hand-edit 错误；③ MADT GIC ITS 条目指向 `0x17140000`——giulia 移除实验中性，参考设备（Lenovo TB321FU，同 SM8650 出厂 Windows）MADT 带 ITS；注意我们的 MMIO 证据显示 ITS 在 DXE 阶段仅解码前 12 字节（§N）——MADT 描述与 MMIO 可解码性是两件事，嵌入决策按 §3.4 门控；④ ECAM 基址交叉核对：giulia 给 PCIe0 ECAM `0x60100000`，我们活体 /proc/iomem 为 `0x60300000`（DSDT.asl 已用 0x60300000 ✓）——以活体为准。
-- **F4 [缺口·廉价] RTC 缺失**：`EmbeddedPkg/RealTimeClockRuntimeDxe`（RAM 后端，开源零依赖，vayu 与全部 Exynos 平台在用）→ 批 0 顺手补。
+- **F4 [缺口·廉价] RTC 缺失**：`EmbeddedPkg/RealTimeClockRuntimeDxe`（RAM 后端，开源零依赖，vayu 与全部 Exynos 平台在用；库类链映射 `RealTimeClockLib=SiliciumNullPkg Null` 实现——vayu 同 pin 范式，EFI_TIME 读时间能力以 Null 库为限，真机确认）→ 批 0 顺手补（**iter3.8 已落实**）。
 - **F5 [缺口·次要] CapsuleRuntimeDxe 缺失**（vayu 有）→ 批 0 可选。
 - **F6 [缺口·架构] 变量存储无后端**：参考解 = SunUEFI persist 分区独立文件（无 SPI flash 设备的现成方案）；首启可走 fallback `\EFI\BOOT\BOOTAA64.EFI`（非硬阻塞）；Windows bcdboot/bcdedit 写 NVRAM 场景需要它 → 批 1 决策。
 - **F7 [墙→候选解] 存储 + USB Host**：
@@ -85,11 +85,11 @@
   - **最可行参照 = SunUEFI 合体 BOOT 链**（选择器附加于原厂内核之后，存储/触摸归原厂内核驱动管，UEFI 只做选择与交接）→ 批 3 战略评估。
 - **F8 [缺口·重要] 输入链**：策展 DT 实证本设备触摸 IC = **Goodix Berlin**（`qupv3_1_geni_se@ac0000/spi@a90000/goodix-berlin@0`，属性 `goodix,config-name`/`goodix,firmware-name`）；面板 = CSOT NT36532 2120×3000 dual DSC 144Hz（与 SimpleFb PCD 3000×2120 自洽 ✓）。开源 UEFI 触摸驱动：Mu-Silicium 树内无（厂商二进制）、Renegade 仅 Synaptics（不可移植到 Goodix）；shawude 的 S3910（SPMI）墙记录（QUP1 SE4 `FIFO_IF_DISABLE=1` GPI-only + UEFI SPMI XPU fault `FAR 0x0C58A008`）提示**SPMI 类触摸在 UEFI 阶段的风险**——我们的 Goodix 在 **SPI** 总线上（控制器不同，墙型不同，但同样无现成驱动）。ButtonsDxe 为厂商二进制。
 - **F9 [文档卫生]** FDF L73 注释引用的 `caihong-device-tree-redacted.tar` 在 info 库根 ✓（存在）；`caihongPkg/AcpiTables.inf` 被注释引用但未创建（预置时补）；`acpi/asl/DSDT.asl` 当前仅 8 CPU + PCI0（设计如此，非问题）。
-- **F10 [观察项]** IortDtDxe 在链但无 DTB 时惰性（与 IORT 门控一致，无需动作）；**GICR stride 修正**：giulia 硬件表 stride `0x40000` × 8 CPU = `0x200000` = 活体 GICR 区域大小 → iter3.5 删除的 rd1@`0x171A0000`（stride 0x20000 推断）确认错误，**rd1 正确候选 = `0x171C0000`**（仍须活体双证后加回）；FvSimpleFileSystemDxe 缺失与 Mu-Silicium 平台持平（需要时廉价补）。
+- **F10 [观察项]** IortDtDxe 在链但无 DTB 时惰性（与 IORT 门控一致，无需动作）；**GICR stride 修正**：giulia 硬件表 stride `0x40000` × 8 CPU = `0x200000` = 活体 GICR 区域大小 → iter3.5 删除的 rd1@`0x171A0000`（stride 0x20000 推断）确认错误，**rd1 正确候选 = `0x171C0000`**（仍须活体双证后加回）；FvSimpleFileSystemDxe **不在 Mu_Basecore 裁剪树内**（raw 404 + Mu-Silicium 代码搜索为空；Renegade 全量 EDK2 才有）——非"廉价补"项，iter3.8 已从批 0 剔除。
 
 ## 6. 建议批次计划（设备恢复后执行；每批一次构建 + 一次真机，巡游不回归）
 
-- **批 0（开源零依赖）**：RealTimeClockRuntimeDxe、CapsuleRuntimeDxe、（可选）FvSimpleFileSystemDxe；预置 AcpiTableDxe+AcpiPlatformDxe（无 AML 时惰性）；创建 `caihongPkg/AcpiTables.inf` 骨架（shawude 模板）。
+- **批 0（开源零依赖）**：RealTimeClockRuntimeDxe、CapsuleRuntimeDxe（**iter3.8 已落实这两项**；FvSimpleFileSystemDxe 核实不在裁剪树，剔除）；预置 AcpiTableDxe+AcpiPlatformDxe（无 AML 时惰性）；创建 `caihongPkg/AcpiTables.inf` 骨架（shawude 模板）。
 - **批 1（ACPI + 变量）**：AML 嵌入（按 §3.4 门控解除条件：MADT GICC UID/flags、FADT 标志、ITS 条目、ECAM 基址逐项过坑表）；变量存储方案决策（SunUEFI persist 文件 vs 厂商 EnvDxe 政策裁决）。
 - **批 2（输入）**：Goodix Berlin 触摸驱动移植评估（Linux goodix → EDK2 HID 触摸）或政策裁决；ButtonsDxe 同裁决。
 - **批 3（存储/USB 战略）**：合体 BOOT 链评估（SunUEFI 模式）vs 厂商二进制政策局部开闸（UFSDxe/Xhci/UsbfnDwc3）vs 开源 UFS 移植（无现成候选）；**USB Host 可先行验证 shawude DWC3 强制方案**（pineapple QSCRATCH 地址 DT 核对 + EBS 时点写入 + PNP0D10 DSDT 节点——注意这是 bring-up 行为，须在专门的 bring-up 构建中做，不进 1C 只读诊断固件）。

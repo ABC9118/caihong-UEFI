@@ -181,6 +181,17 @@
 - **三堵跨项目同墙**：UEFI USB Host、内部存储（UFS 厂商二进制）、开源 Goodix 触摸驱动缺失 → 参照解：SunUEFI 合体 BOOT 链 / giulia MuChain 清单 / Renegade 开源 Synaptics（不可直接移植）。
 - **安全警告**（giulia 实证）：无电源/热管理的 Windows 运行会毁坏硬件（电池鼓包），bring-up 全程须有人值守。
 
+## Q. 迭代 3.8（交叉比对审计批 0 + 活体候选恢复，2026-12-19，run#24 构建中）
+
+- **组成变更**（纯开源、零厂商依赖、vayu 同 pin 范式一致；库类/[Components] 链 SiliciumPkg.dsc.inc L328/L335/L419/L432 已声明映射，板级 DSC 无需改动）：
+  - DXE.inc + `EmbeddedPkg/RealTimeClockRuntimeDxe`（RealTimeClockLib 链上映射 SiliciumNullPkg Null 实现——EFI_TIME 读时间能力以 Null 库为限；Windows bring-up 需要 RTC arch 协议成员）
+  - DXE.inc + `MdeModulePkg/Universal/CapsuleRuntimeDxe`（CapsuleLib=DxeCapsuleLibNull）
+  - FvSimpleFileSystemDxe 核实**不在 Mu_Basecore 裁剪树**（raw 404 + Mu-Silicium 代码搜索为空；Renegade 全量 EDK2 才有），剔除。
+- **巡游实验项**（真机下一轮验证；基线 = run#23 .img 已交付，iter3.8 为实验构建）：
+  - GICR rd1 @**0x171C0000** 活体候选（giulia 同 SoC 硬件表 stride `0x40000` × 8 CPU = `0x200000` = 活体区域大小；iter3.5 删除的 `0x171A0000` 为 stride 0x20000 误推断，run#20 halt 实证）。预期：rd1 四行打印 + 巡游继续 = 候选验证通过；若 halt 于 rd1 首字 = 候选证伪（下一轮移除）。
+  - ECAM 枚举恢复为活体实验（基址 `0x60300000` 内核 /proc/iomem 活体验证；DXE 解码未验证）。预期：bus0 打印 RC 桥 17CB:0113、bus1 打印 combo 17CB:1107；若 halt = ECAM DXE 阶段不解码（同 §N ITS 教训）。
+- **静态预期**：GenFfs 直方图 DRIVER 35→37；RamManagerDxe/dp 仍缺席；巡游 banner `2.4-stage1c-iter3.8`。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
