@@ -165,6 +165,12 @@ SecMain (VOID)
   // Print Firmware Version
   PrintFirmwareVersion ();
 
+  // 迭代 3.14（run#39 裁决）：CaiHongPreserveAblFdt 在 SecEntry 内运行、
+  // 早于串口初始化——即使保存成功其日志也不可见（双重盲区）；此处无条件
+  // 打印捕获原值，供下轮真机裁决 FDT 究竟在哪个寄存器（或根本未传）。
+  DEBUG ((DEBUG_ERROR, "CaiHongSec: abl x0=0x%lx x1=0x%lx x2=0x%lx saved=0x%lx\n",
+          gCaihongAblFdt, gCaihongBootBase, gCaihongBootSpan, mCaihongSavedFdt));
+
   // Initialize Debug Agent
   InitializeDebugAgent (DEBUG_AGENT_INIT_POSTMEM_SEC, NULL, NULL);
   SaveAndSetDebugTimerInterrupt (TRUE);
