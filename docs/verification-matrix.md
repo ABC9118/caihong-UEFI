@@ -60,6 +60,9 @@
 | V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
 | V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）| 证据文档 §O |
 | V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建成功，dp 已剔除 FV，待真机）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
+| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **pending**（交叉比对审计 F4：开源零依赖，vayu/Exynos 平台在用，我们缺）| 批 0 候选 |
+| V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **gated**（§3.4；FDF L63-67 注释预置；acpi/ 骨架 + CI acpi-check ✓；giulia 坑表见审计 F3）| 批 1 |
+| V-UEFI-13 | UEFI 变量持久化后端 | **pending**（VariableRuntimeDxe 在链无后端；SunUEFI persist 文件方案参照）| 批 1 决策 |
 
 ## F. 刷机 / 恢复（1D 门控）
 
@@ -86,8 +89,17 @@
 | V-OTH-9 | pogo ttyHS5 | **live-closed** | |
 | V-OTH-10 | Q2SPI | **live-closed** | HLOS 树 status=disabled（启动期接口）|
 
+## H. 端到端启动能力（交叉比对审计 2026-12-19）
+
+| ID | 项 | 状态 | 备注 |
+|---|---|---|---|
+| V-BOOT-1 | 合体 BOOT 链评估（SunUEFI 模式：选择器附加原厂内核后）| **未启动**（审计 F7 战略选项）| 存储/USB host 同墙下的最可行参照形态 |
+| V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **wall**（UFSDxe 厂商二进制；开源无 pineapple 候选）| 审计 F7 |
+| V-USBH-1 | UEFI USB Host（Xhci 初始化）| **wall**（厂商 USB init；SunUEFI SM8750 同墙）| 审计 F7 |
+| V-INPUT-1 | 触摸输入（Goodix Berlin，SPI qupv3_1）| **pending**（策展 DT 实证 IC 型号；开源 UEFI 驱动需移植）| 审计 F8；组 B 触摸的上游依赖 |
+
 ## 使用说明
 
-1. **fastboot boot 诊断固件**：run#17（迭代 3.3）闭合 DXE 派发；run#19（迭代 3.4）闭合 RamManager 排除 + 巡游 1–3 页；run#21（迭代 3.5）闭合 V-DISP-1/2(UEFI 侧)、V-UEFI-1/2/3、GICD/GICR rd0（V-UEFI-5 部分）；run#22（迭代 3.6）**闭合全巡游 8 页 + CHDD/CHLG 双导出（V-UEFI-10）**，并暴露 Bds 末期 dp halt；run#23（迭代 3.7，构建中）预期闭合 V-BDS-1。
+1. **fastboot boot 诊断固件**：run#17（迭代 3.3）闭合 DXE 派发；run#19（迭代 3.4）闭合 RamManager 排除 + 巡游 1–3 页；run#21（迭代 3.5）闭合 V-DISP-1/2(UEFI 侧)、V-UEFI-1/2/3、GICD/GICR rd0（V-UEFI-5 部分）；run#22（迭代 3.6）**闭合全巡游 8 页 + CHDD/CHLG 双导出（V-UEFI-10）**，并暴露 Bds 末期 dp halt；run#23（迭代 3.7，`50471012950` 构建成功）待真机闭合 V-BDS-1；交叉比对自查见组 H + 证据 §P + `docs/stage1c-cross-repo-audit.md`。
 2. 迭代 3 按 `docs/stage1c-real-device-evidence.md` §E/§F 回填 MemoryMapLib/IORT 候选。
 3. 新增未闭合项直接追加行，保持本矩阵为唯一总清单。

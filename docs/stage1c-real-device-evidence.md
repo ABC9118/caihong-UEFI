@@ -171,6 +171,16 @@
 - **静态审计（run#23 下一预期）**：dp 之后的派发尾 = BootGraphicsResourceTableDxe + SetupBrowserDxe（均标准 MdeModulePkg，无厂商协议消费）；Bds 侧 PlatformBootManager.c（QcomPkg）全 benign（BeforeConsole/AfterConsole/UnableToBoot 均 no-op 或 DummyNotify 事件；Rfs 警告非致命）；UsbBus/UsbKb/UsbMassStorage 三个 USB 驱动 depex 不满足（无 Xhci 主机栈）天然惰性。**预期：派发链走通 → Bds → 无启动项 → BootManagerMenuApp 或复位落 fastboot，无 ASSERT。**
 - **后续窗口加回批次（待设备恢复，双证纪律）**：批 1 = ECAM 枚举（bus0 RC 桥 17CB:0113 活体核对）；批 2 = ITS（先 12 字探测再定窗口）；批 3 = SMMU×2/kgsl/ubwcp；批 4 = TLMM/PCIe ctrl；批 5 = 外设段（MDSS/DSI 优先）。每批一次重启验证。
 
+## P. 交叉比对自查（2026-12-19，对标 Windows-on-ARM 适配仓库）
+
+对照 Mu-Silicium vayu（同 pin 黄金对照）、giulia（SM8650 同 SoC WoA 进行时）、rm9（同 SoC 全工作）、Renegade/edk2-msm、SunUEFI（SM8750）后的自查结论（全文 `docs/stage1c-cross-repo-audit.md`）：
+- **1C 诊断组成无问题**：FD 组成（run#23 GenFfs 地面真值 43 文件）= 工作平台开源子集的严格子集 + 诊断独有增量；RamManagerDxe/dp 排除经对照验证正确。
+- **新缺口量化**：RTC（`RealTimeClockRuntimeDxe` 缺，廉价开源补项）、CapsuleRuntimeDxe（次要）、ACPI 嵌入接线（两头预置缺中间件 AcpiTables.inf；giulia 坑表：MADT GICC UID/flags、FADT HW_REDUCED/PSCI、ITS 条目、ECAM 基址 0x60100000 vs 活体 0x60300000）、变量存储后端（SunUEFI persist 文件方案参照）。
+- **GICR stride 修正**：giulia 硬件表 stride 0x40000 × 8 CPU = 0x200000 = 活体区域大小 → rd1 正确候选 **0x171C0000**（iter3.5 删除的 0x171A0000 推断确认错误；仍须活体验证后加回）。
+- **触摸 IC 实证**（策展 DT）：Goodix Berlin（`qupv3_1_geni_se@ac0000/spi@a90000/goodix-berlin@0`）；面板 CSOT NT36532 2120×3000 与 SimpleFb PCD 自洽。
+- **三堵跨项目同墙**：UEFI USB Host、内部存储（UFS 厂商二进制）、开源 Goodix 触摸驱动缺失 → 参照解：SunUEFI 合体 BOOT 链 / giulia MuChain 清单 / Renegade 开源 Synaptics（不可直接移植）。
+- **安全警告**（giulia 实证）：无电源/热管理的 Windows 运行会毁坏硬件（电池鼓包），bring-up 全程须有人值守。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
