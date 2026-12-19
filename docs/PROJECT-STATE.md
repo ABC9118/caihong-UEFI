@@ -10,10 +10,10 @@
 
 | 项 | 值 |
 |---|---|
-| 主仓库 `caihong-woa` HEAD | `52f0ed7`（origin/main 同点；后续文档提交只 commit 不 push，见 §2.9） |
+| 主仓库 `caihong-woa` HEAD | `98b3bff`（**已推 origin/main**，用户授权；含 1C 骨架 + 本批次文档） |
 | 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
-| CI | `acpi-check` run **#6 = success**（最新，因改动 acpi/** 触发）；此前 #3/#4/#5 亦绿 |
+| CI | `acpi-check` #6 success（最新一次 acpi 触发）；**`build-uefi` 已创建并手动 dispatch**（workflow_dispatch，2026-12-19，首跑结果见 §7） |
 | 阶段 | 0 完成；1A 7/9；1B 部分完成（编译绿灯）；**1C 骨架已落地（本地 commit，未推；首次 Actions 构建待推送授权）**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；两库文档引用加 `evidence/` 前缀；`MANIFEST.sha256` 重算为 151 条**自校验全过** |
 
@@ -116,6 +116,10 @@
 - Mu_Basecore（`cfb93724`）的 ShellPkg 是**精简核心**：Shell.inf 只消费 17 个库类、无内置 Level 命令集 → 诊断命令靠 AcpiViewApp（`ShellPkg/Application/AcpiViewApp`）+ `dp` 动态命令（`ShellPkg/DynamicCommand/DpDynamicCommand`）。库类名注意：`ShellLib`（不是 UefiShellLib）、`ShellCommandLib`、`HandleParsingLib`、`AcpiViewCommandLib`。
 - 0x89c000 是 `qcom,qup_uart`（GENI 串口引擎，**非 16550**，evidence/16、26）→ 开源 16550 串口驱动不适用，v1 无物理串口，DEBUG 输出走帧内（FrameBufferSerialPortLib）。
 - Mu-Silicium 专有 `Binaries` 子模块（Device-Binaries 库）与第三方工程的 `Binaries/caihong` 均不入本库；`DeviceBuild.py` 的 RequiredSubmodules 必须剔除 `Binaries`，否则 stuart update 会去克隆专有仓库。
+- 本 harness（本地 PowerShell）git 推送：默认 HTTP/2 经代理报 `schannel: failed to receive handshake` → 加 `-c http.version=HTTP/1.1` 即通。
+- 当前环境 gh 登录态丢失（无 hosts.yml），且凭据管理器令牌缺 `read:org` → `gh auth login --with-token` 校验失败。替代：仓库级 `git config credential.helper manager`（不动全局）复用凭据管理器条目推送；API/dispatch 用 `git credential fill` 取出的令牌 + `curl.exe` 调 api.github.com。
+- PowerShell 5.1 把 `-d '{"ref":"main"}'` 内嵌双引号吞掉 → GitHub dispatch 报 `Problems parsing JSON`（400）。解决：JSON 先写临时文件，`curl.exe --data-binary "@file"`。
+- GitHub Actions 手动触发：`POST /repos/<owner>/<repo>/actions/workflows/<id>/dispatches`，body `{"ref":"main"}`，令牌需 `workflow` scope（GCM 条目令牌满足）。
 
 ---
 
@@ -133,4 +137,5 @@
   - 本地文档提交 `8557c13`（接手+新约定，**未推送**，origin/main 仍在 `52f0ed7`，本地领先 1）。
   - 用户定硬件优先级入 §2.11（显示>触摸>蓝牙>其它）；§4.3 启动 1C。补删 `GitHub仓库克隆/` 残留空目录（上次删除只清了内容；已再进回收站）。
   - 环境注：本轮 harness 已切换为**本地 PowerShell**（不再是 VM 沙箱 + mcp workspace bash），git/网络命令直接宿主执行，仍需带代理。
-  - **1C 骨架落地**（`uefi/` 全套 + `build-uefi.yml`，本地 commit，未推送）：Mu-Silicium 钉 `3aa95a7`；开源-only（剔除专有 Binaries 子模块）；输出 raw FD（`Mu-caihong-diagnostic-<sha>.fd`）；含 Shell 核心 + AcpiViewApp + dp；无物理串口（GENI UART 非 16550）；GOP=SimpleFbDxe 覆盖 Display_Reserved。与草案 stage1c 方案 §5.3 的偏差已回写该文档。首次 Actions 构建 = 推送 `uefi/**` + workflow，待用户授权。
+  - **1C 骨架落地**（`uefi/` 全套 + `build-uefi.yml`）：Mu-Silicium 钉 `3aa95a7`；开源-only（剔除专有 Binaries 子模块）；输出 raw FD（`Mu-caihong-diagnostic-<sha>.fd`）；含 Shell 核心 + AcpiViewApp + dp；无物理串口（GENI UART 非 16550）；GOP=SimpleFbDxe 覆盖 Display_Reserved。与草案 stage1c 方案 §5.3 的偏差已回写该文档。
+  - **用户授权推送**：`98b3bff` 已推 origin/main（`a021252..98b3bff`，HTTP/1.1 绕过代理 schannel 问题）；build-uefi run#1 已 workflow_dispatch 手动触发（in_progress）。gh 登录态丢失期间的 API/推送替代方案见 §6 新坑位。
