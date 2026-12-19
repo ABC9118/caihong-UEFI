@@ -89,6 +89,11 @@ if [ "$SIZE" -gt 5242880 ]; then
   echo "ERROR: FD exceeds the 5 MiB uefi_a/b partition size" >&2
   exit 1
 fi
+# boot_shim+boot_image 包装产物（fastboot boot RAM 启动用）+ 原始 FD 引用
+if [ -f Mu-caihong-0.img ]; then
+  ls -l Mu-caihong-0.img
+  sha256sum Mu-caihong-0.img
+fi
 if [ -f Mu-caihong-0.bin ]; then
   ls -l Mu-caihong-0.bin
   sha256sum Mu-caihong-0.bin

@@ -1,14 +1,17 @@
-# caihong 诊断 UEFI 设备配置（阶段 1C 骨架）
+# caihong 诊断 UEFI 设备配置（阶段 1C）。
 #
 # 证据状态标注（PROJECT-STATE.md §2.5）：
-#   uefi_fd.base / uefi_fd.size = uefi-gate 候选。
-#     0xA7100000/0x400000 与上游 Mu-Silicium giuliaPkg MemoryMapLib 及
-#     第三方 abl-memory-map 一致，但本机 DT 未直接给出 UEFI FD 保留项
-#     （stage1c 方案 §1.3）；uefi_a/b 分区每个 5 MiB（evidence/73），
-#     4 MiB FD 可容纳。首版仅编译，不上真机。
-#   payload = raw：本版不打包 Android boot 镜像（不追加内核/DTB）。
-#     fastboot RAM 启动所需的 boot 镜像打包（BootShim/mkbootimg）属阶段 2，
-#     需单独授权后评估。
+#   uefi_fd.base / uefi_fd.size = uefi-gate 候选（0xA7100000/0x400000 与上游
+#   giulia MemoryMapLib 及第三方 abl-memory-map 一致；uefi_a/b 分区每个 5 MiB，
+#   4 MiB FD 可容纳——run#4/6/7/8 实测 FD 恰 4 MiB）。
+#
+# 输出：boot_shim + boot_image（v4 头）。活体验证轮 1（2026-12-19）实证：
+#   本机 ABL 的 fastboot boot 只接受 Android boot image v4 头；宿主 fastboot
+#   对 raw FD 的自动包装（低版本头）会被 ABL 在数秒内退回 fastboot 界面
+#   （第三方 yake1145141/caihong-uefi-bringup B26 同证）。Mu 原生路径：
+#   BootShim（Mu-Silicium 树内 vendored 目录，非子模块）作为 boot image 的
+#   kernel，把 FD 复制到 0xA7100000 后跳转（解决位置相关 FD 的加载地址问题）；
+#   kernel gzip 压缩；append_dtb=false（无策展 DTB，嵌入属阶段 3 门控项）。
 
 #
 # Device Status
@@ -26,7 +29,22 @@ base = 0xA7100000
 size = 0x400000
 
 #
-# 输出：原始 UEFI FD（非 Android boot 镜像）
+# Boot Shim（Mu-Silicium 树内 BootShim/，build_uefi.py 调 make 编译）
 #
-[payload]
-type = "raw"
+[boot_shim]
+requires_kernel_header = true
+
+#
+# Android Boot Image Kernel Configs
+#
+[boot_image_kernel]
+kernel_compression = "gzip"
+append_dtb         = false
+
+#
+# Android Boot Image Configs（v4 头为本机 ABL 活体要求）
+#
+[boot_image]
+header_version = 4
+os_version     = "16.0.0"
+os_patch_level = "2026-07"

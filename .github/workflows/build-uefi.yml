@@ -40,9 +40,12 @@ jobs:
           tgt="${{ github.event.inputs.target }}"
           [ -z "$tgt" ] && tgt="RELEASE"
           work="$RUNNER_TEMP/work/uefi"
-          cp "$work/Mu-caihong-0.bin" "Mu-caihong-diagnostic-$sha-$tgt.fd"
+          # BootShim + mkbootimg v4 包装产物（fastboot boot RAM 零写入启动用）
+          cp "$work/Mu-caihong-0.img" "Mu-caihong-diagnostic-$sha-$tgt.img"
+          sha256sum "Mu-caihong-diagnostic-$sha-$tgt.img" | tee "Mu-caihong-diagnostic-$sha-$tgt.img.sha256"
+          # 原始 FD 留存（引用/刷写评估用；uefi_a/b 分区 5 MiB 约束内）
+          cp "$work/Build/caihongPkg/${tgt}_CLANGPDB/FV/SILICIUM_UEFI.fd" "Mu-caihong-diagnostic-$sha-$tgt.fd"
           sha256sum "Mu-caihong-diagnostic-$sha-$tgt.fd" | tee "Mu-caihong-diagnostic-$sha-$tgt.fd.sha256"
-          cp "$work/Build/caihongPkg/${tgt}_CLANGPDB/FV/SILICIUM_UEFI.fd" "SILICIUM_UEFI-$sha-$tgt.fd"
 
       - name: Provenance summary (pinned upstream commit + overlay digest)
         run: |
@@ -62,7 +65,8 @@ jobs:
             echo "### ⚠️ Mu-caihong-diagnostic — UNVERIFIED"
             echo ""
             echo "- 从未在真机构建/启动/刷写；所有值带证据状态标注（见 uefi/caihongPkg/README.md）。"
-            echo "- **禁止直接刷入**。fastboot boot / flash 属阶段 2，需单独授权（docs/stage1c-uefi-diagnostic-plan.md §4）。"
+            echo "- 用法：`fastboot boot Mu-caihong-diagnostic-<sha>-<target>.img`（BootShim+mkbootimg v4 包装，RAM 零写入；本机 ABL 只接受 v4 头，raw FD 自动包装会被退回）。"
+            echo "- 禁止刷入任何分区（fastboot flash 属阶段 2，需单独授权，docs/stage1c-uefi-diagnostic-plan.md §4）。"
             echo "- v1 缺口：面板初始化、USB/XHCI、UFS、串口、触摸等链路依赖厂商二进制驱动，本镜像故意不含。"
             echo "- 诊断驱动 CaiHongDiag（depex=TRUE，FV 末尾）开机自动运行：GOP/帧缓冲自检、"
             echo "  内存映射与配置映射表运行时自检、GIC/GICR/ITS、SMMU(apps/kgsl/ubwcp)、PCIe ECAM 枚举、"
@@ -77,9 +81,10 @@ jobs:
           name: Mu-caihong-diagnostic-${{ github.sha }}-${{ github.event.inputs.target }}
           if-no-files-found: error
           path: |
+            Mu-caihong-diagnostic-*.img
+            Mu-caihong-diagnostic-*.img.sha256
             Mu-caihong-diagnostic-*.fd
             Mu-caihong-diagnostic-*.fd.sha256
-            SILICIUM_UEFI-*.fd
           retention-days: 30
 
       - name: Upload build log (optional)
