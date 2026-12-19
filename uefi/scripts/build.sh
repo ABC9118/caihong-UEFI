@@ -39,7 +39,11 @@ git fetch --depth 1 origin "$MU_COMMIT" 2>/dev/null || git fetch origin
 git checkout -f "$MU_COMMIT"
 
 log "initializing open-source submodules only"
-git submodule update --init --depth 1 \
+# --recursive：Mu_Basecore 自带 9 个开源子模块（brotli/libfdt 等），
+# BaseTools 源码编译（BrotliCompress）需要它们；专有 Binaries 子模块
+# 不在初始化列表，stuart --update 也只会按 DeviceBuild.py 的
+# RequiredSubmodules 处理这 5 个路径。
+git submodule update --init --recursive --depth 1 \
   Common/Mu \
   Common/Mu_OEM_Sample \
   Mu_Basecore \
@@ -47,6 +51,8 @@ git submodule update --init --depth 1 \
   Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl
 
 log "installing the caihong diagnostic board package"
+# 先清目标再拷贝，避免本地重复运行时嵌套出 caihongPkg/caihongPkg
+rm -rf Platforms/OnePlus/caihongPkg
 cp -r "$REPO_ROOT/uefi/caihongPkg" Platforms/OnePlus/
 cp    "$REPO_ROOT/uefi/Resources/Configs/caihong.toml" Resources/Configs/
 

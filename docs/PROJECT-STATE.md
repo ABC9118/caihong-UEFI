@@ -120,6 +120,11 @@
 - 当前环境 gh 登录态丢失（无 hosts.yml），且凭据管理器令牌缺 `read:org` → `gh auth login --with-token` 校验失败。替代：仓库级 `git config credential.helper manager`（不动全局）复用凭据管理器条目推送；API/dispatch 用 `git credential fill` 取出的令牌 + `curl.exe` 调 api.github.com。
 - PowerShell 5.1 把 `-d '{"ref":"main"}'` 内嵌双引号吞掉 → GitHub dispatch 报 `Problems parsing JSON`（400）。解决：JSON 先写临时文件，`curl.exe --data-binary "@file"`。
 - GitHub Actions 手动触发：`POST /repos/<owner>/<repo>/actions/workflows/<id>/dispatches`，body `{"ref":"main"}`，令牌需 `workflow` scope（GCM 条目令牌满足）。
+- **Mu 板级包根目录必须有 `.dec`**：edk2-pytool-library（0.23.17）`Edk2Path.GetContainingPackage()` 沿父目录向上找 `.dec` 来识别包，找不到返回 None → Mu_Basecore 的 DebugMacroCheck 构建插件在 PreBuild 阶段 `Path(None)` 崩溃（build-uefi run#1 失败根因）。上游 giuliaPkg 根的 giulia.dec 是 **0 字节占位**（只验存在不验内容）；本库补了最小有效声明 `caihongPkg/caihong.dec`。
+- Mu_Basecore（`cfb93724`）自带 9 个开源子模块（brotli/libfdt/oniguruma 等），BaseTools 源码编译（BrotliCompress）需要它们 → build.sh 子模块初始化用 `--recursive`（仍只限 5 个开源路径，专有 Binaries 不碰）。
+- Shell 三件套库绑定核验（Mu_Basecore `cfb93724`）：Shell.inf 消费 17 个库类，链上 SiliciumPkg.dsc.inc 已绑定其中 15 个（含 UefiApplicationEntryPoint/UefiDriverEntryPoint）；板级 DSC 只需补 ShellLib/ShellCommandLib/HandleParsingLib/AcpiViewCommandLib 4 个。AcpiViewApp 仅 5 个库类、dp 16 个，均被“链+DSC 补绑”覆盖。
+- 用户直接提供 PAT 后经 `gh auth login --with-token` 入本机 gh 凭据库；git 推送用 `git credential approve` 写入 GCM。令牌不回显、不写入仓库。
+- PyPI/raw.githubusercontent 经代理偶发 schannel 握手失败；`curl.exe --http1.1` 与 pypi.org JSON API 稳定。
 
 ---
 
@@ -138,4 +143,6 @@
   - 用户定硬件优先级入 §2.11（显示>触摸>蓝牙>其它）；§4.3 启动 1C。补删 `GitHub仓库克隆/` 残留空目录（上次删除只清了内容；已再进回收站）。
   - 环境注：本轮 harness 已切换为**本地 PowerShell**（不再是 VM 沙箱 + mcp workspace bash），git/网络命令直接宿主执行，仍需带代理。
   - **1C 骨架落地**（`uefi/` 全套 + `build-uefi.yml`）：Mu-Silicium 钉 `3aa95a7`；开源-only（剔除专有 Binaries 子模块）；输出 raw FD（`Mu-caihong-diagnostic-<sha>.fd`）；含 Shell 核心 + AcpiViewApp + dp；无物理串口（GENI UART 非 16550）；GOP=SimpleFbDxe 覆盖 Display_Reserved。与草案 stage1c 方案 §5.3 的偏差已回写该文档。
-  - **用户授权推送**：`98b3bff` 已推 origin/main（`a021252..98b3bff`，HTTP/1.1 绕过代理 schannel 问题）；build-uefi run#1 已 workflow_dispatch 手动触发（in_progress）。gh 登录态丢失期间的 API/推送替代方案见 §6 新坑位。
+  - **用户授权推送**：`98b3bff` 已推 origin/main（`a021252..98b3bff`，HTTP/1.1 绕过代理 schannel 问题）；build-uefi run#1 已 workflow_dispatch 手动触发。
+  - **run#1 失败（PreBuild）**：DebugMacroCheckBuildPlugin `Path(None)` 崩溃。根因：edk2-pytool-library `GetContainingPackage()` 只认直接含 `.dec` 的目录为包，caihongPkg 根缺 `.dec`（上游 giulia.dec 是 0 字节占位）。修复：新增 `caihongPkg/caihong.dec`；DXE.inc 补 HiiDatabaseDxe+EmbeddedMonotonicCounter（SiliciumPkg/Extra.fdf.inc 链引入的 SetupBrowserDxe/MsBootPolicy/BootManagerMenuApp 依赖 HII 协议）；build.sh 子模块初始化加 `--recursive`（Mu_Basecore 9 个开源子模块，BaseTools BrotliCompress 编译需要）+ cp 前清目标防嵌套。详见 §6 新坑位。
+  - 用户直接提供 GitHub PAT → `gh auth login --with-token` 入本机 gh，`git credential approve` 入 GCM；推送/API/dispatch 恢复正常（令牌不回显、不入库）。

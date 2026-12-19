@@ -1,0 +1,25 @@
+##
+#
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#  caihong（OnePlus Pad Pro，SM8650/Pineapple）诊断 UEFI 板级包声明。
+#
+#  本 DEC 是 Mu 包发现机制的锚点：edk2-pytool-library 的
+#  Edk2Path.GetContainingPackage() 只认“直接包含 .dec 的目录”为包
+#  （沿父目录向上找 .dec，找不到返回 None）。上游 giuliaPkg 根有
+#  giulia.dec（上游为 0 字节占位）；本工程补最小有效声明，
+#  否则 Mu_Basecore 的 DebugMacroCheck 构建插件在 PreBuild 阶段
+#  以 Path(None) 崩溃（首轮 CI run#1 的失败根因）。
+#
+#  板级不定义新 PCD/协议/GUID（数值全部来自上游 SiliciumPkg/QcomPkg
+#  的 DEC），因此只有 [Defines] 段。
+#
+##
+
+[Defines]
+  DEC_SPECIFICATION              = 0x00010005
+  PACKAGE_NAME                   = caihong
+  PACKAGE_GUID                   = 3327063F-7815-45FE-A9B2-E0642D171DDE
+  PACKAGE_VERSION                = 0.1

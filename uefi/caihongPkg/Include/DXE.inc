@@ -19,6 +19,13 @@
 
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
 
+  # HiiDatabase：DXE.inc 链外由 SiliciumPkg/Extra.fdf.inc 引入的
+  # SetupBrowserDxe/BootManagerMenuApp/MsBootPolicy 依赖 HII 数据库协议；
+  # 上游 giulia APRIORI 同样包含它（开源子集补齐）。
+  INF MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
+  # 软件单调计数器（VariableRuntimeDxe 运行时服务需要，纯开源实现）
+  INF EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf
+
   INF EmbeddedPkg/SimpleTextInOutSerial/SimpleTextInOutSerial.inf
   INF MdeModulePkg/Universal/PrintDxe/PrintDxe.inf
   INF MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf
