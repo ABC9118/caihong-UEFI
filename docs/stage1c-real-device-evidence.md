@@ -101,6 +101,21 @@
 - 副作用排查：botloader_log 驱动虽绑定（`/sys/bus/platform/drivers/bootloader_log`），但**无可读数据节点**，CHDD/CHLG 无法从 Android 侧回读——屏幕巡游是唯一观察通道（设计如此）。
 - V-FLASH-1 **闭合**：locked 属性为误报（fastboot 变量 unlocked=yes），fastboot boot 放行；剩余风险是 FD 执行后的显示输出（GOP）与人因读屏。
 
+## I. fastboot RAM 启动轮次（2026-12-19，里程碑）
+
+- **轮次 1（raw FD，宿主 fastboot 自动包装）**：ABL 接受但约 6 秒退回 fastboot 界面——宿主包装出低版本头，本机 ABL 只认 v4（§H 已记）。
+- **轮次 2（迭代 2.2 BootShim+mkbootimg v4 包装 RELEASE .img，run#10 产物）**：`Sending 'boot.img' OKAY / Booting OKAY`；fastboot/adb 会话消失（USB 控制器被接管/重枚举）；屏幕退回 fastboot UI 无其他变化——FD 链执行但 RELEASE 无面板输出（RELEASE 下 SerialPortLib=Null，GOP/ConOut 通道未证实）。
+- **轮次 3（run#11 DEBUG 包装 .img，FrameBufferSerialPortLib 面板日志通道）**：**屏幕成功输出**（用户照片）：
+  ```
+  Project Silicon for caihong-woa caihong diagnostic
+  Firmware Version 4.0 Build at 05:50:14 on Dec 19 2026
+  "PIL_Reserved" (0x8BC00000) and "gpu_microcode" (0x9B09A000) Overlap!
+  ```
+  **意义**：BootShim 跳转 → FD 入口 → SecMain → PEI（MemoryInitPei）全链活体打通；DEBUG 面板日志通道（LocateMemoryRegionByName("Display_Reserved") 直接写 0xD5100000，不经 GOP）活体证实；SMBIOS/平台名字符串活体输出。
+- **死因精确**：PEI 内存表校验器（SiliciumPkg `MemoryInitPeiLib` 的 `ValidateMemoryMap`：按地址排序后检查 RAM 区（≥PcdSystemMemoryBase）重叠）在我们表的 `PIL_Reserved 0x8BC00000/0x17580000`（ABL 时代粗粒度）与 `gpu_microcode 0x9B09A000`（内核 DT 在 PIL 内部的 HLOS 时代细 carved 区）重叠处 halt（CpuDeadLoop）。
+- **修复（迭代 3.1，`d0e6398`，run#12 DEBUG 验证中）**：MemoryMapLib 删除 gpu_microcode 条目（细区不单列原则——UEFI 时代只有粗 PIL）；其余 RAM 区逐对不相交（已扫），MMIO 区被校验器跳过。
+- **下一预期**：run#12 DEBUG 镜像启动后面板日志滚过校验器 → MMU 配置 → DxeCore → 驱动派发（含 CaiHongDiag 入口 DEBUG 行）→ RELEASE 则输出干净巡游。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。
