@@ -132,6 +132,14 @@
 - **修复（迭代 3.3，`441623c`，run#17/18 双绿）**：DXE.inc 按 giulia 同序补齐 13 个 APRIORI 核心模块；DSC 无需改（include 链 [Components] 已声明，giulia 同链构建为证）。run#17 DEBUG（50459101783）与 run#18 RELEASE（50459796965）构建日志 GenFfs 直方图均含 `EFI_FV_FILETYPE_DXE_CORE x1`（GenFfs -g D6A2CB7F），DRIVER 由 25→37（+12 驱动 +1 核心 = 补齐的 13 模块）；FVMAIN DEBUG 3.73MB/RELEASE 2.9MB，FD 均恰 4MiB。产物：DEBUG .img 700416B sha256 `fe47ee514052c14ece16fc9d9acb9763eaa5d41d556ed79d51c279aefe3f9f33`、RELEASE .img 573440B sha256 `3dcdfb336244c20a7515e5a6652c33c728511cf8d5a474f126a3ddb7039b668e`（均 v4 头+gzip，宿主侧校验通过）。LZMA guided 段保留（真机已证可解压）；yake 的"FVMAIN 不压缩"配方是其 Mu-Qcom fork 树对 Decode 失败的应答（其 B18证据链在 fork 树上取得），我机无此症状，不迁移。
 - **审计技术沉淀**：GenFfs `-t` 直方图 = FV 内容静态审计法；"APRIORI 引用但 FV 正文未列" = 漏打包高危信号。
 
+## L. DXE 派发活体 + RamManagerDxe 排除轮（2026-12-19，迭代 3.4）
+
+- **run#17 DEBUG .img 真机启动（迭代 3.3 修复后，用户照片）**：`FV Hob 0xA7100000-0xA74FFFFF`（外层 FD）+ **`FV2 Hob 0xD216C000-0xD2526FFF`**（LZMA 解压后的内层 FvMain 发布于 DXE Heap，3.73MB 与构建报告吻合）+ FV_IMAGE 文件 GUID 9E21FD93；**DxeCore 进入，DXE 派发生行**：按 APRIORI 顺序加载 Pcd(Pedxe)/ReportStatusCodeRouter/StatusCodeHandler/RuntimeDxe/ArmCpuDxe/ArmGicDxe/Metronome/ArmTimer/ResetSystem/Variable/Watchdog/SecurityStub/DevicePath/HiiDatabase/MonotonicCounter/SimpleTextInSerial/Print——迭代 3.3 的 13 模块补齐在真机生效；另有 "Successfully Enabled UFS Cache Coherency"（QcomPkg 库构造器通过行）。
+- **halt**：`Failed to Locate RAM Partition Protocol!` → `ASSERT_EFI_ERROR (Status = Not Found)` → `ASSERT [RamManagerDxe] AutoGen.c(346)` 死循环。
+- **根因**：RamManagerDxe 入口 ManageRam → RamManagerLib 的 GetRamPartitions → `LocateProtocol(gEfiRamPartitionProtocolGuid)`；该协议由厂商 EnvDxe/SmemDxe 发布（ABL InfoBlk 交接数据），**开源树内零发布方**（GitHub code search 全树仅协议头/RamManagerLib 实现/库 inf/dec GUID 声明 4 处命中，无 InstallProtocolInterface 发布者）。
+- **移除安全性审计**：RamManagerLib 消费者全树唯一 = RamManagerDxe（Samsung/MediaTek 为各自实现，SiliciumNullPkg 提供 Null 库供不用它的平台）；FV 内其它模块零依赖。yake 同设备硬件验证 FDF 本就不含 RamManagerDxe（giulia 含它是因为其构建带厂商 Binaries/）。
+- **修复（迭代 3.4，`92dba02`，run#19 验证中）**：caihong.fdf 移除 RamManagerDxe（FDF 内留注释说明）。下一预期：越过 RamManager 继续派发（SimpleFb/GOP、控制台、CaiHongDiag 入口、巡游），或暴露下一个厂商协议依赖（迭代法）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。
