@@ -46,15 +46,17 @@ READ_LOCK_STATUS   = TRUE
   !include Include/DXE.inc
   !include Include/RAW.inc
 
-  # RAM Manager —— 迭代 3.4 起排除（真机证据 evidence §L）：
-  # RamManagerDxe 入口经 RamManagerLib 的 GetRamPartitions() 消费
-  # gEfiRamPartitionProtocolGuid（RAM Partition Protocol）；该协议在开源树内
-  # 无发布方（厂商 EnvDxe/SmemDxe 专属，code search 全树仅协议头/库实现/
-  # dec GUID 声明 4 处），LocateProtocol 失败 → ASSERT_EFI_ERROR(Not Found)
-  # → AutoGen.c(346) 死循环（run#17 DEBUG 真机实拍）。RamManagerLib 的消费
-  # 者全树仅此驱动（其余为 Samsung/MediaTek 各自实现与 SiliciumNullPkg 的
-  # Null 库），移除对 FV 内其它模块零影响；yake 同设备硬件验证配方其 FDF
-  # 同样不含 RamManagerDxe。
+  # RAM Manager —— 迭代 3.10 重纳入（pad2-os 同设备 UEFI 实证 + 优雅降级
+  # 源码验证）：RamManagerLib 板级覆盖为自移植开源 FdtRamManagerLib（BSD，
+  # 源自 conasg/pad2-os，handoff GUID 保持一致供阶段 2 Sec FDT 保存对接）——
+  # GetUsableMemoryRanges 从 ABL 保存的 FDT 发现 RAM（/memory + /memreserve +
+  # no-map /reserved-memory），替代厂商库对无发布方 RAM Partition Protocol
+  # 的消费（iter3.4 排除根源，run#17 AutoGen.c(346) 死循环）。无 Sec handoff
+  # HOB 时（1C 现状）ManageRam 经 GetUsableMemoryRanges→EFI_NOT_FOUND 优雅
+  # 返回（RamManager.c L198-230：cleanup 释放缓冲、无内存图副作用、DXE
+  # 派发继续）——1C 运行行为与排除时一致；阶段 2 Sec 保存 ABL FDT 后自动
+  # 激活。迭代 3.4 的排除注释保留于 evidence §L 历史记录。
+  INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
 
   # SmBios
   INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf

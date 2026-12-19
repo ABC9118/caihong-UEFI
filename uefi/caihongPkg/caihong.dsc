@@ -80,6 +80,14 @@
   #
   MemoryMapLib|caihongPkg/Library/MemoryMapLib/MemoryMapLib.inf
   ConfigurationMapLib|caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
+  # RamManagerLib 板级覆盖（iter3.10）：开源 FdtRamManagerLib（BSD，移植自
+  # conasg/pad2-os 同设备工程）——GetUsableMemoryRanges 从 ABL 保存的 FDT
+  # 发现 RAM，替代厂商 RamManagerLib（其实现消费无开源发布方的 RAM Partition
+  # Protocol，run#17 活体 ASSERT 根源）。无 Sec handoff HOB 时（1C 现状）
+  # RamManagerDxe 入口优雅返回 EFI_NOT_FOUND（RamManager.c ManageRam：
+  # cleanup 释放缓冲、无内存图副作用、DXE 派发继续）——1C 行为与 iter3.4
+  # 排除时一致；阶段 2 Sec 保存 ABL FDT 后自动激活全功能发现。
+  RamManagerLib|caihongPkg/Library/FdtRamManagerLib/FdtRamManagerLib.inf
 
   # 注：LZMA 解压 scratch 修复不走板级 NULL| 库覆盖（重复 NULL 绑定会把 vendor
   # 库的 ExtractGuidedSectionLib 依赖相位失配地注入 DXE 模块——run#15 PrintDxe

@@ -24,4 +24,8 @@ APRIORI DXE {
   INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
   INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
   INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
+
+  # RAM Manager（迭代 3.10 重纳入；排序参照 pad2-os APRIORI 同位置——内存
+  # 重映射先于 SMBIOS/显示/控制台；FDF 直列打包，DXE.inc 不重复列出）。
+  INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
 }

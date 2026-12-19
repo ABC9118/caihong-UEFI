@@ -10,11 +10,16 @@
 //
 // 注意：{"Display_Reserved", ...} 名称被 SiliciumPkg SimpleFbDxe 按名定位，
 //       改名会导致 GOP 失效。
-// 活体轮 1（2026-12-19 fastboot boot DEBUG 包装镜像）：SecMain→PEI 链已验证
+//   活体轮 1（2026-12-19 fastboot boot DEBUG 包装镜像）：SecMain→PEI 链已验证
 //   （面板日志通道活体输出 "Project Silicon ... / Firmware Version 4.0"），
 //   PEI 内存表校验器 halted 于 PIL_Reserved 与 gpu_microcode 重叠——本表
 //   遵循 ABL 时代粗粒度地图（第三方 yake1145141 自 xbl_config.img 提取的
 //   41 区表同构），内核 DT 的细 carved 区不单列。
+//   迭代 3.10（pad2-os 同设备 UEFI 树逐行比对后补齐）：DT 固定地址 carved 区
+//   Cpusys_Vm/Adsp_Mhi/Global_Sync/TZ_Stat/QDSS/Mpss_Dsm/Mpss_Dsm2 全部
+//   no-map、与现有行零重叠（活体轮 1 的重叠教训仅针对 PIL_Reserved 内部细区，
+//   本批新增行均在其外）；高 DDR Ramoops/MemDump（size dt-live、地址内核
+//   放置=dt-candidate）。HYP 0xE00000 经本机 DT + giulia 同 SoC 表双证。
 
 #include <Library/MemoryMapLib.h>
 
@@ -40,14 +45,19 @@ gMemoryDescriptor[] = {
   {"APSS_HM",             0x17000000, 0x02000000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate
 
   // DDR Regions（保留内存）
-  {"HYP",                 0x80000000, 0x00E00000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live gunyah_hyp_region（evidence/25、74）
+  {"HYP",                 0x80000000, 0x00E00000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live gunyah_hyp_region（evidence/25、74；giulia 同 SoC 同值 0xE00000 双证；pad2-os 表误作 0x1200000 且与本行下条 cpusys_vm 重叠）
+  {"Cpusys_Vm",           0x80E00000, 0x00400000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/cpusys_vm_region@80e00000 no-map（evidence/25 L416；reg=80e00000/400000；pad2-os 表缺本行）
   {"RSRV0",               0x816E0000, 0x00320000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // dt-live（acpi/memory-map.csv）
   {"XBL_DT",              0x81A00000, 0x00040000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // uefi-gate
   {"XBL_Ramdump",         0x81A40000, 0x001C0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
   {"AOP",                 0x81C00000, 0x000A0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
   {"UEFI_Log",            0x81CE4000, 0x00010000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live botloader_mem（memory-map.csv）
   {"SMEM",                0x81D00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live smem_region
-  {"PvmFw",               0x824A0000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // dt-live pvmfw_region
+  {"Adsp_Mhi",            0x81F00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/adsp_mhi_region@81f00000 no-map（evidence/25 L423；reg=81f00000/200000；pad2-os 表缺本行）
+  {"PvmFw",               0x824A0000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // dt-live pvmfw_region
+  {"Global_Sync",         0x82600000, 0x00100000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/global_sync_region@82600000 no-map（evidence/25 L58）
+  {"TZ_Stat",             0x82700000, 0x00100000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/tz_stat_region@82700000 no-map（evidence/25 L116）
+  {"QDSS",                0x82800000, 0x02000000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/qdss_region@82800000（evidence/25 L188；reusable shared-dma-pool，保守按 Reserv 不暴露给分配器）
   {"qlink_logging",       0x84800000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live qlink_logging_region
   {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate（ABL 时代粗粒度区；gpu_microcode/spss/q6_mpss_dtb/ipa 等 0x9Bxxxxxx 细区是内核 DT 在其内部的 HLOS 时代 carving——活体轮 1 实证 PEI 校验器拒绝任何重叠，细区不得单列）
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN}, // uefi-gate
@@ -65,6 +75,12 @@ gMemoryDescriptor[] = {
   {"DXE_Heap",            0xB8000000, 0x1BA00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},          // uefi-gate
   {"Display_Reserved",    0xD5100000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},       // dt-live splash_region（SimpleFbDxe 按名定位）
   {"TZApps_Reserved",     0xD8800000, 0x1B000000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
+
+  // 高 DDR 调试区（>4GB）：DT 仅给 size（无固定地址节点），地址为内核放置
+  // （qcom ramoops/memdump 固定基址），dt-candidate；pad2-os 同值，阶段 2
+  // RamManager/FDT 路径暴露高区前先保留，防止 EFI 分配覆盖 ramoops 环。
+  {"Ramoops",             0xAFE5C0000ULL, 0x00240000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-candidate 地址（size dt-live evidence/25 L259=0x240000）
+  {"MemDump",             0xAFE800000ULL, 0x01800000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-candidate 地址（size dt-live evidence/25 L448=0x1800000；alloc-ranges≥4GB）
 };
 
 VOID
