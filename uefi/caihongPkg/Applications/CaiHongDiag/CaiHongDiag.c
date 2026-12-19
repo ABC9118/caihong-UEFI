@@ -29,9 +29,12 @@
 //   缺陷（未初始化局部指针 FreePool → DxeCore Pool.c(730) ASSERT）——我方移植
 //   版 FdtRamManagerLib 出参入口初始化 NULL 修复；MemoryMapLib 9 新行真机通过
 //   PEI 校验（内存图 dump 实证）。
+// 迭代 3.12（run#30 真机）：ECAM 活体实验 halt（ECAM+0x8 同步异常，X8=0x60300008，
+//   窗口部分解码）→ 按双证纪律移出默认巡游（§6 调用注释）；GICR rd1 候选活体
+//   验证通过转正；RamManagerDxe 优雅 NOT_FOUND + 派发继续活体确认。
 // 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）+ ACPI 协议自检（3b）→
-// 安全段已验证寄存器（GICD/GICR rd0 + rd1 候选）→ ECAM 活体实验 →
-// 暂缓标记页（外设段）→ 结束页 + CHDD/CHLG 导出。
+// 安全段已验证寄存器（GICD/GICR rd0 + rd1 活体验证）→ ECAM 移出巡游标记页
+// （run#30 故障证据）→ 暂缓标记页（外设段）→ 结束页 + CHDD/CHLG 导出。
 //
 // 寄存器基址来自 1A 静态提取 + 2026-12-19 活体修正（adb root 只读验证）：
 //   PCIe ECAM = 0x60300000（/proc/iomem: 60300000-63ffffff qcom,pcie@1c00000；
@@ -58,7 +61,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.5-stage1c-iter3.11"
+#define DIAG_VERSION  "2.5-stage1c-iter3.12"
 
 //
 // 导出区（证据 dt-live）：
@@ -85,8 +88,10 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   // GICR rd1 @0x171C0000 —— 迭代 3.8 恢复为活体候选（交叉比对证据：giulia
   //   同 SoC 硬件表 GICR stride 0x40000 × 8 CPU = 0x200000 = 活体区域大小；
   //   iter3.5 删除的 0x171A0000 为 stride 0x20000 误推断，run#20 halt 实证）。
-  //   候选未活体验证——真机若 halt 于本窗口即证据（下一轮按双证纪律移除或保留）。
-  { "GICR rd1 @0x171C0000 (candidate)",    0x171C0000, 0x40,    "giulia stride 0x40000 candidate (live-pending)" },
+  //   迭代 3.12：run#30（0c807ff）真机活体验证通过——0x171C0000/0x171C0004/
+  //   0x171C0010/0x171C0014 全部解码（word1=0x47000070 与 rd0 IIDR 同值），
+  //   无异常——候选转正（双证：giulia 硬件表 stride 0x40000 + 本机活体解码）。
+  { "GICR rd1 @0x171C0000 (live-verified)", 0x171C0000, 0x40,   "giulia stride 0x40000 + run#30 live decode verified" },
   // GICR rd1 @0x171A0000 —— 迭代 3.5 移除（真机证据 evidence §M）：
   // 该窗口是 stride 0x20000 推断候选（非 DT 逐字地址）。run#19 真机读
   // 0x171A0000 触发同步外部异常（Synchronous Exception at CaiHongDiag+0x27D0，
@@ -308,6 +313,8 @@ DumpWindow (IN CONST REG_WINDOW *W)
 //
 // PCIe ECAM 枚举（PCI 标准配置空间只读，安全）。
 // 迭代 3.8：恢复调用（见入口 §6 活体实验）；DXE 解码未验证，halt 即证据。
+// 迭代 3.12：run#30 活体 halt（ECAM+0x8 同步异常，窗口部分解码）→ 调用已
+//   注释；函数保留供阶段 2 PCIe bring-up（XPU/SMMU 映射调查）复用。
 //
 STATIC
 VOID
@@ -579,23 +586,24 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   // ---------- 5. 安全段寄存器导出 ----------
   Banner("SAFE REGISTER WINDOWS");
-  Line(L"[4] SAFE REGISTER DUMPS (GICD/GICR rd0 verified; rd1 candidate; rest deferred)\n");
+  Line(L"[4] SAFE REGISTER DUMPS (GICD/GICR rd0 verified; rd1 live-verified run#30; rest deferred)\n");
   LogAscii("[4] SAFE REGISTER DUMPS\n");
   for (i = 0; i < sizeof(mSafeWindows) / sizeof(mSafeWindows[0]); i++) {
     DumpWindow(&mSafeWindows[i]);
   }
 
-  // ---------- 6. PCIe ECAM 枚举（迭代 3.8 恢复为活体实验：基址 0x60300000
-  //   为内核 /proc/iomem 活体验证值；DXE 阶段解码未验证——若 halt 即证据，
-  //   同 §N 双证纪律。bus0 预期 RC 桥 17CB:0113，bus1 预期 WLAN/BT combo） ----------
-  Banner("PCIe ECAM enumeration (live experiment iter3.8)");
-  Line(L"[5] PCIe ECAM @0x60300000 (bus 0 + bus 1) - live experiment\n");
-  LogAscii("[5] PCIe ECAM live experiment\n");
-  LogAscii("ECAM bus0 (expect bridge 17CB:0113 @00:00.0)\n");
-  PcieEnumerate(0x60300000, 0, "b0");
-  LogAscii("ECAM bus1 (expect WLAN/BT combo 17CB:1107 @01:00.0)\n");
-  PcieEnumerate(0x60300000, 1, "b1c");
-  Line(L"  base 0x60300000 live-kernel-verified (/proc/iomem); DXE decode = experiment\n\n");
+  // ---------- 6. PCIe ECAM 枚举 —— 迭代 3.12 起移出默认巡游（活体故障证据）----------
+  //   run#30（0c807ff）真机：bus0 dev0 fn0 配置空间 +0x0/+0x4 读出非 FF
+  //   （部分解码——预期 RC 桥 17CB:0113 的 vid:did），+0x8 读取触发同步外部
+  //   异常：Synchronous Exception at CaiHongDiag+0x2A0C（PcieEnumerate 内
+  //   Rd32(Addr+0x08)），X8=X22=0x60300008（= ECAM 基址 0x60300000+0x8）。
+  //   与 ITS（run#21，0x1714000C）同类：「DT/内核活体基址 ≠ DXE 阶段可解码
+  //   窗口」——PCIe ECAM 的 DXE 阶段 MMIO 映射只部分解码（前 8 字节）。
+  //   按 §N 双证纪律整实验移出默认巡游；PCIe 枚举 = 阶段 2 bring-up 项
+  //   （ACPI MCFG + PCIe 链路/XPU 映射调查，与 ITS/SMMU 同批）。
+  Banner("PCIe ECAM enumeration DEFERRED (run#30 live fault)");
+  Line(L"[5] PCIe ECAM @0x60300000 DEFERRED - partial decode: +0x0 ok, +0x8 sync exception (X8=0x60300008)\n");
+  LogAscii("[5] PCIe ECAM deferred (run#30 live fault ECAM+0x8)\n");
   PageMaybe();
 
   // ---------- 7. 外设段 ----------
