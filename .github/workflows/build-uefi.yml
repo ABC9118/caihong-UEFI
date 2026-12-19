@@ -1,0 +1,82 @@
+name: build-uefi
+
+# 阶段 1C 诊断 UEFI 构建。
+# 触发：仅手动（workflow_dispatch）。骨架稳定后再评估 path 过滤/自动触发。
+# 依赖安装只用 Ubuntu 官方软件源，不换镜像（PROJECT-STATE.md §2.3）。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uefi-diagnostic:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (Ubuntu official sources)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git python3 python3-venv \
+            clang llvm lld uuid-dev nasm \
+            gcc-aarch64-linux-gnu acpica-tools device-tree-compiler \
+            ca-certificates
+
+      - name: Build diagnostic UEFI (Mu-Silicium pinned commit)
+        run: bash uefi/scripts/build.sh "$RUNNER_TEMP/work" RELEASE
+
+      - name: Name artifacts with short SHA
+        run: |
+          sha="${GITHUB_SHA::7}"
+          work="$RUNNER_TEMP/work/uefi"
+          cp "$work/Mu-caihong-0.bin" "Mu-caihong-diagnostic-$sha.fd"
+          sha256sum "Mu-caihong-diagnostic-$sha.fd" | tee "Mu-caihong-diagnostic-$sha.fd.sha256"
+          cp "$work/Build/caihongPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd" "SILICIUM_UEFI-$sha.fd"
+
+      - name: Provenance summary (pinned upstream commit + overlay digest)
+        run: |
+          {
+            echo "### Provenance"
+            echo "- Mu-Silicium pinned commit: \`3aa95a72d469234755e2bcf2841ec6c0e83863e9\`"
+            echo "- Mu-Silicium repo: Project-Silicium/Mu-Silicium"
+            echo "- Board overlay digest (sha256):"
+            echo '```'
+            (cd uefi/caihongPkg && find . -type f | sort | xargs sha256sum)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Warning banner
+        run: |
+          {
+            echo "### ⚠️ Mu-caihong-diagnostic — UNVERIFIED"
+            echo ""
+            echo "- 从未在真机构建/启动/刷写；所有值带证据状态标注（见 uefi/caihongPkg/README.md）。"
+            echo "- **禁止直接刷入**。fastboot boot / flash 属阶段 2，需单独授权（docs/stage1c-uefi-diagnostic-plan.md §4）。"
+            echo "- v1 缺口：面板初始化、USB/XHCI、UFS、串口、触摸等链路依赖厂商二进制驱动，本镜像故意不含。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostic FD artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mu-caihong-diagnostic-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            Mu-caihong-diagnostic-*.fd
+            Mu-caihong-diagnostic-*.fd.sha256
+            SILICIUM_UEFI-*.fd
+          retention-days: 30
+
+      - name: Upload build log (optional)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mu-caihong-diagnostic-buildlog-${{ github.sha }}
+          if-no-files-found: warn
+          path: |
+            $RUNNER_TEMP/work/uefi/Build/BUILDLOG_caihongPkg.txt
+            $RUNNER_TEMP/work/uefi/Build/caihongPkg/RELEASE_CLANGPDB/BUILD_REPORT*
+          retention-days: 30

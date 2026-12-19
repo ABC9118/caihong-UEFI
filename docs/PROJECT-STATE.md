@@ -2,7 +2,7 @@
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
-> **最后更新**：2026-12-19 CST（助手正式接手；推送纪律改为“除需 GitHub Actions 外一律先不推”）
+> **最后更新**：2026-12-19 CST（1C 骨架落地，本地 commit `dc3f995` 起；首次 Actions 构建待推送授权）
 
 ---
 
@@ -14,7 +14,7 @@
 | 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
 | CI | `acpi-check` run **#6 = success**（最新，因改动 acpi/** 触发）；此前 #3/#4/#5 亦绿 |
-| 阶段 | 0 完成；1A 7/9；1B 部分完成（编译绿灯）；**1C 文档已成稿、代码未建**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
+| 阶段 | 0 完成；1A 7/9；1B 部分完成（编译绿灯）；**1C 骨架已落地（本地 commit，未推；首次 Actions 构建待推送授权）**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；两库文档引用加 `evidence/` 前缀；`MANIFEST.sha256` 重算为 151 条**自校验全过** |
 
 一句话：**仍是只读调研 + 静态 ACPI 骨架阶段，无任何可启动产物；1C（诊断 UEFI 覆盖层）是唯一“有方案没落地”的前沿。**
@@ -86,7 +86,7 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **启动 1C（进行中）**：建 `release-repo/uefi/caihongPkg` 覆盖层 + `.github/workflows/build-uefi.yml`（仅诊断镜像：串口/文件日志、GOP、UEFI Shell、内存地图、PSCI/CPU/GIC/定时器；产物 `Mu-caihong-*.img/.elf` 标“未验证、禁止直接刷入”）+ 反编译/校验摘要进 CI。方案见 `docs/stage1c-uefi-diagnostic-plan.md`。**硬件bring-up次序按 §2.11 调整为显示优先**：GOP/面板点亮排第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
+3. **1C 骨架已建（2026-12-19，本地 commit，未推）**：`uefi/`（caihongPkg 覆盖层：caihong.dsc/fdf、DeviceBuild.py、Include/*.inc、Library/MemoryMapLib+ConfigurationMapLib；scripts/build.sh；Resources/Configs/caihong.toml；README×2）+ `.github/workflows/build-uefi.yml`（workflow_dispatch 手动触发，产物 `Mu-caihong-diagnostic-<sha>.fd` 原始 FD + 溯源摘要 + 警告横幅）。Mu-Silicium 钉 `3aa95a72d469234755e2bcf2841ec6c0e83863e9`。**下一步**：用户授权推送 `uefi/**` + workflow → 首跑 Actions 编译 → 修错迭代 → DEBUG 构建与串口/诊断应用评估。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
 4. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
 5. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
 6. **LICENSE / 版本策略**：两库都还没有；发 Release 前补。
@@ -111,6 +111,11 @@
 - 删除只用 `host_safe_delete`（回收站，可恢复）；**绝不**用 rm/Remove-Item。重排证据用 `git mv`（保留历史），未跟踪重复用回收站删。
 - 沙箱偶发运行时故障（`qxc-runner.exe ENOENT`、"Unable to start the local workspace shell"、`.git/objects` `insufficient permission`）→ 恢复后先查 `git log`/`status` 确认哪步真正执行过，再补做，避免重复提交；故障期间 commit/push 直接走宿主机。
 - git 凭据助手的 `!` 命令由 **cmd** 解析：`!/c/Program Files/...` 会报 `No such file or directory`，必须写 `-c 'credential.https://github.com.helper=!"C:/Program Files/GitHub CLI/gh.exe" auth git-credential'`（Windows 路径 + 双引号）。
+- 本地模式参考抓取：`webfetch` 工具对 raw.githubusercontent.com 超时；用宿主机 `curl.exe`（**不是** PowerShell 别名 `curl`=Invoke-WebRequest）+ `HTTPS_PROXY=http://127.0.0.1:7890` 可用；`api.github.com` 未认证限流 60 次/小时（曾被打满）；`gh` 在新 shell 里未自动登录，需要时用 `gh auth git-credential` 一次性助手或先确认登录态。
+- Mu-Silicium 真实路径（`3aa95a7`）：包根在 `Silicon/Qualcomm/`（QcomPkg、LanaiPkg）与 `Silicon/Silicium/`（SiliciumPkg）；DSC/FDF 里短名（`QcomPkg/...`、`SiliciumPkg/...`）靠 DeviceBuild.py 的 PackagesPath 解析。LanaiPkg 只有 dsc.inc + PlatformSecLib。
+- Mu_Basecore（`cfb93724`）的 ShellPkg 是**精简核心**：Shell.inf 只消费 17 个库类、无内置 Level 命令集 → 诊断命令靠 AcpiViewApp（`ShellPkg/Application/AcpiViewApp`）+ `dp` 动态命令（`ShellPkg/DynamicCommand/DpDynamicCommand`）。库类名注意：`ShellLib`（不是 UefiShellLib）、`ShellCommandLib`、`HandleParsingLib`、`AcpiViewCommandLib`。
+- 0x89c000 是 `qcom,qup_uart`（GENI 串口引擎，**非 16550**，evidence/16、26）→ 开源 16550 串口驱动不适用，v1 无物理串口，DEBUG 输出走帧内（FrameBufferSerialPortLib）。
+- Mu-Silicium 专有 `Binaries` 子模块（Device-Binaries 库）与第三方工程的 `Binaries/caihong` 均不入本库；`DeviceBuild.py` 的 RequiredSubmodules 必须剔除 `Binaries`，否则 stuart update 会去克隆专有仓库。
 
 ---
 
@@ -128,3 +133,4 @@
   - 本地文档提交 `8557c13`（接手+新约定，**未推送**，origin/main 仍在 `52f0ed7`，本地领先 1）。
   - 用户定硬件优先级入 §2.11（显示>触摸>蓝牙>其它）；§4.3 启动 1C。补删 `GitHub仓库克隆/` 残留空目录（上次删除只清了内容；已再进回收站）。
   - 环境注：本轮 harness 已切换为**本地 PowerShell**（不再是 VM 沙箱 + mcp workspace bash），git/网络命令直接宿主执行，仍需带代理。
+  - **1C 骨架落地**（`uefi/` 全套 + `build-uefi.yml`，本地 commit，未推送）：Mu-Silicium 钉 `3aa95a7`；开源-only（剔除专有 Binaries 子模块）；输出 raw FD（`Mu-caihong-diagnostic-<sha>.fd`）；含 Shell 核心 + AcpiViewApp + dp；无物理串口（GENI UART 非 16550）；GOP=SimpleFbDxe 覆盖 Display_Reserved。与草案 stage1c 方案 §5.3 的偏差已回写该文档。首次 Actions 构建 = 推送 `uefi/**` + workflow，待用户授权。

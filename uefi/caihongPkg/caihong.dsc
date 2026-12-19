@@ -1,0 +1,98 @@
+##
+#
+#  Copyright (c) 2011 - 2022, ARM Limited. All rights reserved.
+#  Copyright (c) 2014, Linaro Limited. All rights reserved.
+#  Copyright (c) 2015 - 2020, Intel Corporation. All rights reserved.
+#  Copyright (c) 2018, Bingxing Wang. All rights reserved.
+#  Copyright (c) Microsoft Corporation.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#  caihong（OnePlus Pad Pro，SM8650/Pineapple）诊断 UEFI 板级 DSC。
+#  阶段 1C 骨架：只含开源模块；所有值带证据状态标注。
+#  结构参考上游 Mu-Silicium giuliaPkg（同 SoC）与 BSD 许可边界，
+#  不复制任何厂商专有二进制（详见 uefi/README.md）。
+#
+##
+
+[Defines]
+  PLATFORM_NAME                  = caihong
+  PLATFORM_GUID                  = 42282B94-45A1-4AA6-A007-79EBE49FB54F
+  PLATFORM_VERSION               = 0.1
+  DSC_SPECIFICATION              = 0x00010005
+  OUTPUT_DIRECTORY               = Build/caihongPkg
+  SUPPORTED_ARCHITECTURES        = AARCH64
+  BUILD_TARGETS                  = RELEASE|DEBUG
+  SKUID_IDENTIFIER               = DEFAULT
+  FLASH_DEFINITION               = caihongPkg/caihong.fdf
+  USE_CUSTOM_DISPLAY_DRIVER      = 0
+
+  #
+  # 0 = SM8650-AA
+  # 1 = SM8650-Q-AA
+  # 2 = SM8650-AB
+  # 3 = SM8650-Q-AB
+  # 4 = SM8650-AC
+  #
+  # 本机 SoC 变体未确认（dt-candidate）；与上游 giulia 同取 2。
+  #
+  SOC_TYPE                       = 2
+
+!include LanaiPkg/LanaiPkg.dsc.inc
+
+[PcdsFixedAtBuild]
+  #
+  # DDR Memory — dt-live（evidence/04 /memory reg；约 16GB）
+  #
+  gArmTokenSpaceGuid.PcdSystemMemoryBase|0x80000000
+
+  #
+  # UEFI Stack — uefi-gate 候选（giulia 布局，本机 DT 未确认）
+  #
+  gArmPlatformTokenSpaceGuid.PcdCPUCoresStackBase|0xA760D000
+  gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x40000
+
+  #
+  # SMBIOS — 中性诊断字符串，不冒充原厂标识
+  #
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemManufacturer|"caihong-woa"
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"caihong diagnostic"
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemModel|"caihong diagnostic"
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"diagnostic"
+  gSiliciumPkgTokenSpaceGuid.PcdSmbiosSystemBoardModel|"diagnostic"
+
+  #
+  # Simple Frame Buffer — 面板分辨率 dt-lite
+  # （csot_nt36532_2120_3000_dual_dsc_144hz，evidence/76、docs/hardware-baseline.md）
+  #
+  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferWidth|3000
+  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|2120
+  gSiliciumPkgTokenSpaceGuid.PcdFrameBufferColorDepth|32
+
+  #
+  # Platform PEI
+  #
+  gQcomPkgTokenSpaceGuid.PcdPlatformType|"LA"
+
+[LibraryClasses]
+  #
+  # 板级内存/配置映射（本库自带，值见 MemoryMapLib.c / ConfigurationMapLib.c）
+  #
+  MemoryMapLib|caihongPkg/Library/MemoryMapLib/MemoryMapLib.inf
+  ConfigurationMapLib|caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
+
+  #
+  # UEFI Shell（Mu_Basecore 的 ShellPkg 为精简核心；命令集受限，
+  # 诊断命令靠 AcpiViewApp 与 dp 动态命令补足）
+  #
+  ShellLib|ShellPkg/Library/UefiShellLib/UefiShellLib.inf
+  ShellCommandLib|ShellPkg/Library/UefiShellCommandLib/UefiShellCommandLib.inf
+  HandleParsingLib|ShellPkg/Library/UefiHandleParsingLib/UefiHandleParsingLib.inf
+  AcpiViewCommandLib|ShellPkg/Library/UefiShellAcpiViewCommandLib/UefiShellAcpiViewCommandLib.inf
+
+[Components]
+  # 板级模块全部来自上游 include 链：
+  #   LanaiPkg.dsc.inc -> QcomPkg.dsc.inc -> SiliciumPkg.dsc.inc
+  # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
+  # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。
+  #caihongPkg/AcpiTables.inf

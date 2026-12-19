@@ -193,4 +193,4 @@ uefi/
 
 1. 继续从本机 `resource-map.csv`、`memory-map.csv` 和已导出 DTBO 提取 UFS/USB/TLMM/SPMI/MDSS 的静态候选，不依赖第三方源码覆盖本机证据。
 2. 起草阶段 2 只读备份命令清单和校验流程，但不执行。
-3. 起草 `uefi/caihongPkg` 骨架与 `build-uefi.yml` 方案；在用户明确说“推”之前只保留本地文件，不提交、不推送。
+3. ~~起草 `uefi/caihongPkg` 骨架与 `build-uefi.yml` 方案~~ → **已落地（2026-12-19，本地 commit，未推送）**：`uefi/`（README、scripts/build.sh、Resources/Configs/caihong.toml、caihongPkg 全套）+ `.github/workflows/build-uefi.yml`。与草案的偏差：① 输出用 `[payload] type="raw"` 原始 FD（`Mu-caihong-diagnostic-<sha>.fd`），boot 镜像打包（BootShim/mkbootimg）推迟到阶段 2；② 纳入 UEFI Shell 核心 + AcpiViewApp + dp 动态命令（Mu_Basecore 的 ShellPkg 是精简核心，无内置 Level 命令集）；③ v1 无物理串口（0x89c000 是 GENI `qcom,qup_uart` 非 16550，厂商 SerialDxe 为二进制）；④ `DeviceBuild.py` 的 RequiredSubmodules 刻意剔除专有 `Binaries` 子模块。首次 Actions 构建待用户授权推送 `uefi/**` + workflow 后执行。

@@ -1,0 +1,27 @@
+# caihong 诊断 UEFI — APRIORI DXE（阶段 1C 骨架）
+#
+# 只含开源模块。厂商专有驱动（EnvDxe/SmemDxe/ClockDxe/PmicDxe/UFSDxe/
+# DisplayDxe/XhciDxe/ButtonsDxe 等）在第三方工程里是 Binaries/ 下的预编译
+# .efi，本项目不复制、不打包（许可与来源策略，PROJECT-STATE.md §2.6）。
+# 缺失的厂商初始化对运行时的影响见 uefi/caihongPkg/README.md「已知缺口」。
+#
+# 排序参照上游 giuliaPkg/Include/APRIORI.inc 的开源子集。
+
+APRIORI DXE {
+  INF MdeModulePkg/Core/Dxe/DxeMain.inf
+  INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+  INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
+
+  INF MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf
+  INF MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntimeDxe.inf
+  INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
+  INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+  INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
+  INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+
+  INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+  INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
+  INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+  INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
+}

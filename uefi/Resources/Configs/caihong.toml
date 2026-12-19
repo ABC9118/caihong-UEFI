@@ -1,0 +1,32 @@
+# caihong 诊断 UEFI 设备配置（阶段 1C 骨架）
+#
+# 证据状态标注（PROJECT-STATE.md §2.5）：
+#   uefi_fd.base / uefi_fd.size = uefi-gate 候选。
+#     0xA7100000/0x400000 与上游 Mu-Silicium giuliaPkg MemoryMapLib 及
+#     第三方 abl-memory-map 一致，但本机 DT 未直接给出 UEFI FD 保留项
+#     （stage1c 方案 §1.3）；uefi_a/b 分区每个 5 MiB（evidence/73），
+#     4 MiB FD 可容纳。首版仅编译，不上真机。
+#   payload = raw：本版不打包 Android boot 镜像（不追加内核/DTB）。
+#     fastboot RAM 启动所需的 boot 镜像打包（BootShim/mkbootimg）属阶段 2，
+#     需单独授权后评估。
+
+#
+# Device Status
+#
+[status]
+model_count = 1
+
+#
+# UEFI FD Configs
+#
+[uefi_fd]
+base = 0xA7100000
+# 4 MiB：RELEASE 3 MiB 即满（上游 giulia 注释），DEBUG 需余量；
+# 上限受 uefi_a/b 分区 5 MiB 约束（evidence/73）。
+size = 0x400000
+
+#
+# 输出：原始 UEFI FD（非 Android boot 镜像）
+#
+[payload]
+type = "raw"
