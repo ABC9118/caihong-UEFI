@@ -101,7 +101,7 @@
 | V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 | **rd1 活体闭合**（run#30：全字解码无异常，候选转正）；**ECAM 活体故障→移出巡游**（+0x8 同步异常 X8=0x60300008，窗口部分解码；iter3.12 门控）| 证据 §U；audit F13 |
 | V-STOR-2 | 开源 UFS 链组成就绪（UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + DiskIo/Partition/Fat 已在链）| **ready**（静态核实；激活=批 2，license 裁决先行）| stage2-prep §2 |
 | V-INPUT-2 | SPMI observer 按键输入（音量/电源，只读 EXT_READL）| **已接线**（iter3.13：CaiHongSpmiKeys BSD 驱动入链，**run#38 构建闭合**；EFI_INPUT_KEY 队列 + WaitForKey 接线 + 每推送清零；首读探针失败=惰性不影响巡游；真机采样待设备）| 证据 §W；stage2-prep §3 |
-| V-SEC-1 | 板级 Sec（ABL FDT 保存 + handoff HOB 0x639ed802）| **已接线**（iter3.13：上游 Sec + x0/x1/x2 捕获 + FDT 保存（0xD00DFEED 守卫，Kernel 区落地）+ HOB——RamManagerDxe 自动激活前提；run#33 GenFds 0011 GUID 碰撞→板级重命名 CaiHongSec/6F1A4B32；**run#38 构建闭合**（SECURITY_CORE 打包 ✓，SecMain VOID 约定裁决）；真机 FDT 保存日志待设备）| 证据 §W；stage2-prep §6 |
+| V-SEC-1 | 板级 Sec（ABL FDT 保存 + handoff HOB 0x639ed802）| **已接线+构建闭合**（iter3.13：上游 Sec + x0/x1/x2 捕获 + FDT 保存（0xD00DFEED 守卫，Kernel 区落地）+ HOB——RamManagerDxe 自动激活前提；run#33 GenFds 0011 GUID 碰撞→板级重命名 CaiHongSec/6F1A4B32；run#38 构建闭合；**run#38 真机 Sec 停于 DecompressFirstFv——链 DSC 键控 `NULL|LzmaCustomDecompressLib` 强制链接不随板级路径迁移（审计 F16），run#39 `5a6d5c7` 复制键控块修复**：BUILD_REPORT 构造器入链 ✓、Sec TE 恢复上游等大 ✓）；真机 FDT 保存日志待设备）| 证据 §W；stage2-prep §6 |
 | V-MEM-1 | MemoryMapLib 表 DT carved 区完备性 | **iter3.10 补齐**（cpusys_vm/adsp_mhi/global_sync/tz_stat/qdss/mpss_dsm×2 7 行 dt-live + ramoops/mem_dump 2 行 dt-candidate；HYP 0xE00000 三证：本机 DT+giulia 同 SoC 表+活体表；pad2-os HYP 0x1200000 对本机错误且与 cpusys_vm 重叠）| 证据 §S；pad2-os 逐行比对 |
 | V-RAM-1 | RamManagerDxe 重纳入（FdtRamManagerLib 开源替代）| **活体闭合**（run#30：`missing handoff HOB` → `start failed: Not Found` → **派发继续**，无 ASSERT——iter3.11 修复实证）| 证据 §T/§U；audit F12 |
 
