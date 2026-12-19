@@ -1,0 +1,40 @@
+##
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+#
+#  caihong SPMI observer 按键驱动（阶段 2 批 2 输入解锁）。
+#  只读 EXT_READL 一字节命令（零 PMIC 写）；发布 EFI_SIMPLE_TEXT_INPUT
+#  （电源=0x0D 确认 / RESIN=SCAN_UP / GPIO6 低有效=SCAN_DOWN，100ms 采样
+#  上升沿）。事实引用 pad2-os Pad2Keys（GPL），本模块 BSD 新写。
+#  首读探针失败（SPMI XPU 类）= 驱动惰性，不影响诊断巡游。
+#
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongSpmiKeys
+  FILE_GUID                      = 9A4B2E61-5C3F-4D8E-A90F-1B2C3D4E5F60
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = CaiHongSpmiKeysEntry
+
+[Sources]
+  CaiHongSpmiKeys.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  IoLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleTextInputProtocolGuid

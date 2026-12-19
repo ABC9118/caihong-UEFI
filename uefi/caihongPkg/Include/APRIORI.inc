@@ -26,6 +26,13 @@ APRIORI DXE {
   INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
 
   # RAM Manager（迭代 3.10 重纳入；排序参照 pad2-os APRIORI 同位置——内存
-  # 重映射先于 SMBIOS/显示/控制台；FDF 直列打包，DXE.inc 不重复列出）。
+  # 重映射先于 SMBIOS/显示/控制台；FDF 直列打包，DXE.inc 不重复列出）
   INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
+
+  # 存储栈派发优先（pad2-os APRIORI 同序）：适配器发布 HC 协议后，
+  # UfsPassThru/ScsiBus/ScsiDisk 早绑定（Bds ConnectAll 兜底）。
+  INF caihongPkg/Drivers/CaiHongUfsHc/CaiHongUfsHc.inf
+  INF MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
 }

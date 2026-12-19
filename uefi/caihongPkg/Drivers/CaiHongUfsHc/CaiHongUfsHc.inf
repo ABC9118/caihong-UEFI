@@ -1,0 +1,43 @@
+##
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+#
+#  caihong UFS 主机控制器平台适配器（阶段 2 批 2 存储链解锁）。
+#  发布 EDKII_UFS_HOST_CONTROLLER_PROTOCOL + EDKII_UFS_HC_PLATFORM_PROTOCOL
+#  + 控制器设备路径，激活上游 UfsPassThruDxe → ScsiBusDxe → ScsiDiskDxe →
+#  DiskIo/Partition/Fat 开源存储栈（替代厂商 UFSDxe 二进制）。
+#  寄存器/行为事实引用同设备 conasg/pad2-os 的设备验证序列（GPL 源码仅作
+#  事实引用；本模块为 BSD 新写）。详见 CaiHongUfsHc.c 文件头。
+#
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongUfsHc
+  FILE_GUID                      = 3E2F1C84-7A5B-4D9E-9F6C-2B8D4A1E5C73
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = CaiHongUfsHcEntry
+
+[Sources]
+  CaiHongUfsHc.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  DevicePathLib
+  IoLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiDevicePathProtocolGuid
+  gEdkiiUfsHostControllerProtocolGuid
+  gEdkiiUfsHcPlatformProtocolGuid

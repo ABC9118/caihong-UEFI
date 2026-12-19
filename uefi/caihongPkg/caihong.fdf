@@ -108,7 +108,11 @@ READ_STATUS        = TRUE
 READ_LOCK_CAP      = TRUE
 READ_LOCK_STATUS   = TRUE
 
-  INF SiliciumPkg/Sec/Sec.inf
+  # 板级 Sec（迭代 3.13 起）：上游 SiliciumPkg Sec + ABL FDT 保存
+  # （x0 捕获，0xD00DFEED 校验，Kernel 保留区 0xA8000000 落地）+ DXE
+  # handoff HOB（GUID 0x639ed802 与 FdtRamManagerLib 对接——RamManagerDxe
+  # 自动激活）。BSD，上游基座 + 自写增量；pad2-os 同设备设计参照。
+  INF caihongPkg/Sec/Sec.inf
 
   FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
     SECTION GUIDED EE4E5898-3914-4259-9D6E-DC7BD79403CF PROCESSING_REQUIRED = TRUE {

@@ -80,6 +80,9 @@
   #
   MemoryMapLib|caihongPkg/Library/MemoryMapLib/MemoryMapLib.inf
   ConfigurationMapLib|caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
+  # UFS/SCSI 栈依赖（ScsiBusDxe/ScsiDiskDxe 消费 UefiScsiLib；mu_basecore
+  # MdePkg 树保留该库——pad2-os DSC 同映射，直映射无需移植）。
+  UefiScsiLib|MdePkg/Library/UefiScsiLib/UefiScsiLib.inf
   # RamManagerLib 板级覆盖（iter3.10）：开源 FdtRamManagerLib（BSD，移植自
   # conasg/pad2-os 同设备工程）——GetUsableMemoryRanges 从 ABL 保存的 FDT
   # 发现 RAM，替代厂商 RamManagerLib（其实现消费无开源发布方的 RAM Partition
@@ -123,6 +126,16 @@
   # GOP/内存表/配置表自检 + GIC/SMMU/PCIe ECAM/TLMM/MDSS/DSI/USB/UFS/SPMI/UART
   # 只读导出；屏幕分页轮播 + 内存区原始导出（详见该模块头注释）。
   caihongPkg/Applications/CaiHongDiag/CaiHongDiag.inf
+  # 阶段 2 批 2（设备无关准备，run#33 起）：开源 UFS/SCSI 存储栈 + SPMI
+  # 按键 + 板级 Sec（ABL FDT 保存 + handoff HOB）。链上 [Components] 未覆盖
+  # 这 5 个模块（Mu 裁剪树不含 UfsPassThru/Scsi 栈），显式声明（Shell 三件套
+  # 同模式）。UefiScsiLib 消费见 [LibraryClasses] 映射。
+  MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
+  caihongPkg/Drivers/CaiHongUfsHc/CaiHongUfsHc.inf
+  caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
+  caihongPkg/Sec/Sec.inf
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。

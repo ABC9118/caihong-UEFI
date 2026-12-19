@@ -16,6 +16,9 @@
 #   与 CapsuleRuntimeDxe（DxeCapsuleLibNull）——开源零厂商依赖、vayu 在用；
 #   FvSimpleFileSystemDxe 经核实不在 Mu_Basecore 裁剪树（Mu-Silicium 亦不带），
 #   不补。
+# 迭代 3.13（阶段 2 批 2，设备无关）：开源 UFS/SCSI 存储栈（CaiHongUfsHc
+#   适配器 + UfsPassThru/ScsiBus/ScsiDisk）+ CaiHongSpmiKeys（SPMI observer
+#   只读按键）+ 板级 Sec（FDT 保存）入链——详见 evidence §W。
 
   INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
 
@@ -24,6 +27,14 @@
   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
 
   INF FatPkg/EnhancedFatDxe/Fat.inf
+
+  # 开源 UFS/SCSI 存储栈 + SPMI 按键（阶段 2 批 2；pad2-os 同设备组成
+  # 镜像）：适配器在前（发布 HC 平台协议），上游栈随派发/连接绑定。
+  INF caihongPkg/Drivers/CaiHongUfsHc/CaiHongUfsHc.inf
+  INF MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
+  INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
+  INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
+  INF caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
 
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
 

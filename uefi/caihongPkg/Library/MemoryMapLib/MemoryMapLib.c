@@ -32,6 +32,9 @@ gMemoryDescriptor[] = {
   {"IPC_ROUTER_TOP",      0x00400000, 0x00100000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate
   {"SECURITY_CONTROL",    0x00780000, 0x00007000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate
   {"QUP",                 0x00800000, 0x00300000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-live（含 0x89c000 qcom,qup_uart，evidence/16、26）
+  {"SPMI_ARB_CORE",       0x0C400000, 0x00003000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-live（SPMI arb v2；APID 映射至 +0x2000+4*I；evidence/74 + pad2-os 同设备序列）
+  {"SPMI_ARB_CFG",        0x0C42D000, 0x00001000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-live（owner 映射 @+4*I；evidence/74 SPMI arb）
+  {"SPMI_ARB_OBS",        0x0C440000, 0x00021000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-live（observer 通道 0x20*APID + 状态/数据；pad2-os 同设备序列）
   {"PRNG_CFG_PRNG",       0x010C0000, 0x0000C000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate
   {"CRYPTO0_CRYPTO",      0x01DC0000, 0x00040000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate
   {"CLK_TCSR_TCSR_REGS",  0x01F00000, 0x00100000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate

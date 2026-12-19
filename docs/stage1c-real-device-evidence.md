@@ -247,6 +247,18 @@
 - **闭合判定**：V-UEFI-10（巡游+导出宣布）live-closed ✓；V-BDS-1（Bds 链无 ASSERT 干净运行至设计终态）live-closed ✓；V-UEFI-5 rd1 部分 → rd1 活体闭合；V-PCIE-1 ECAM 部分解码故障 → 门控生效不 halt。**1C 诊断固件功能完整闭合**（v1 范围）。
 - 良性 Not Found 链（BGRT/SetupKeypad/MsBootPolicy/RamManager）全部可解释、无一 ASSERT——与静态审计（Extra 链惰性、USB 三驱动 depex 惰性）一致。
 
+## W. 批 2 设备无关落地（2026-12-19，iter3.13，run#33 构建中）
+
+pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/移植，GPL 仅作事实引用）：
+- **CaiHongUfsHc 适配器**（`Drivers/CaiHongUfsHc/`，新模块）：发布 EDKII_UFS_HOST_CONTROLLER_PROTOCOL（8 函数）+ EDKII_UFS_HC_PLATFORM_PROTOCOL（SkipHceReenable/SkipLinkStartup=TRUE 保留 ABL 链路；PreLinkStartup 清 UTRLRSR/UTMRLRSR + Hibern8 条件退出）+ 控制器设备路径；入口序列 = GDSC 导通检查 → AHB CBCR HW_CTL 解除（仅 halted 时写）→ HCE/HCS 就绪检查 → apps_smmu SMR bypass（SID 0x60，最高空闲 slot，S2CR 直写优先 + Qualcomm bypass_quirk CB 回退，Display MDSS SMR 不动）→ EBS quiesce 事件（doorbell 排空/list stop/IE=0/IS 清/SMR 恢复/**禁 CBAR 写**——HYP trap）→ UFS 4.0 唤醒（NOP→bCurrentPowerMode 查询→WLUN 0xD0 SSU PC=Active→复核 0x11）→ InstallMultipleProtocolInterfaces + ConnectController。与 pad2 适配器差异：不实现 doorbell 写守卫（bring-up 需 UFS 写；后续按其白名单模式加回）。
+- **CaiHongSpmiKeys 按键驱动**（`Drivers/CaiHongSpmiKeys/`，新模块）：SPMI arb v2 observer 只读 EXT_READL（ARB_CORE 0x0C400000/ARB_CFG 0x0C42D000/ARB_OBS 0x0C440000；APID 搜索 PPID 0x013/0x18D + owner==0；命令字 (1<<27)|((addr&0xFF)<<4)；状态 +8/数据 +0x18；超时 ~1s）；100ms 采样上升沿入队；电源→0x0D、RESIN→SCAN_UP、GPIO6 低有效→SCAN_DOWN；SimpleTextIn + 虚拟设备路径。**首读即探针**（ARB version/owner 可访问性）——SPMI XPU 类 fault 则驱动惰性返回（shawude S3910 前例纪律），不影响巡游。
+- **板级 Sec**（`Sec/`，上游基座 + 增量）：ModuleEntryPoint.S 捕获 ABL 交接 x0(FDT)/x1(load base)/x2(span)；Sec.c 保存 FDT（0xD00DFEED 校验 + 尺寸/对齐守卫，Kernel 保留区 0xA8000000 落地、1MB 容量）+ handoff HOB（GUID 0x639ed802——FdtRamManagerLib 对接，RamManagerDxe 自动激活）；其余 AArch64 文件上游原样。
+- **MemoryMapLib**：+3 行 SPMI 仲裁器 MMIO（SPMI_ARB_CORE/CFG/OBS，dt-live）。
+- **接线**：DXE.inc（适配器→UfsPassThru→ScsiBus→ScsiDisk→Keys，Bds 前）、APRIORI（存储栈派发优先，pad2 同序）、DSC [Components] 5 模块显式声明（链不编译它们）+ **UefiScsiLib|MdePkg/Library/UefiScsiLib** 映射、FDF Sec 替换为板级 Sec。
+- **UefiScsiLib 裁决记录**：ScsiBus/ScsiDisk 消费 UefiScsiLib 类；实现位于 **MdePkg/Library/UefiScsiLib**（mu_basecore 保留 ✓，edk2 上游同源 BSD）——初查 MdeModulePkg 路径 404 为子树错误；staged 的覆盖层移植副本已删除（无影子头文件风险）。
+- **寄存器映射裁决**：edk2 IndustryStandard/UfsHci.h 偏移（IS 0x20/IE 0x24/HCS 0x30/HCE 0x34/UTRLBA 0x50/UTRLBAU 0x54/UTRLDBR 0x58/UTRLRSR 0x60/UTMLDBR 0x78/UTMRLRSR 0x80）与 pad2 映射**逐字一致**——上游 UfsPassThruDxe 无需偏移翻译层，pad2 栈 inert 纯因其无适配器。
+- **预期真机验证点**（设备恢复后）：派发段无新 ASSERT；`CaiHongUfsHc: start %r` 日志；UfsPassThru 绑定 → ExtScsiPassThru → ScsiDisk BlockIo → FAT ESP 挂载；按键采样（SPMI arb 探针）；**RamManagerDxe 经 handoff HOB 自动激活**（内存图页 [2] 将反映 FDT /memory 发现）；Sec 的 FDT 保存日志。bring-up 风险：UFS 链路/XPU、SMMU bypass slot 冲突、SPMI arb XPU——均按双证纪律（halt 即证据）处理。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
