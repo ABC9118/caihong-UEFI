@@ -10,7 +10,7 @@
 
 | 项 | 值 |
 |---|---|
-| 主仓库 `caihong-woa` HEAD | `9466d0c`（已推 origin/main） |
+| 主仓库 `caihong-woa` HEAD | `52f0ed7`（已推 origin/main，即本文件所在提交） |
 | 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
 | CI | `acpi-check` run **#6 = success**（最新，因改动 acpi/** 触发）；此前 #3/#4/#5 亦绿 |
@@ -107,6 +107,8 @@
 - `gh` 不在 mingw PATH 上，须用绝对路径 `C:/Program Files/GitHub CLI/gh.exe`。
 - `git ls-remote` 私有库无凭据会尝试读 `/dev/tty` 失败；网络一律走宿主 + gh 凭据助手，或直接用 `gh api`。
 - 删除只用 `host_safe_delete`（回收站，可恢复）；**绝不**用 rm/Remove-Item。重排证据用 `git mv`（保留历史），未跟踪重复用回收站删。
+- 沙箱偶发运行时故障（`qxc-runner.exe ENOENT`、"Unable to start the local workspace shell"、`.git/objects` `insufficient permission`）→ 恢复后先查 `git log`/`status` 确认哪步真正执行过，再补做，避免重复提交；故障期间 commit/push 直接走宿主机。
+- git 凭据助手的 `!` 命令由 **cmd** 解析：`!/c/Program Files/...` 会报 `No such file or directory`，必须写 `-c 'credential.https://github.com.helper=!"C:/Program Files/GitHub CLI/gh.exe" auth git-credential'`（Windows 路径 + 双引号）。
 
 ---
 
@@ -118,3 +120,4 @@
   - 证据整理：01→76 集中 `evidence/`（80 个）、去重、44 个根目录重复副本进回收站、3 个未脱敏原件进 `_local-raw/`、MANIFEST 重算 151/151 全过、两库文档路径引用统一。
   - 删除工作区根内的 `GitHub仓库克隆/` 参考副本目录。
   - 新建本进度交接文档。
+  - 本文件首次入库并推送：`52f0ed7`（仅 docs/README，CI 无新 run，#6 仍最新绿）。
