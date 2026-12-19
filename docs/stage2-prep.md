@@ -75,7 +75,7 @@ shawude 手法（sm8750 真机验证 v35 起）：BDS/EBS 双时点读 GSNPSID(0
 ## 7. ACPI 批 1 就绪检查单（iter3.9 已落地部分）
 
 - **已就位（iter3.9，`997ef9a`+`30282f8`+`d2cf540`）**：`caihongPkg/AcpiTables/`（AcpiTables.inf + 5 骨架 AML：DSDT/MADT/FADT/GTDT/MCFG，CI acpi-check iasl 编译，签名校验 DSDT/APIC/FACP/GTDT/MCFG ✓）+ FDF/DSC 注释接线（shawude 式三行）+ CaiHongDiag **3b 页 ACPI 表协议自检验证器**（只读 LocateProtocol + LocateHandleBuffer 计数；当前预期 ABSENT，批 1 启用后应 PRESENT handles=1）。
-- **启用门（stage1c §3.4 未解除）**：内容评审——① MADT GICC UID/flags（giulia 坑①，shawude 生成正确条目，双库印证）；② FADT `HW_REDUCED_ACPI`+PSCI 标志（坑②）；③ MADT GIC ITS 条目指向 `0x17140000`（坑③；注意我方 MMIO 证据 ITS 仅前 12 字节解码——MADT 描述与 MMIO 可解码性是两件事）；④ ECAM 基址交叉核对（giulia `0x60100000` vs 我方活体 `0x60300000`，以活体为准）。
+- **启用门（stage1c §3.4 未解除）**：内容评审——① MADT GICC UID/flags（giulia 坑①，shawude 生成正确条目，双库印证）；② FADT `HW_REDUCED_ACPI`+PSCI 标志（坑②）；③ MADT GIC ITS 条目指向 `0x17140000`（坑③；注意我方 MMIO 证据 ITS 仅前 12 字节解码——MADT 描述与 MMIO 可解码性是两件事）；④ ECAM 基址交叉核对（giulia `0x60100000` vs 我方活体 `0x60300000`，以活体为准）。**run#30 活体更新**：ECAM 0x60300000 窗口 DXE 阶段仅部分解码（+0x0/+0x4 可读，+0x8 同步异常）——MADT/MCFG 描述与 MMIO 可解码性再次分离（同 ITS 教训）；PCIe 枚举纳入阶段 2 bring-up（XPU/SMMU 映射调查）。
 - **TDL 候选表说明**：MADT/GTDT/FADT/MCFG 为 `iasl -G` 结构验证产物（generic 字段占位），内容字段须按 `acpi/candidates/*.csv` 填充；DSDT.asl 当前仅 8 CPU + PCI0 占位。
 - **启用动作**（门控解除后）：取消 FDF 三行注释 + DSC 组件声明 → 构建 → 3b 页验证 PRESENT → 真机巡游不回归。
 
@@ -100,5 +100,5 @@ shawude 手法（sm8750 真机验证 v35 起）：BDS/EBS 双时点读 GSNPSID(0
 - **iter3.11（可选，纯诊断增强）**：GraphicsConsole×3 缩放（BSD，提升 Bds 文本在 3000×2120 上的可读性；诊断页自绘不受影响）；CaiHongDiag 内存表自检页自动反映新增行（表驱动，无需改代码）。
 - **批 1**（ACPI，门控未解除）：**决议：维持 §3.4 门控**——骨架 AML 为 generic 占位，无真机 UEFI dump 前嵌入无意义；giulia/shawude 坑表四项已录入 §7，设备恢复后评审一次完成 → 取消注释 → 3b 页 PRESENT 验证。
 - **批 2**（存储 + 输入 + 内存地基；**我方决议：自写 BSD 适配器路线**）：① BSD UFS HC 适配器（寄存器图事实引用 Pad2UfsHc.h；GCC 0x00177004/0x00177024 待 DT 核对）→ 激活上游 UfsPassThru/ScsiBus/ScsiDisk/Fat；② BSD SPMI observer 按键驱动（地址/极性事实引用 Pad2Keys）；③ Sec FDT 保存 + handoff HOB（BSD，移植其 Sec 子集）→ RamManagerDxe/FdtRamManagerLib 自动激活；④ 高 DDR 保留行已在 iter3.10 表内。**不移植 GPL 代码**（Renegade GPLDrivers 先例备而不用）。
-- **批 3**（USB Host 实验 + 菜单）：DWC3 强制（shawude 手法，bring-up 构建；pad2-os ADSP 属主警告先行评估）；自绘 BSD 菜单（参照其 Shelf 架构——我方 CaiHongDiag 帧缓冲渲染即菜单内核）；触摸 in-cell 无开源参照，单列难项。
+- **批 3**（USB Host 实验 + 菜单）：DWC3 强制（shawude 手法，bring-up 构建；pad2-os ADSP 属主警告先行评估）；自绘 BSD 菜单（参照其 Shelf 架构——我方 CaiHongDiag 帧缓冲渲染即菜单内核）；**PCIe ECAM/XPU 部分解码调查**（run#30 活体故障：ECAM+0x8 同步异常，与 ITS/SMMU 同批）；触摸 in-cell 无开源参照，单列难项。
 - **全程**：RAM-boot 零刷写纪律不变（pad2-os/zlj/SunUEFI 三重印证）；Windows 侧 bring-up 全程有人值守（giulia/zlj 双警告：无电源/热管理长跑会毁坏硬件）。

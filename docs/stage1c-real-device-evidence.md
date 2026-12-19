@@ -221,6 +221,23 @@
 - **修复（iter3.11 `0c807ff`，run#30）**：我方移植版 `GetUsableMemoryRanges` 入口处 `*Range=NULL; *RangeCount=0;`（EDK2 Out 参数 hygiene，覆盖全部失败路径）→ RamManagerDxe cleanup 跳过 FreePool → 优雅返回。预期：巡游正常开始，RamManagerDxe 静默 NOT_FOUND。**run#30 构建成功**（`0c807ff`；GenFfs 46=38 DRIVER+6 APP+SEC+DXE_CORE 同 iter3.10 形态；img 692224B v4+gzip，sha256 `0b4b2c8df8ed1b26d79022b91412c7da59cdcd3b02bb8731913e1dc885b2207c`；fd 4194304B，sha256 `03e87057fb04b0e677b7af7cd38180bd99a05cf1edf6eadbbefebdaa8a5f6a67`）。**待真机验证点**：巡游不回归；页 2 内存表 9 新行；RamManagerDxe 静默 NOT_FOUND（面板日志 `FdtRamManagerLib: missing handoff HOB` 后无 ASSERT）；页 3b ABSENT；iter3.8 起未执行到的 rd1/ECAM 候选窗口。
 - **iter3.10 真机副产出**：MemoryMapLib 9 新行 PEI 校验通过（屏 1 内存图实证）；GICR rd1 候选/ECAM 实验本次未执行到（halt 在其前）——run#30 后待续验。
 
+## U. 真机轮 4（2026-12-19，run#30 `0c807ff` iter3.11：ECAM halt → iter3.12 门控）
+
+用户刷入 0c807ff（run#30 产物），7 屏抓拍：
+- **iter3.11 修复活体确认** ✓：`RamManagerDxe` 加载 → `FdtRamManagerLib: missing handoff HOB` → `Error: Image at 000D1C01000 start failed: Not Found` → **派发继续**（DevicePathDxe/HiiDatabase/EmbeddedMonotonicCounter/... 依次加载）——Pool.c(730) ASSERT 消失，优雅降级路径与设计一致。
+- **巡游启动并推进**（iter3.7 排除 dp 后首次）：`== CaiHongDiag 2.5-stage1c-iter3.11 (Mu-Silicium 3aa95a7) ==`
+  - [1] GOP ALIVE；mode 3000×2120 stride 0xBB8；framebuffer 0xD5100000/0x01842F00 == Display_Reserved **MATCH**（splash 复用）。
+  - [2] 内存表全量活体打印——**iter3.10 新增行全部在场**（Cpusys_Vm/Adsp_Mhi/Global_Sync/TZ_Stat/QDSS 等 hob=1；Ramoops/MemDump 为 >4GB 地址经 32 位格式化器截断打印，行名消歧）。
+  - [3] 配置表全量；EnableMultiCoreFvDecompression=0 活体。
+  - [3b] `ACPI table protocol: ABSENT (batch-1 embedding pre-staged, content gated)` ✓ 验证器按设计工作（活体闭合）。
+  - [4] GICD/GICR rd0 导出正常；**GICR rd1 @0x171C0000 候选活体验证通过**（0x171C0000/04/10/14 全解码，word1=0x47000070 与 rd0 IIDR 同值）——候选转正。
+  - [5] **ECAM 活体实验 halt**：bus0 dev0 fn0 +0x0/+0x4 读出非 FF（部分解码，预期 RC 桥 17CB:0113），`Rd32(Addr+0x08)` 同步外部异常——`Synchronous Exception at CaiHongDiag+0x2A0C`，X8=X22=**0x60300008**（ECAM 基址+0x8）。与 ITS（run#21）同类：DT/内核活体基址 ≠ DXE 可解码窗口（部分解码）。
+  - SmBiosTableDxe 厂商协议缺席噪音（Clock/DDRInfo/ChipInfo Not Found、PlatformUpdateSMBios* Not Ready）——既有良性。
+  - RTC：`InitializeRealTimeClock: using default timezone/daylight settings` → RealTimeClockRuntimeDxe 活体运行 ✓（Null 库语义限制不变）。
+  - CHDD/CHLG 导出未达（halt 在巡游中段）。
+- **iter3.12**：ECAM 实验按双证纪律移出默认巡游（调用注释、函数保留供阶段 2 PCIe bring-up）；rd1 转正；版本 2.5-stage1c-iter3.12（run#31 构建中）。预期：巡游走完全部 8 页 → CHDD/CHLG 导出 → Bds（dp 排除）→ V-BDS-1 可测。
+- **阶段 2 bring-up 新增调查项**：PCIe ECAM 的 DXE 阶段 MMIO/XPU 部分解码机制（与 ITS/SMMU 同批调查）；SPMI/USB 等外设段仍 deferred。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

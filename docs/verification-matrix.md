@@ -58,10 +58,10 @@
 | V-UEFI-7 | uefivarstore 格式 | **未验证**（阶段 2）| 首刷不写 |
 | V-UEFI-8 | SecApp 内容 | **未导出**（阶段 2 只读）| |
 | V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
-| V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）| 证据文档 §O |
-| V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建成功，dp 已剔除 FV，待真机）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
-| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **iter3.8 打包**（RealTimeClockLib=SiliciumNullPkg Null 实现，vayu 同 pin 范式；EFI_TIME 语义待真机）| 审计 F4；run#25 |
-| V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **pre-staged**（iter3.9 `997ef9a`+`30282f8`：AcpiTables.inf + 5 骨架 AML（CI iasl 编译、签名校验通过；AML 二进制已强制跟踪）+ FDF/DSC 注释接线 + 诊断 3b 页协议自检验证器；内容门控 §3.4 未解除）| 审计 F3；stage2-prep §7；批 1 |
+| V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）；iter3.8-3.11 变更后回归：run#30 halt 于 ECAM 实验（巡游中段），**iter3.12 门控后 run#31 复验** | 证据文档 §O/§U |
+| V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建成功，dp 已剔除 FV；run#30 活体：派发段 RamManager 优雅降级后继续，推进至巡游——巡游 completion + Bds 干净退出待 run#31 iter3.12 ECAM 门控后验证）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
+| V-UEFI-11 | RTC（RealTimeClockRuntimeDxe）| **活体运行**（run#30：`InitializeRealTimeClock: using default timezone/daylight settings` 打印；EFI_TIME 语义仍 Null 库限制）| 审计 F4；run#30 |
+| V-UEFI-12 | ACPI 子系统嵌入（AcpiTableDxe/AcpiPlatformDxe/AML）| **pre-staged**（iter3.9 `997ef9a`+`30282f8`：AcpiTables.inf + 5 骨架 AML（CI iasl 编译、签名校验通过；AML 二进制已强制跟踪）+ FDF/DSC 注释接线 + 诊断 3b 页协议自检验证器；内容门控 §3.4 未解除；**run#30 真机 3b 打印 ABSENT 按设计 ✓**）| 审计 F3；stage2-prep §7；批 1 |
 | V-UEFI-13 | UEFI 变量持久化后端 | **修正**（iter3.9：emu PCD 链式生效但 Mu_Basecore@pin 无 EmuVariable FVB 提供方→读 NOT_FOUND/写失败，与 pad2-os 同形态；参考解=pad2 Pad2BootStore ESP 文件式 / SunUEFI persist 文件）| 审计 F6 修正；stage2-prep §5；批 1/2 决策 |
 
 ## F. 刷机 / 恢复（1D 门控）
@@ -95,13 +95,14 @@
 |---|---|---|---|
 | V-BOOT-1 | 合体 BOOT 链评估（SunUEFI 模式：选择器附加原厂内核后）| **未启动**（审计 F7 战略选项）| 存储/USB host 同墙下的最可行参照形态 |
 | V-STOR-1 | 内部存储访问（UFS HC 0x1D84000）| **port-ready（iter3.10 修正）**（上游栈 @pin 存在 ✓；**pad2-os 树内无 HC 适配器模块——其 UfsPassThru 栈 inert，实证路径=raw MMIO 探针**；我方批 2 = 自写 BSD 适配器，寄存器图事实引用 Pad2UfsHc.h；剩 GCC 0x00177004/0x00177024 DT 核对 + 真机验证）| 审计 F7 修正（iter3.9）；stage2-prep §2 |
+| V-PCIE-1 | PCIe ECAM 窗口 DXE 阶段可解码性 | **活体故障**（run#30：bus0 dev0 fn0 +0x0/+0x4 部分解码非 FF（预期 RC 桥 17CB:0113），+0x8 同步外部异常 X8=0x60300008；iter3.12 移出巡游）| 证据 §U；audit F13；阶段 2 bring-up（XPU/SMMU 映射调查，与 ITS/SMMU 同批）|
 | V-USBH-1 | UEFI USB Host（Xhci 初始化）| **candidate**（shawude SM8750 开源解法：BDS/EBS 强制 DWC3 Host——GCTL[13:12]=1 + QSCRATCH_HS_PHY_CTRL 清 Device 强制位 + DSDT PNP0D10，Windows 原生 USBXHCI 接管；**pineapple QSCRATCH 地址链已闭合**：内核 dwc3-msm-core.c `QSCRATCH_REG_OFFSET=0xF8800` → QSCRATCH 0x0A6F8800，HS_PHY_CTRL=0x0A6F8810 = shawude sm8750 值，同 IP 布局）| 审计 F7；bring-up MMIO 写，不适用 1C 只读纪律；pad2-os 警告 USB 会话需认证 ADSP 固件 |
 | V-INPUT-1 | 触摸输入（主=NT36532 in-cell/DSI，stage1a 活体已证「novatek 全活体」；Goodix GT9916S DT status=disabled + trusted-touch pVM 配置）| **pending**（in-cell DDIC 触摸无开源 UEFI 参照，阶段 2+ 难项）| 审计 F8 更正（iter3.9）；stage2-prep §3 |
-| V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 活体实验 | **pending**（iter3.8 run#25 打包；rd1 候选=giulia stride 0x40000 证据，ECAM 基址=内核活体验证；DXE 解码均未验证，halt 即证据）| 证据 §Q；双证纪律适用 |
+| V-UEFI-14 | GICR rd1 @0x171C0000 + ECAM @0x60300000 | **rd1 活体闭合**（run#30：全字解码无异常，候选转正）；**ECAM 活体故障→移出巡游**（+0x8 同步异常 X8=0x60300008，窗口部分解码；iter3.12 门控）| 证据 §U；audit F13 |
 | V-STOR-2 | 开源 UFS 链组成就绪（UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + DiskIo/Partition/Fat 已在链）| **ready**（静态核实；激活=批 2，license 裁决先行）| stage2-prep §2 |
 | V-INPUT-2 | SPMI observer 按键输入（音量/电源，只读 EXT_READL）| **port-ready**（pad2-os Pad2Keys 规格+地址表+极性设备实测；GPL-2.0）| stage2-prep §3；组 D 按键上游 |
 | V-MEM-1 | MemoryMapLib 表 DT carved 区完备性 | **iter3.10 补齐**（cpusys_vm/adsp_mhi/global_sync/tz_stat/qdss/mpss_dsm×2 7 行 dt-live + ramoops/mem_dump 2 行 dt-candidate；HYP 0xE00000 三证：本机 DT+giulia 同 SoC 表+活体表；pad2-os HYP 0x1200000 对本机错误且与 cpusys_vm 重叠）| 证据 §S；pad2-os 逐行比对 |
-| V-RAM-1 | RamManagerDxe 重纳入（FdtRamManagerLib 开源替代）| **iter3.11 修复**（run#29 真机：优雅路径打印 missing HOB 后被上游 ManageRam 未初始化局部指针 FreePool 崩溃——DxeCore Pool.c(730) ASSERT；根因=失败路径 Out 参数未写，pad2-os 永不暴露该路径；iter3.11 我方移植版出参入口初始化 NULL，run#30 验证）| 证据 §T；audit F12 |
+| V-RAM-1 | RamManagerDxe 重纳入（FdtRamManagerLib 开源替代）| **活体闭合**（run#30：`missing handoff HOB` → `start failed: Not Found` → **派发继续**，无 ASSERT——iter3.11 修复实证）| 证据 §T/§U；audit F12 |
 
 ## 使用说明
 
