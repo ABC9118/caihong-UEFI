@@ -130,6 +130,13 @@ GetUsableMemoryRanges (
     return EFI_INVALID_PARAMETER;
   }
 
+  /* Out-param hygiene (iter3.11)：所有失败路径必须把调用方指针留 NULL。
+   * 上游 RamManager.c ManageRam 的 cleanup 对未初始化局部 MemoryRange 做
+   * FreePool（run#29 真机 ASSERT [DxeCore] Pool.c(730) 根源，evidence §T）；
+   * pad2-os 因其 Sec 恒提供 handoff HOB 而从未走过此失败路径。 */
+  *Range      = NULL;
+  *RangeCount = 0;
+
   Hob = GetFirstGuidHob (&mPad2HandoffGuid);
   if (Hob == NULL || GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (Handoff)) {
     DEBUG ((DEBUG_ERROR, "FdtRamManagerLib: missing handoff HOB\n"));

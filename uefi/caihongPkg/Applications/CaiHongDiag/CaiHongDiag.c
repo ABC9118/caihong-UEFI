@@ -25,6 +25,10 @@
 // 迭代 3.8（交叉比对审计）：GICR rd1 @0x171C0000 按 giulia 同 SoC 硬件表
 //   stride 0x40000 恢复为活体候选（候选未验证，halt 即证据）；ECAM 枚举恢复
 //   为活体实验（基址内核活体验证，DXE 解码未验证）。
+// 迭代 3.11（run#29 真机）：RamManagerDxe 重纳入暴露上游 ManageRam 失败路径
+//   缺陷（未初始化局部指针 FreePool → DxeCore Pool.c(730) ASSERT）——我方移植
+//   版 FdtRamManagerLib 出参入口初始化 NULL 修复；MemoryMapLib 9 新行真机通过
+//   PEI 校验（内存图 dump 实证）。
 // 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）+ ACPI 协议自检（3b）→
 // 安全段已验证寄存器（GICD/GICR rd0 + rd1 候选）→ ECAM 活体实验 →
 // 暂缓标记页（外设段）→ 结束页 + CHDD/CHLG 导出。
@@ -54,7 +58,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.5-stage1c-iter3.9"
+#define DIAG_VERSION  "2.5-stage1c-iter3.11"
 
 //
 // 导出区（证据 dt-live）：
