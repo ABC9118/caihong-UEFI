@@ -1,4 +1,4 @@
-﻿/** @file
+/** @file
   LZMA Decompress interfaces
 
   Copyright (c) 2009 - 2018, Intel Corporation. All rights reserved.<BR>
