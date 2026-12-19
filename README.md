@@ -36,6 +36,7 @@
 
 ## 当前文档
 
+- [进度与交接备忘（PROJECT-STATE）](docs/PROJECT-STATE.md) — 当前状态、环境约束、项目铁律、待办；接续开发先读这份
 - [适配路线图](docs/roadmap.md)
 - [硬件摘要](docs/hardware-baseline.md)
 

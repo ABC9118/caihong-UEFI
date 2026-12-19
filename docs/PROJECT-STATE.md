@@ -1,0 +1,120 @@
+# caihong WOA · 进度与交接备忘（PROJECT-STATE）
+
+> **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
+> **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
+> **最后更新**：2026-12-19 CST（阶段 1B 已推 + 证据库整理完成）
+
+---
+
+## 0. 当前进度速览（以 git / CI 为准，勿信文档里的“未提交”字样）
+
+| 项 | 值 |
+|---|---|
+| 主仓库 `caihong-woa` HEAD | `9466d0c`（已推 origin/main） |
+| 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
+| 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
+| CI | `acpi-check` run **#6 = success**（最新，因改动 acpi/** 触发）；此前 #3/#4/#5 亦绿 |
+| 阶段 | 0 完成；1A 7/9；1B 部分完成（编译绿灯）；**1C 文档已成稿、代码未建**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
+| 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；两库文档引用加 `evidence/` 前缀；`MANIFEST.sha256` 重算为 151 条**自校验全过** |
+
+一句话：**仍是只读调研 + 静态 ACPI 骨架阶段，无任何可启动产物；1C（诊断 UEFI 覆盖层）是唯一“有方案没落地”的前沿。**
+
+---
+
+## 1. 环境与工具约束（用户交代，务必遵守）
+
+### 1.1 GitHub 网络
+- **沙箱与宿主机直连 github.com 都超时**。所有 git/gh 网络命令必须带 `HTTPS_PROXY=http://127.0.0.1:7890`（HTTP 同理）。
+- 该代理是**宿主机回环**、`gh` 凭据也在**宿主账户**里 → `ls-remote / fetch / push / gh` **只能在宿主机执行**（沙箱内 127.0.0.1 不是宿主回环）。
+- `gh` CLI：`C:\Program Files\GitHub CLI` 下 `gh.exe`（正确路径 `C:\Program Files\GitHub CLI\gh.exe`，v2.108.0），已登录 **ABC9118**（keyring，scopes `repo`/`workflow`/`read:org`/`gist`，token 自动刷新）。
+- **git 全局 credential helper 未配置**，且不要改全局配置。推送用一次性助手：
+  ```
+  git -c 'credential.helper=!"C:/Program Files/GitHub CLI/gh.exe" auth git-credential' -c safe.directory='*' push origin main
+  ```
+  并加 `GIT_TERMINAL_PROMPT=0`、`export HTTPS_PROXY=http://127.0.0.1:7890`。
+
+### 1.2 Windows 沙箱内跑 git 的坑
+- 每个新 shell 的 `HOME`/`USERPROFILE` 会回到 `C:\Users\ABC32`，git 读父目录触发**越界拦截**（`SANDBOX_DIRECTORY_ACCESS_REQUIRED`，blocked path `\??\C:\Users\ABC32`）。
+- 解法：把 `HOME`、`USERPROFILE`、`GIT_CONFIG_GLOBAL`、`GIT_CONFIG_SYSTEM` 重定向到工作区内（用一个空配置文件，如 `.git-cfg-empty`），并 `export GIT_CONFIG_COUNT=0` 或显式给 key/value；必要时 `--git-dir`/`-C` 指定。
+- `find` / 多命令链 / `git status`（会写 index.lock）易触发拦截 → 拆成单条命令、用绝对路径、加 `--no-optional-locks` 更稳。
+- 已封装 `scripts/gitw.sh`（沙箱专用，未入库）：`bash scripts/gitw.sh -C <repo> <git子命令>`。宿主机跑网络命令时**不要**用它（会覆盖宿主 HOME），改用干净环境 + `unset GIT_CONFIG_*`。
+
+### 1.3 工作区布局
+- `C:\Users\ABC32\caihong-woa-readonly\` **本身 = `caihong-woa-info`** 工作副本（根目录自带 `.git`，remote 指向 info 库）。
+- `...\release-repo\` = 主仓库 `caihong-woa` 工作副本（自带 `.git`，被 info 库 `.gitignore` 排除）。**本文件就在这里的 `docs/`。**
+- ~~`...\GitHub仓库克隆\`~~ 曾是 origin 基线只读参考副本，**已于 2026-12-19 删除**（回收站可恢复）。输出目录改为直接写进 `release-repo/` 对应位置。
+- 本地只读工作目录还有：`device-readonly/`、`legacy-attachments/`（非编号归档）、`_local-raw/`（未脱敏原件，gitignore）、`caihong-device-tree.tar`（原始含序列号，gitignore）、`caihong-device-tree-redacted.tar`（入库）。
+- 本地 ADB：`C:\Users\ABC32\Downloads\tools\adb.exe`（1.0.41 / 36.0.0-13206524），采集时 `u:r:ksu:s0`、Enforcing、`ro.debuggable=0`、`ro.secure=1`、`ro.build.type=user`。
+
+---
+
+## 2. 项目原则与铁律（用户反复强调，不可违背）
+
+1. **硬件证据优先于系统属性**：机型以 DT model/总线证据为准；改写属性 `OPD2513 / OP6547L1` 不作机型依据。
+2. **路线**：静态 ACPI 先行 + Mu-Silicium 诊断 UEFI 跟进 + 真机 PE 门控；**并行** Gunyah guest 只读调研；阶段 1B 不锁死二选一。
+3. **一切编译走 GitHub Actions**：本地/VM 一律不装 `iasl`、不跑构建；Actions 内用官方源、**不换镜像**（仅下载 Release 资产可用镜像加速）。
+4. **只读优先、写操作逐项授权**：不刷 `boot/vendor_boot/dtbo/uefi/vbmeta`、不压缩 `userdata`、不新建 Windows 分区、不无人值守测试 UEFI/Windows（首次真机必须有人值守 + 备 9008/EDL 救砖）。
+5. **候选 ≠ 事实**：字段标 `dt-live / dt-candidate / uefi-gate / excluded / evidence-conflict`，禁止把 DT 值直接写成最终 AML。
+6. **不同 SoC/GPU 的驱动不搬**：参考仓库只借方法与风险清单，不搬 AML/偏移/驱动。
+7. **证据与代码分离 + 脱敏**：原始日志进 info 库并脱敏；发布库只放策展摘要与 CSV 快照。大文件不入库。
+8. **编号即证据链**：`evidence/` 里 `01→76` 只追加、**不重排既有编号**；整理只做集中存放与去重。
+9. **推送纪律**：**未明确说“推”之前不推送**（本轮用户已对两库明确授权，已推）。
+
+---
+
+## 3. 已确立的硬事实（已冻结，可直接复用）
+
+### 3.1 方法论（最值钱的两条）
+- **GIC ID = DT 原始 SPI + 32**：仅适用于 DT `interrupts` 第一单元为 0 的 SPI；已用 UFS(265→297)/USB(133→165)/TSENS1(507→539,641→673)/Gunyah RM(928/929→960/961)/GPU(300→332)/MDSS(83→115) 六处验证。**PPI / MSI / GPIO 不适用**；PCIe MSI 由 ITS 分配（Wi-Fi 为 `ITS-MSI 524288+`）。
+- GICR stride `0x40000` 已由 DT 字节闭合（8×0x40000=0x200000），但**仍是 UEFI 层门槛**，未验。
+
+### 3.2 关键资源（详见 docs/acpi-resource-map.md 与 evidence/63,64,65,74）
+- SoC SM8650/Pineapple；CPU 2×A520 + 5×A720 + 1×X4（MIDR 0xd80/0xd81/0xd82），MPIDR `0x000…0x700`，`enable-method=psci`。
+- GICv3：GICD `0x17100000/0x10000`、GICR `0x17180000/0x200000`、ITS `0x17140000/0x20000`。
+- PCIe0 启用（ECAM `0x60100000`），PCIe1 `disabled` 排除；UFS `1d84000.ufshc`；USB `a600000.dwc3`；GPU Adreno 750v2 `3d00000`。
+- 面板 `csot_nt36532_2120_3000_dual_dsc_144hz` 3000×2120；触摸 NT36532 SPI；音频 WCD939x + 6×AW882xx；Wi-Fi WCN7850(17CB:1107)/BT5.4。
+- 存储 GPT：`sda`≈483 GiB（`sda14 userdata` 457.8 GiB）、`sde`≈3.9 GiB（A/B 槽、`boot_b=sde48`、`dtbo_b=sde52`、`uefi_a/b`、`hyp_a/b`、`pvmfw_a/b`、`vm-bootsys_a/b`）、`sdf` 572 MiB。
+
+---
+
+## 4. 未闭环 / 待办（按优先级）
+
+1. **脱敏链路修复（转公开前必做，优先级最高）**
+   - 现状：`caihong-woa/acpi/resource-map.csv` 第 2 行（`/chosen/bootargs`）含**未脱敏真实设备序列号**及 `oplus.avbkeysha256`、`oplusboot.prjname`，已在 GitHub 私有库上。
+   - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
+   - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
+2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
+3. **启动 1C**：建 `release-repo/uefi/caihongPkg` 覆盖层 + `.github/workflows/build-uefi.yml`（仅诊断镜像：串口/文件日志、GOP、UEFI Shell、内存地图、PSCI/CPU/GIC/定时器；产物 `Mu-caihong-*.img/.elf` 标“未验证、禁止直接刷入”）+ 反编译/校验摘要进 CI。方案见 `docs/stage1c-uefi-diagnostic-plan.md`。
+4. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
+5. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
+6. **LICENSE / 版本策略**：两库都还没有；发 Release 前补。
+
+---
+
+## 5. 本文件如何被使用（给未来的我）
+
+- **汇报进度前**：先更新 §0 速览、§4 待办（勾选/推进）、§7 变更日志，再提交并推 GitHub。
+- 用户新交代的注意事项/约束 → 进 §1 或 §2。
+- 已冻结的硬件事实 → 进 §3（细节仍写各 evidence/ 编号与 docs 专门文档，本处只留指针）。
+- 若发现文档正文的“未提交/待推”标注与 `git log`/CI 冲突，**以 git/CI 为准**，并顺手修正该文档。
+
+---
+
+## 6. 踩坑记录（避免重造轮子）
+
+- 沙箱 `git status` 会写 `.git/index.lock` → 触发越界拦截；只读用 `--no-optional-locks` + 重定向 HOME。
+- 宿主 shell 会**继承会话内 export 的 `GIT_CONFIG_*`** → 跑 git 前先 `unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 ... GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM`，否则报 `missing config key GIT_CONFIG_KEY_0`。
+- `gh` 不在 mingw PATH 上，须用绝对路径 `C:/Program Files/GitHub CLI/gh.exe`。
+- `git ls-remote` 私有库无凭据会尝试读 `/dev/tty` 失败；网络一律走宿主 + gh 凭据助手，或直接用 `gh api`。
+- 删除只用 `host_safe_delete`（回收站，可恢复）；**绝不**用 rm/Remove-Item。重排证据用 `git mv`（保留历史），未跟踪重复用回收站删。
+
+---
+
+## 7. 变更日志
+
+- **2026-12-19**：
+  - 推送主仓库文档领先：`71c82f1`（stage1c/stage2 只读方案 + 上游源审计）、`9466d0c`（docs 引用改 evidence/ 布局，CI #6 绿）。
+  - 推送 info 库：`d02747a`（新证据 66–76 + 9 采集脚本）、`60c6382`（编号证据整理）。
+  - 证据整理：01→76 集中 `evidence/`（80 个）、去重、44 个根目录重复副本进回收站、3 个未脱敏原件进 `_local-raw/`、MANIFEST 重算 151/151 全过、两库文档路径引用统一。
+  - 删除工作区根内的 `GitHub仓库克隆/` 参考副本目录。
+  - 新建本进度交接文档。
