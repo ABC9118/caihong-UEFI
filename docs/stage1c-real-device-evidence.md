@@ -210,7 +210,7 @@
 - **Sec 源码确认**：Pad2PreserveAblFdt（0xD00DFEED 校验 + 容器 CopyMem + 容量/对齐守卫）+ handoff HOB + Pad2Mark/Trace；giulia 补丁亦示「publish bootloader-provided device tree」——FDT 保存为同设备/同 SoC 双工程共识。
 - **basecore 补丁清单**（basecore-menu.patch 16 文件 + mu-menu.patch 5 文件）：PrePiLib AllocateCodePages、DxeMain/Dispatcher 全文件替换（注入 Pad2DxeTrace）、GraphicsConsole ×3 缩放（BSD）、BootManagerLib/BootManagerMenuApp 替换（Shelf 菜单，GPL）、UsbBus.h TPL_NOTIFY→TPL_CALLBACK、AuthVariableLib 运行时写拒绝（EfiAtRuntime→WRITE_PROTECTED）、定时器库追踪。stage-2 移植参照。
 - **变量存储**：AuthVariableLib 补丁 + Pad2BootStore 文件式——与我方 F6 结论一致（无 NV FVB 提供方）。
-- **iter3.10**：代码已提交推送（MemoryMapLib 9 行 + RamManagerDxe 重纳入 + FdtRamManagerLib 移植 + DSC 库覆盖 + APRIORI 排序 + FDF 打包），**run#29 构建中**；预期 GenFfs 46（DRIVER 38）。
+- **iter3.10**（`6a92373`，**run#29 构建成功**）：MemoryMapLib 9 行 + RamManagerDxe 重纳入 + FdtRamManagerLib 移植 + DSC 库覆盖 + APRIORI 排序 + FDF 打包。构建地面真值：GenFfs 46 = 38 DRIVER（含 RamManagerDxe GUID F4C010C0）+ 6 APP + SEC + DXE_CORE；FdtRamManagerLib 编译链接 ✓；dp 仍未打包（GenFfs=0）；无编译错误。.img 692224B = boot v4 头 + gzip FD（sha256 见交付记录）；.fd 4194304B。**真机预期**：1C 行为与 run#28 一致（RamManagerDxe 优雅 NOT_FOUND 无副作用）；诊断页内存表自检自动反映新增 9 行。
 
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
