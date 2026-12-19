@@ -8,8 +8,11 @@
 
 [Defines]
   INF_VERSION                    = 0x00010005
-  BASE_NAME                      = Sec
-  FILE_GUID                      = 9AFFB503-E643-4141-8B90-17E8588B1D35
+  # BASE_NAME/FILE_GUID 故意不同于上游 SiliciumPkg/Sec：GenFds error 0011
+  # 不允许同 BaseName+FILE_GUID 模块共存（run#33 构建失败实证；上游 Sec
+  # 仍由组件链编译但永不打包，FDF 仅引用本板级 Sec）。
+  BASE_NAME                      = CaiHongSec
+  FILE_GUID                      = 6F1A4B32-9C5E-4D7A-8B3C-2E9D5A1F4C73
   MODULE_TYPE                    = SEC
   VERSION_STRING                 = 1.0
 
