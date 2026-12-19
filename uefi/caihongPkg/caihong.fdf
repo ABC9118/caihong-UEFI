@@ -73,6 +73,10 @@ READ_LOCK_STATUS   = TRUE
 
   !include QcomPkg/Extra.fdf.inc
 
+  # 板级只读诊断驱动（迭代 2）：放 FV 末尾，depex=TRUE 使其在
+  # SimpleFbDxe/控制台之后自动运行（v1 无输入通道，不依赖 Shell/键盘）。
+  INF caihongPkg/Applications/CaiHongDiag/CaiHongDiag.inf
+
 [FV.FVMAIN_COMPACT]
 FvAlignment        = 8
 ERASE_POLARITY     = 1

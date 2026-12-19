@@ -132,6 +132,8 @@
 - 本 harness 控制台为 GBK：UTF-8 文件里的中文在 Select-String/Get-Content 输出中显示为乱码（δ�/���），**文件本身 UTF-8 有效**；判读用 `[System.IO.File]::ReadAllText` 等 .NET API，不要凭控制台输出判定编码。
 - PowerShell 5.1 双引号字符串内 `"$i:"` 被解析为驱动器限定变量（报"无效的 ':'…使用 ${} 限定符"）；循环拼接用 `"${i}"` 或 `"$($i)"`。
 - build-uefi 迭代节奏：run#1 缺 .dec → run#2 F001 Shell 未入 DSC 组件 → run#3 DSC 组件带 INF 前缀 → **run#4（`1061cb6`）RELEASE_CLANGPDB 全绿**；每轮约 3 分钟（克隆+子模块+venv+全量编译+GenFv+payload），故障定位快。
+- v1 诊断固件**无输入通道**（USB 主机/XHCI、GENI 串口、触摸初始化均为厂商二进制专属）→ 诊断组件设计为 **depex=TRUE 开机自动运行 + FV 末尾排序**（SimpleFbDxe/控制台之后），输出走屏幕分页轮播 + 保留内存区原始导出（Display_Reserved 尾部 CHDD / UEFI_Log 区 CHLG），不依赖 Shell 交互、串口或存储。
+- GitHub Actions `with: path:` **不展开 `$RUNNER_TEMP`**（字面量匹配不到文件）→ 用 `${{ runner.temp }}` 表达式；`$RUNNER_TEMP` 只在 `run:` shell 上下文有效。
 
 ---
 
@@ -155,3 +157,4 @@
   - 用户直接提供 GitHub PAT → `gh auth login --with-token` 入本机 gh，`git credential approve` 入 GCM；推送/API/dispatch 恢复正常（令牌不回显、不入库）。PAT scope 实测：repo（推送成功）+ workflow（dispatch 成功）+ logs/read（日志读取成功）；缺 checks:read（annotations 403，无碍）。
   - **1C 首次构建全绿**：run#4（head `1061cb6`）RELEASE_CLANGPDB，`SILICIUM_UEFI.fd size: 4194304 bytes`（恰 4MiB，≤5MiB uefi 分区校验通过），`Mu-caihong-0.bin` sha256 `1faa8a228a3b47d28cbb8ab7a85b18a8d4c2646d9978479cf6175c239a2ec922`，artifact `Mu-caihong-diagnostic-1061cb69ae2395884ef242f151e412679bd2fb83.zip`（974KB，LZMA 压缩正常）。开源-only 骨架端到端编译通过（含 Shell 三件套、SimpleFb、我们的 MemoryMapLib/ConfigurationMapLib）。小跟进：workflow 的 BUILDLOG artifact 路径未命中（warn 级，非阻塞）。
   - **1A 收尾（9/9）**：新增 `docs/stage1a-sm8650-hardware-inventory.md`（PMIC 全型号表、按键三通道精确映射 pwrkey/resin/pm8550-GPIO6、SMMU 5 实例全景 + 9 个 QTB stream 表 + 设备 stream、显示面板完整时序/DSC/DFPS/KTZ8866 双路 BL、触摸双控制器互斥结构 + Trusted Touch VM GPIO 清单、BT=UART H4+btqca+HAMILTON 固件+GPIO16/17、音频 LPASS 宏地址表（ACIPA 输入）、pogo folio、Q2SPI、NFC）；`acpi/candidates/iort-candidate-fields.csv` 追加 QTB/GPU stream/ubwcp/cam/sde 行。
+  - **1C 迭代 2 落地**（本批提交已推 main，run#5 验证中）：`caihongPkg/Applications/CaiHongDiag` 只读诊断驱动（开机自动运行设计见 §6 新坑位；GOP/帧缓冲自检、内存/配置映射表运行时自检、GIC/GICR/ITS/SMMU/PCIe ECAM/TLMM/MDSS/DSI/USB/UFS/SPMI/UART 原始导出；屏幕分页轮播 + CHDD/CHLG 双内存导出）；workflow 增 `target` 输入（RELEASE/DEBUG）+ BUILDLOG artifact 路径修复（`${{ runner.temp }}`）。寄存器窗口基址全部来自 1A 提取（dt-live/dtbo 标注）。

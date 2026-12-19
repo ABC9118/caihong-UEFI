@@ -6,6 +6,11 @@ name: build-uefi
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: '构建目标：RELEASE（默认）或 DEBUG（DEBUG 启用帧内日志通道 FrameBufferSerialPortLib）'
+        required: false
+        default: 'RELEASE'
 
 permissions:
   contents: read
@@ -27,15 +32,17 @@ jobs:
             ca-certificates
 
       - name: Build diagnostic UEFI (Mu-Silicium pinned commit)
-        run: bash uefi/scripts/build.sh "$RUNNER_TEMP/work" RELEASE
+        run: bash uefi/scripts/build.sh "$RUNNER_TEMP/work" "${{ github.event.inputs.target }}"
 
       - name: Name artifacts with short SHA
         run: |
           sha="${GITHUB_SHA::7}"
+          tgt="${{ github.event.inputs.target }}"
+          [ -z "$tgt" ] && tgt="RELEASE"
           work="$RUNNER_TEMP/work/uefi"
-          cp "$work/Mu-caihong-0.bin" "Mu-caihong-diagnostic-$sha.fd"
-          sha256sum "Mu-caihong-diagnostic-$sha.fd" | tee "Mu-caihong-diagnostic-$sha.fd.sha256"
-          cp "$work/Build/caihongPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd" "SILICIUM_UEFI-$sha.fd"
+          cp "$work/Mu-caihong-0.bin" "Mu-caihong-diagnostic-$sha-$tgt.fd"
+          sha256sum "Mu-caihong-diagnostic-$sha-$tgt.fd" | tee "Mu-caihong-diagnostic-$sha-$tgt.fd.sha256"
+          cp "$work/Build/caihongPkg/${tgt}_CLANGPDB/FV/SILICIUM_UEFI.fd" "SILICIUM_UEFI-$sha-$tgt.fd"
 
       - name: Provenance summary (pinned upstream commit + overlay digest)
         run: |
@@ -57,12 +64,17 @@ jobs:
             echo "- 从未在真机构建/启动/刷写；所有值带证据状态标注（见 uefi/caihongPkg/README.md）。"
             echo "- **禁止直接刷入**。fastboot boot / flash 属阶段 2，需单独授权（docs/stage1c-uefi-diagnostic-plan.md §4）。"
             echo "- v1 缺口：面板初始化、USB/XHCI、UFS、串口、触摸等链路依赖厂商二进制驱动，本镜像故意不含。"
+            echo "- 诊断驱动 CaiHongDiag（depex=TRUE，FV 末尾）开机自动运行：GOP/帧缓冲自检、"
+            echo "  内存映射与配置映射表运行时自检、GIC/GICR/ITS、SMMU(apps/kgsl/ubwcp)、PCIe ECAM 枚举、"
+            echo "  TLMM/MDSS/DSI/USB/UFS/SPMI/UART 只读导出；屏幕分页轮播摘要（约 14 秒）。"
+            echo "  完整原始导出：Display_Reserved+0x1C00000（magic CHDD）；摘要：UEFI_Log 区（magic CHLG）。"
+            echo "  v1 无输入通道（USB 主机/串口/触摸均为厂商二进制专属）——设计为自动运行，无需按键。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload diagnostic FD artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Mu-caihong-diagnostic-${{ github.sha }}
+          name: Mu-caihong-diagnostic-${{ github.sha }}-${{ github.event.inputs.target }}
           if-no-files-found: error
           path: |
             Mu-caihong-diagnostic-*.fd
@@ -77,6 +89,6 @@ jobs:
           name: Mu-caihong-diagnostic-buildlog-${{ github.sha }}
           if-no-files-found: warn
           path: |
-            $RUNNER_TEMP/work/uefi/Build/BUILDLOG_caihongPkg.txt
-            $RUNNER_TEMP/work/uefi/Build/caihongPkg/RELEASE_CLANGPDB/BUILD_REPORT*
+            ${{ runner.temp }}/work/uefi/Build/BUILDLOG_caihongPkg.txt
+            ${{ runner.temp }}/work/uefi/Build/caihongPkg/*/BUILD_REPORT*
           retention-days: 30

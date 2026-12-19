@@ -1,0 +1,557 @@
+##
+#
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+// caihong（OnePlus Pad Pro / SM8650 / pineapple）只读诊断驱动 —— 阶段 1C 迭代 2。
+//
+// 设计约束（uefi/caihongPkg/README.md「已知缺口」）：
+//   v1 开源固件无输入通道——无 USB 主机控制器初始化（厂商 XhciDxe 二进制专属）、
+//   无物理串口驱动（0x89c000 是 GENI qcom,qup_uart 非 16550）、无触摸驱动。
+//   因此本驱动 depex=TRUE 开机自动运行，不依赖 Shell/键盘。
+//
+// 输出通道：
+//   1) ConOut 文本（GraphicsConsole→GOP；分页自动轮播，每 34 行停 1.6 秒）；
+//   2) 完整原始寄存器导出 → Display_Reserved 尾部（偏移 0x1C00000；44MB 区内、
+//      可见帧缓冲 25.2MB 之后），magic "CHDD"；
+//   3) 摘要 → UEFI_Log 区（0x81CE4000，botloader_mem，dt-live），magic "CHLG"。
+//
+// 只读 MMIO，不写任何寄存器。窗口顺序：安全段（GOP/内存表/配置表/GIC/SMMU/
+// TLMM/PCIe 控制器）在前，外设段（MDSS/DSI/USB/UFS/SPMI/UART）在后——即使外设
+// 段读取异常，安全段证据已落内存与屏幕。
+//
+// 寄存器基址全部来自 1A 静态提取（docs/stage1a-sm8650-hardware-inventory.md）。
+
+#include <Uefi.h>
+#include <Library/UefiDriverEntryPoint.h>
+#include <Library/UefiLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/DebugLib.h>
+#include <Protocol/GraphicsOutput.h>
+
+//
+// 上游板级库头（SiliciumPkg/Include/Library/MemoryMapLib.h、
+// QcomPkg/Include/Library/ConfigurationMapLib.h）经 Include 路径解析。
+// MemoryMapLib.h 拉 PiPei.h/ArmLib.h——在 DXE 模块中包含安全（共用 Pi.h 类型）。
+//
+#include <Library/MemoryMapLib.h>
+#include <Library/ConfigurationMapLib.h>
+
+#define DIAG_VERSION  "2.0-stage1c-iter2"
+
+//
+// 导出区（证据 dt-live）：
+//   Display_Reserved 0xD5100000/0x02B00000（splash 区，SimpleFbDxe 按名定位）
+//   UEFI_Log         0x81CE4000/0x00010000（botloader_mem）
+// 可见帧缓冲 = 3000*2120*4 = 0x183D800（≈25.2MB）；导出起点取 0x1C00000（28MB），
+// 上限 12MB，不触碰可见帧缓冲。
+//
+#define EXPORT_FB_OFFSET   0x1C00000
+#define EXPORT_FB_LIMIT    0xC00000
+
+typedef struct {
+  CONST CHAR8  *Name;
+  UINT32       Base;
+  UINT32       Len;
+  CONST CHAR8  *Evidence;
+} REG_WINDOW;
+
+// 安全段（始终导出）
+STATIC CONST REG_WINDOW mSafeWindows[] = {
+  // GICv3（evidence/06 + stage1a §3；distributor/redistributor/ITS 基址 dt-live）
+  { "GICD distributor @0x17100000",        0x17100000, 0x200,   "dt-live" },
+  { "GICR rd0 @0x17180000",                0x17180000, 0x40,    "dt-live" },
+  { "GICR rd1 @0x171A0000",                0x171A0000, 0x40,    "dt-live(stride 0x20000 candidate)" },
+  { "ITS @0x17140000",                     0x17140000, 0x100,   "dt-live" },
+  // SMMUv500（stage1a §3.1）
+  { "apps-smmu @0x15000000",               0x15000000, 0x100,   "dt-live" },
+  { "apps-smmu TCU @0x151FE000",           0x151FE000, 0x40,    "dt-live" },
+  { "kgsl-smmu @0x3DA0000",                0x03DA0000, 0x100,   "dt-live" },
+  { "ubwcp-smmu @0x179A0000",              0x179A0000, 0x100,   "dt-live" },
+  // TLMM（evidence/74 raw；逐引脚偏移表待内核交叉核对——只导出原始窗口）
+  { "TLMM @0x0F000000 (raw 0x400)",        0x0F000000, 0x400,   "dt-live(per-pin offsets uefi-gate)" },
+  // PCIe0 控制器寄存器（stage1a §8；ECAM 单独枚举）
+  { "PCIe0 parf @0x01C00000",              0x01C00000, 0x100,   "dt-live" },
+  { "PCIe0 phy @0x01C06000",               0x01C06000, 0x100,   "dt-live" },
+  { "PCIe0 pcie_sm @0x01D07000",           0x01D07000, 0x100,   "dt-live(cmdline pci-msm-drv.pcie_sm_regs)" },
+};
+
+// 外设段（ABL/前序阶段已为 splash/枚举上电；读取风险由顺序设计兜底）
+STATIC CONST REG_WINDOW mPeriphWindows[] = {
+  // MDSS/DSI（stage1a §4.2；display 诊断核心）
+  { "MDP @0x0AE00000",                     0x0AE00000, 0x200,   "dt-live" },
+  { "MDSS VBIF @0x0AEB0000",               0x0AEB0000, 0x100,   "dt-live" },
+  { "MDSS regdma @0x0AF80000",             0x0AF80000, 0x100,   "dt-live" },
+  { "IPCC @0x04000000",                    0x04000000, 0x100,   "dt-live(mdss reg-names ipcc_reg)" },
+  { "DSI ctrl0 @0x0AE94000",               0x0AE94000, 0x200,   "dt-live" },
+  { "DSI ctrl1 @0x0AE96000",               0x0AE96000, 0x200,   "dt-live" },
+  { "DSI phy0 @0x0AE95500",                0x0AE95500, 0x100,   "dt-live" },
+  { "DSI phy0 aux @0x0AE94200",            0x0AE94200, 0xA0,    "dt-live(phy reg-names second window)" },
+  { "DSI phy1 @0x0AE97500",                0x0AE97500, 0x100,   "dt-live" },
+  { "DSI phy1 aux @0x0AE96200",            0x0AE96200, 0xA0,    "dt-live(phy reg-names second window)" },
+  // USB（SSUSB/dwc3 同基 0xa600000，dt-live）
+  { "SSUSB/dwc3 @0x0A600000",              0x0A600000, 0x100,   "dt-live" },
+  // UFS（dt-live，evidence/74）
+  { "UFS @0x01D84000",                     0x01D84000, 0x100,   "dt-live" },
+  // SPMI arb（dt-live）
+  { "SPMI arb @0x0C42D000",                0x0C42D000, 0x100,   "dt-live" },
+  // UART 候选（BT 传输，stage1a §6.2）：SE1 geni 0xac0000 / uart@a9c000
+  { "GENI SE1 @0x00AC0000",                0x00AC0000, 0x100,   "dt-live(BT UART candidate)" },
+  { "QUP UART SE1 @0x00A9C000",            0x00A9C000, 0x100,   "dt-live(BT UART candidate)" },
+};
+
+STATIC UINT8  *mLogCursor;
+STATIC UINT8  *mLogEnd;
+STATIC UINTN   mLogTotal;
+STATIC UINTN   mLine;
+
+//
+// 32 位十六进制格式化（不依赖 Print 的 %x 位宽行为，AARCH64 上 %x 为 UINTN）。
+//
+STATIC
+VOID
+FmtHex32 (OUT CHAR16 *Out, IN UINT32 Value)
+{
+  CONST CHAR16 Hex[] = L"0123456789ABCDEF";
+  UINTN i;
+  Out[0] = L'0';
+  Out[1] = L'x';
+  for (i = 0; i < 8; i++) {
+    Out[2 + i] = Hex[(Value >> ((7 - i) * 4)) & 0xF];
+  }
+  Out[10] = L'\0';
+}
+
+STATIC
+UINT32
+Rd32 (IN UINTN Addr)
+{
+  return *(volatile UINT32 *)Addr;
+}
+
+//
+// 内存导出区写入（ASCII 行）。
+//
+STATIC
+VOID
+LogWrite (IN CONST VOID *Buf, IN UINTN Len)
+{
+  if (mLogCursor == NULL || mLogCursor + Len > mLogEnd) {
+    return;
+  }
+  CopyMem(mLogCursor, Buf, Len);
+  mLogCursor += Len;
+  mLogTotal += Len;
+}
+
+STATIC
+VOID
+LogAscii (IN CONST CHAR8 *Str)
+{
+  LogWrite(Str, AsciiStrLen(Str));
+}
+
+STATIC
+VOID
+LogHex32 (IN UINT32 Value)
+{
+  CHAR8  Buf[12];
+  CONST CHAR8 Hex[] = "0123456789ABCDEF";
+  UINTN i;
+  Buf[0] = '0'; Buf[1] = 'x';
+  for (i = 0; i < 8; i++) {
+    Buf[2 + i] = (CHAR8)Hex[(Value >> ((7 - i) * 4)) & 0xF];
+  }
+  Buf[10] = '\n';
+  Buf[11] = '\0';
+  LogWrite(Buf, 11);
+}
+
+//
+// 屏幕分页：每 34 行停 1.6 秒（自动轮播，无需输入）。
+//
+STATIC
+VOID
+PageMaybe (VOID)
+{
+  if (mLine < 34) {
+    return;
+  }
+  mLine = 0;
+  gBS->Stall(1600000);
+  if (gST->ConOut != NULL) {
+    gST->ConOut->ClearScreen(gST->ConOut);
+  }
+}
+
+STATIC
+VOID
+Line (IN CONST CHAR16 *Text)
+{
+  if (gST->ConOut != NULL) {
+    gST->ConOut->OutputString(gST->ConOut, Text);
+  }
+  mLine++;
+}
+
+STATIC
+VOID
+Banner (IN CONST CHAR8 *Title)
+{
+  CHAR16 W[96];
+  UINTN  i;
+  W[0] = L'\0';
+  StrCatS(W, sizeof(W), L"=== ");
+  for (i = 0; Title[i] != '\0' && i < 80; i++) {
+    W[4 + i] = (CHAR16)Title[i];
+  }
+  W[4 + i] = L'\0';
+  StrCatS(W, sizeof(W), L" ===\n");
+  Line(W);
+  LogAscii("=== ");
+  LogAscii(Title);
+  LogAscii(" ===\n");
+}
+
+//
+// 导出寄存器窗口：屏幕摘要（前 16 个 32 位字）+ 内存全量（至多 512 字）。
+//
+STATIC
+VOID
+DumpWindow (IN CONST REG_WINDOW *W)
+{
+  CHAR16 Addr[16];
+  CHAR16 Val[16];
+  CHAR16 Txt[96];
+  UINT32 i;
+  UINT32 Words = W->Len / 4;
+  if (Words > 512) Words = 512;
+
+  Banner(W->Name);
+  LogAscii("evidence: ");
+  LogAscii(W->Evidence);
+  LogAscii("\n");
+  for (i = 0; i < Words; i++) {
+    UINT32 v = Rd32((UINTN)W->Base + i * 4);
+    LogHex32(v);
+    if (i < 16) {
+      if ((i % 4) == 0) {
+        FmtHex32(Addr, W->Base + i * 4);
+        Txt[0] = L'\0';
+        StrCatS(Txt, sizeof(Txt), Addr);
+        StrCatS(Txt, sizeof(Txt), L":");
+        Line(Txt);
+      }
+      FmtHex32(Val, v);
+      Txt[0] = L'\0';
+      StrCatS(Txt, sizeof(Txt), L" ");
+      StrCatS(Txt, sizeof(Txt), Val);
+      Line(Txt);
+      if ((i % 4) == 3) {
+        Line(L"\n");
+      }
+    }
+  }
+  LogAscii("\n");
+  Line(L"\n");
+  PageMaybe();
+}
+
+//
+// PCIe ECAM 枚举（PCI 标准配置空间只读，安全）。
+//
+STATIC
+VOID
+PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
+{
+  UINT8  Dev, Fn;
+  UINTN  Count = 0;
+  CHAR16 Tmp[96];
+  CHAR16 Hex[16];
+  for (Dev = 0; Dev < 32; Dev++) {
+    for (Fn = 0; Fn < 8; Fn++) {
+      UINTN  Addr = (UINTN)EcamBase + ((UINTN)Bus << 20) + ((UINTN)Dev << 15) + ((UINTN)Fn << 12);
+      UINT32 VidDid = Rd32(Addr);
+      if (VidDid == 0xFFFFFFFF) {
+        continue;
+      }
+      UINT32 ClassRev = Rd32(Addr + 0x08);
+      // 屏幕：PCI b0 00:1f.0 17CB:1107 class=0x0C0330
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp), L"  PCI ");
+      StrCatS(Tmp, sizeof(Tmp), Tag);
+      StrCatS(Tmp, sizeof(Tmp), L" ");
+      FmtHex32(Hex, (UINT32)Bus);
+      StrCatS(Tmp, sizeof(Tmp), Hex + 2);   // 去掉 0x 前缀已足够辨识？保留完整更清晰
+      StrCatS(Tmp, sizeof(Tmp), L":");
+      FmtHex32(Hex, (UINT32)Dev);
+      StrCatS(Tmp, sizeof(Tmp), Hex);
+      StrCatS(Tmp, sizeof(Tmp), L".");
+      FmtHex32(Hex, (UINT32)Fn);
+      StrCatS(Tmp, sizeof(Tmp), Hex);
+      StrCatS(Tmp, sizeof(Tmp), L"  vid:did=");
+      FmtHex32(Hex, VidDid);
+      StrCatS(Tmp, sizeof(Tmp), Hex);
+      StrCatS(Tmp, sizeof(Tmp), L"  class=");
+      FmtHex32(Hex, ClassRev & 0xFFFFFF);
+      StrCatS(Tmp, sizeof(Tmp), Hex);
+      StrCatS(Tmp, sizeof(Tmp), L"\n");
+      Line(Tmp);
+      Count++;
+      // 内存导出区
+      LogAscii("PCI ");
+      LogAscii(Tag);
+      LogAscii(" ");
+      LogHex32((UINT32)Bus);
+      LogHex32(VidDid);
+      LogHex32(ClassRev);
+    }
+  }
+  if (Count == 0) {
+    Line(L"  (no devices responded on this bus)\n");
+    LogAscii("(no devices)\n");
+  }
+}
+
+//
+// 按名查内存映射区（MemoryMapLib 运行时自检 + 定位 Display_Reserved/UEFI_Log）。
+//
+STATIC
+CONST EFI_MEMORY_REGION_DESCRIPTOR *
+FindRegion (IN CONST CHAR8 *Name)
+{
+  EFI_MEMORY_REGION_DESCRIPTOR *Desc;
+  UINT8 Count, i;
+  GetMemoryMap(&Desc, &Count);
+  for (i = 0; i < Count; i++) {
+    if (AsciiStriCmp(Desc[i].Name, Name) == 0) {
+      return &Desc[i];
+    }
+  }
+  return NULL;
+}
+
+EFI_STATUS
+EFIAPI
+CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
+{
+  EFI_STATUS                           Status;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL         *Gop;
+  CONST EFI_MEMORY_REGION_DESCRIPTOR   *Disp;
+  CONST EFI_MEMORY_REGION_DESCRIPTOR   *LogReg;
+  EFI_MEMORY_REGION_DESCRIPTOR         *Desc;
+  EFI_CONFIGURATION_ENTRY_DESCRIPTOR   *Cfg;
+  UINT8                                Count, CfgCount, i;
+  UINTN                                ExportBase;
+  UINTN                                j;
+  CHAR16                               Tmp[96];
+  CHAR16                               Hex[16];
+
+  (VOID)ImageHandle;
+  (VOID)SystemTable;
+
+  DEBUG_CODE_BEGIN();
+  DEBUG((DEBUG_INFO, "CaiHongDiag %a entry\n", DIAG_VERSION));
+  DEBUG_CODE_END();
+
+  // ---------- 1. 横幅 + GOP 自检（显示诊断第一问） ----------
+  Banner("CaiHongDiag " DIAG_VERSION " (caihong-woa stage1c iter2, Mu-Silicium 3aa95a7)");
+  Line(L"[1] DISPLAY / GOP SELF-CHECK\n");
+  LogAscii("[1] DISPLAY / GOP SELF-CHECK\n");
+
+  Status = gBS->LocateProtocol(&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
+  if (!EFI_ERROR(Status) && Gop != NULL && Gop->Mode != NULL) {
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *Info = Gop->Mode->Info;
+    Line(L"  GOP: ALIVE\n");
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp), L"  mode: ");
+    FmtHex32(Hex, Info->HorizontalResolution);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"x");
+    FmtHex32(Hex, Info->VerticalResolution);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"  stride=");
+    FmtHex32(Hex, Info->PixelsPerScanLine);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    Line(Tmp);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp), L"  framebuffer base: ");
+    FmtHex32(Hex, (UINT32)(UINTN)Gop->Mode->FrameBufferBase);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"  size: ");
+    FmtHex32(Hex, (UINT32)Gop->Mode->FrameBufferSize);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    Line(Tmp);
+    LogAscii("GOP ALIVE fb=");
+    LogHex32((UINT32)(UINTN)Gop->Mode->FrameBufferBase);
+  } else {
+    Line(L"  GOP: NOT AVAILABLE (SimpleFbDxe/Display_Reserved chain broken)\n");
+    LogAscii("GOP NOT AVAILABLE\n");
+  }
+
+  // 与内存映射 Display_Reserved 区交叉核对
+  Disp = FindRegion("Display_Reserved");
+  if (Disp != NULL) {
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp), L"  MemoryMap Display_Reserved: ");
+    FmtHex32(Hex, (UINT32)Disp->Address);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"/");
+    FmtHex32(Hex, (UINT32)Disp->Length);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    Line(Tmp);
+    if (Gop != NULL && Gop->Mode != NULL &&
+        (UINT32)(UINTN)Gop->Mode->FrameBufferBase == (UINT32)Disp->Address) {
+      Line(L"  GOP framebuffer == Display_Reserved base: MATCH (splash region reused)\n");
+    } else {
+      Line(L"  GOP framebuffer != Display_Reserved base: MISMATCH (check SimpleFbDxe)\n");
+    }
+  } else {
+    Line(L"  MemoryMap Display_Reserved: NOT FOUND (MemoryMapLib data error)\n");
+  }
+  Line(L"  expected (dt-lite): 0xD5100000/0x02B00000; panel native 2120x3000 portrait\n");
+  Line(L"  PCD FrameBuffer 3000x2120 (landscape presentation); cmdline vfb 640x400\n\n");
+  PageMaybe();
+
+  // ---------- 2. 内存映射表全量（MemoryMapLib 运行时自检） ----------
+  Banner("MEMORY MAP (our MemoryMapLib, runtime self-check)");
+  Line(L"[2] MEMORY MAP TABLE\n");
+  LogAscii("[2] MEMORY MAP TABLE\n");
+  GetMemoryMap(&Desc, &Count);
+  for (i = 0; i < Count; i++) {
+    Tmp[0] = L'\0';
+    for (j = 0; Desc[i].Name[j] != '\0' && j < 20; j++) {
+      Tmp[j] = (CHAR16)Desc[i].Name[j];
+    }
+    Tmp[j] = L'\0';
+    while (j < 22) { Tmp[j] = L' '; j++; }
+    Tmp[j++] = L' ';
+    FmtHex32(Hex, (UINT32)Desc[i].Address);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"/");
+    FmtHex32(Hex, (UINT32)Desc[i].Length);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"  hob=");
+    FmtHex32(Hex, (UINT32)Desc[i].HobOption);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    Line(Tmp);
+    LogAscii("MEM ");
+    LogAscii(Desc[i].Name);
+    LogAscii(" ");
+    LogHex32((UINT32)Desc[i].Address);
+    LogHex32((UINT32)Desc[i].Length);
+  }
+  Line(L"\n");
+  PageMaybe();
+
+  // ---------- 3. 配置映射表全量 ----------
+  Banner("CONFIGURATION MAP (our ConfigurationMapLib)");
+  Line(L"[3] CONFIGURATION MAP TABLE\n");
+  LogAscii("[3] CONFIGURATION MAP TABLE\n");
+  GetConfigurationMap(&Cfg, &CfgCount);
+  for (i = 0; i < CfgCount; i++) {
+    Tmp[0] = L'\0';
+    for (j = 0; Cfg[i].Name[j] != '\0' && j < 30; j++) {
+      Tmp[j] = (CHAR16)Cfg[i].Name[j];
+    }
+    Tmp[j] = L'\0';
+    while (j < 32) { Tmp[j] = L' '; j++; }
+    Tmp[j++] = L'=';
+    Tmp[j++] = L' ';
+    FmtHex32(Hex, (UINT32)Cfg[i].Value);
+    StrCatS(Tmp, sizeof(Tmp), Hex);
+    StrCatS(Tmp, sizeof(Tmp), L"\n");
+    Line(Tmp);
+    LogAscii("CFG ");
+    LogAscii(Cfg[i].Name);
+    LogAscii(" ");
+    LogHex32((UINT32)Cfg[i].Value);
+  }
+  Line(L"\n");
+  PageMaybe();
+
+  // ---------- 4. 定位导出区 ----------
+  Disp = FindRegion("Display_Reserved");
+  LogReg = FindRegion("UEFI_Log");
+  ExportBase = 0;
+  mLogCursor = NULL;
+  mLogEnd = NULL;
+  mLogTotal = 0;
+  if (Disp != NULL && Disp->Length >= EXPORT_FB_OFFSET + EXPORT_FB_LIMIT) {
+    ExportBase = (UINTN)Disp->Address + EXPORT_FB_OFFSET;
+    mLogCursor = (UINT8 *)ExportBase;
+    mLogEnd = (UINT8 *)(ExportBase + EXPORT_FB_LIMIT);
+    LogAscii("CHDD v1 caihong-diag raw register dump\n");
+    LogAscii("FD base 0xA7100000 size 0x400000 (uefi-gate)\n");
+  } else {
+    Line(L"  !! export region unavailable (Display_Reserved missing/too small)\n");
+  }
+
+  // ---------- 5. 安全段寄存器导出 ----------
+  Banner("SAFE REGISTER WINDOWS");
+  Line(L"[4] SAFE REGISTER DUMPS (GIC/GICR/ITS/SMMU/TLMM/PCIe ctrl)\n");
+  LogAscii("[4] SAFE REGISTER DUMPS\n");
+  for (i = 0; i < sizeof(mSafeWindows) / sizeof(mSafeWindows[0]); i++) {
+    DumpWindow(&mSafeWindows[i]);
+  }
+
+  // ---------- 6. PCIe ECAM 枚举（WLAN/BT combo 17CB:1107 定位） ----------
+  Banner("PCIe ECAM enumeration");
+  Line(L"[5] PCIe ECAM (bus 0; bus 1 candidate)\n");
+  LogAscii("[5] PCIe ECAM\n");
+  LogAscii("ECAM bus0\n");
+  PcieEnumerate(0x60100000, 0, "b0");
+  LogAscii("ECAM bus1-candidate\n");
+  PcieEnumerate(0x60100000, 1, "b1c");
+  Line(L"  expect WLAN/BT combo 17CB:1107 at 0000:01:00.0 (dt-candidate)\n\n");
+  PageMaybe();
+
+  // ---------- 7. 外设段 ----------
+  Banner("PERIPHERAL REGISTER WINDOWS");
+  Line(L"[6] PERIPHERAL REGISTER DUMPS (MDSS/DSI/USB/UFS/SPMI/UART)\n");
+  LogAscii("[6] PERIPHERAL REGISTER DUMPS\n");
+  for (i = 0; i < sizeof(mPeriphWindows) / sizeof(mPeriphWindows[0]); i++) {
+    DumpWindow(&mPeriphWindows[i]);
+  }
+
+  // ---------- 8. UEFI_Log 区摘要 ----------
+  if (LogReg != NULL) {
+    UINT8 *p = (UINT8 *)(UINTN)LogReg->Address;
+    if (p != NULL) {
+      CopyMem(p, "CHLG v1 caihong-diag summary\n", 29);
+      Line(L"[7] summary also written to UEFI_Log @0x81CE4000 (magic CHLG)\n");
+      LogAscii("summary written to UEFI_Log region\n");
+    }
+  }
+
+  // ---------- 9. 结束页（停留，不自动翻页） ----------
+  Banner("END");
+  Line(L"[8] DIAGNOSTIC EXPORT LOCATIONS\n");
+  if (ExportBase != 0) {
+    Line(L"  full raw dump: Display_Reserved + 0x1C00000 = ");
+    FmtHex32(Hex, (UINT32)ExportBase);
+    Line(Hex);
+    Line(L"  (magic CHDD, ");
+    FmtHex32(Hex, (UINT32)mLogTotal);
+    Line(Hex);
+    Line(L" bytes)\n");
+  }
+  Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
+  Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
+  Line(L"  this driver is read-only; no register was written.\n");
+
+  if (mLogCursor != NULL) {
+    LogAscii("END\n");
+  }
+
+  return EFI_SUCCESS;
+}

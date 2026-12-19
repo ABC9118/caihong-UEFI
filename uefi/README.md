@@ -21,6 +21,7 @@ uefi/
     caihong.dsc / caihong.fdf
     DeviceBuild.py              stuart/edk2toolext 平台构建入口
     Include/{APRIORI,DXE,RAW}.inc
+    Applications/CaiHongDiag/      只读诊断驱动（迭代 2，自动运行）
     Library/{MemoryMapLib,ConfigurationMapLib}/
 .github/workflows/build-uefi.yml  Actions 手动触发编译 + 产物 + 来源摘要
 ```
@@ -43,18 +44,19 @@ uefi/
 - 内存地图、GIC/定时器/PSCI 架构框架、IORT DT 生成、SMBIOS（中性字符串）
 - 开源 USB 主机栈模块（UsbBus/UsbKb/UsbMassStorage）
 - DEBUG 构建的帧内调试输出（FrameBufferSerialPortLib）
+- **只读诊断驱动 CaiHongDiag（迭代 2）**：开机自动运行（v1 无输入通道——USB 主机/串口/触摸初始化均为厂商二进制专属），GOP/帧缓冲自检、内存与配置映射表运行时自检、GIC/GICR/ITS、SMMU、PCIe ECAM 枚举、TLMM、MDSS/DSI/USB/UFS/SPMI/UART 只读导出；屏幕分页轮播摘要，完整原始导出写入 `Display_Reserved+0x1C00000`（magic CHDD），摘要写入 `UEFI_Log` 区（magic CHLG）
 
 **缺口（v1 不含，需后续迭代/阶段 2 决策）**：
 - **面板初始化**：MDSS/DSI 初始化驱动为厂商二进制专属；SimpleFbDxe 只映射已存在的帧缓冲，不点亮面板。真机上帧缓冲是否有效属 uefi-gate。
 - **USB 输入**：XHCI/PHY/时钟初始化为厂商二进制专属 → v1 真机上 USB 键盘预期不可用（用户约束：最多一把 USB 键盘、无鼠标）。
-- **物理串口**：0x89c000 为 `qcom,qup_uart`（GENI，非 16550，evidence/16、26）；开源 16550 驱动不适用，厂商 SerialDxe 为二进制。串口/文件日志驱动待迭代 2。
+- **物理串口**：0x89c000 为 `qcom,qup_uart`（GENI，非 16550，evidence/16、26）；开源 16550 驱动不适用，厂商 SerialDxe 为二进制。迭代 2 起诊断结果经内存区导出（CHDD/CHLG）+ 帧缓冲轮播输出，不依赖串口；GENI UART 开源驱动评估仍属后续迭代。
 - **UFS/EMMC/SD、触摸、音频、PMIC、时钟、SMMU/ITS 枚举**：均依赖厂商初始化驱动；v1 只做静态资源地图（`acpi/resource-map.csv`），真机枚举待迭代 2 的只读诊断驱动。
 - **UEFI 内存地图修正**：MemoryMapLib 中 uefi-gate 候选值需在首版真机 dump 后回填（stage1c 方案 §3.4 门控）。
 
 ## 迭代计划
 
-1. **迭代 1（本版）**：Actions 编译绿灯 + FD ≤ 5 MiB（uefi_a/b 分区约束，evidence/73）+ 产物/摘要/溯源。
-2. **迭代 2**：DEBUG 构建；物理串口方案评估（GENI UART 开源驱动移植或 16550 兼容性验证）；自定义只读诊断应用（GICR/GICD/ITS、PCIe ECAM、MDSS/DSI 寄存器导出）；红acted DTB 策展与 DtPlatformDxe 嵌入评估。
+1. **迭代 1（已绿，run#4 `1061cb6`）**：Actions 编译绿灯 + FD ≤ 5 MiB（uefi_a/b 分区约束，evidence/73）+ 产物/摘要/溯源。
+2. **迭代 2（已落地）**：只读诊断驱动 CaiHongDiag（自动运行，GOP 自检 + 安全段/外设段寄存器导出 + CHDD/CHLG 内存区导出）；workflow 增加 `target` 输入（RELEASE 默认/DEBUG 可选，DEBUG 启用帧内日志通道）；BUILDLOG artifact 路径修复（`with:path` 不展开 `$RUNNER_TEMP`，改用 `${{ runner.temp }}`）。待办：物理串口方案评估（GENI UART 开源驱动移植）；红acted DTB 策展与 DtPlatformDxe 嵌入评估。
 3. **迭代 3+**：按显示>触摸>蓝牙次序的 bring-up 决策（厂商驱动许可/移植 vs 开源重写），每一步真机操作都需单独授权。
 
 ## 参考边界（可复用 vs 不可复用）

@@ -105,6 +105,10 @@
   ShellPkg/Application/Shell/Shell.inf
   ShellPkg/Application/AcpiViewApp/AcpiViewApp.inf
   ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
+  # 只读诊断驱动（迭代 2）：开机自动运行（depex TRUE，FV 末尾），
+  # GOP/内存表/配置表自检 + GIC/SMMU/PCIe ECAM/TLMM/MDSS/DSI/USB/UFS/SPMI/UART
+  # 只读导出；屏幕分页轮播 + 内存区原始导出（详见该模块头注释）。
+  caihongPkg/Applications/CaiHongDiag/CaiHongDiag.inf
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。

@@ -1,0 +1,46 @@
+##
+#
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongDiag
+  FILE_GUID                      = 097A288F-0CC5-4188-B393-4EB9CC8AB88A
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 2.0
+  ENTRY_POINT                    = CaiHongDiagEntry
+
+#
+# depex=TRUE + FV 末尾位置 → SimpleFbDxe/控制台之后自动运行。
+# v1 无输入通道（USB 主机/串口/触摸初始化均属厂商二进制），诊断输出设计为
+# 开机自动轮播，不依赖 Shell/键盘。
+#
+[Depex]
+  TRUE
+
+[Sources]
+  CaiHongDiag.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  ArmPkg/ArmPkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+  QcomPkg/QcomPkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiLib
+  UefiBootServicesTableLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryMapLib
+  ConfigurationMapLib
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid

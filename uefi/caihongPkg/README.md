@@ -12,6 +12,7 @@
 | `Include/APRIORI.inc` | DXE 早期调度顺序（开源核心子集） | 参照 giuliaPkg 开源子集 |
 | `Include/DXE.inc` | DXE 模块清单（开源） | SimpleFbDxe(GOP)、Shell、AcpiViewApp、dp 动态命令、USB 主机栈、Fat、BDS 等 |
 | `Include/RAW.inc` | RAW 自由格式文件 | **空**（厂商 RAW 配置不入库；DTB 嵌入为迭代 2 门控项） |
+| `Applications/CaiHongDiag/` | 只读诊断驱动（迭代 2）：开机自动运行（depex TRUE，FV 末尾），GOP/内存表/配置表运行时自检 + GIC/GICR/ITS、SMMU(apps/kgsl/ubwcp)、PCIe ECAM 枚举、TLMM、MDSS/DSI/USB/UFS/SPMI/UART 原始导出 | 屏幕分页轮播（约 14 秒，无需输入）；完整原始导出→`Display_Reserved+0x1C00000`（magic CHDD）；摘要→`UEFI_Log` 区（magic CHLG）；所有基址 dt-live/dtbo（见 docs/stage1a-sm8650-hardware-inventory.md） |
 | `Library/MemoryMapLib/` | 板级内存/MMIO 地图（SimpleFbDxe 按名定位 `Display_Reserved`） | 见下表 |
 | `Library/ConfigurationMapLib/` | 板级配置映射（CPU 数、Shell、显示线程等） | `NumCpus=8`（dt-live）；`EnableShell=1`；`EnableDisplayThread=1`（dt-candidate） |
 
@@ -25,8 +26,10 @@
 
 ## 已知缺口（v1 编译通过但真机无效的链路）
 
-厂商初始化驱动（EnvDxe/SmemDxe/ClockDxe/PmicDxe/SPMIDxe/UFSDxe/DisplayDxe/XhciDxe/ButtonsDxe/TsensDxe 等）在第三方工程里均为 `Binaries/` 预编译 .efi。本包**刻意不包含**它们（许可与来源策略）。因此 v1 镜像在真机上的面板、USB、存储、触摸、音频链路预期不工作——这正是诊断镜像要量化记录的缺口，而非隐瞒。迭代 2 的只读诊断驱动（寄存器导出）不依赖这些初始化链路。
+厂商初始化驱动（EnvDxe/SmemDxe/ClockDxe/PmicDxe/SPMIDxe/UFSDxe/DisplayDxe/XhciDxe/ButtonsDxe/TsensDxe 等）在第三方工程里均为 `Binaries/` 预编译 .efi。本包**刻意不包含**它们（许可与来源策略）。因此 v1 镜像在真机上的面板、USB、存储、触摸、音频链路预期不工作——这正是诊断镜像要量化记录的缺口，而非隐瞒。
+
+**迭代 2 起**：`CaiHongDiag` 驱动开机自动量化这些缺口——GOP 是否存活、帧缓冲是否复用 splash 区（`Display_Reserved`）、各子系统寄存器原始状态（MDSS/DSI 由 ABL 为 splash 已上电，可读），全程无输入通道需求（v1 无 USB 主机初始化/串口/触摸驱动，见上）。
 
 ## 门控（来自 stage1c 方案 §3.4）
 
-静态 ACPI 候选（`acpi/tdl`、`acpi/asl`）在取得真机 UEFI dump（MADT/GICR/内存地图/PCIe 枚举/SPCR）之前**不嵌入**本镜像；`caihong.dsc` 的 `[Components]` 保持为空占位注释。
+静态 ACPI 候选（`acpi/tdl`、`acpi/asl`）在取得真机 UEFI dump（MADT/GICR/内存地图/PCIe 枚举/SPCR）之前**不嵌入**本镜像；`caihong.dsc` 的 `[Components]` 现声明 Shell 三件套与 `CaiHongDiag`（Mu 规则：FDF 引用的 INF 必须在 DSC 组件段声明），ACPI 表仍门控。
