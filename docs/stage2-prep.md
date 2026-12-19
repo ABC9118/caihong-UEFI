@@ -81,7 +81,7 @@ shawude 手法（sm8750 真机验证 v35 起）：BDS/EBS 双时点读 GSNPSID(0
 
 ## 8. 可选移植参照（按需）
 
-- **FdtRamManagerLib**（pad2-os，BSD）——**iter3.10 已移植入链**（`caihongPkg/Library/FdtRamManagerLib/`，handoff GUID 0x639ed802 保持一致）：从 ABL 保存的 FDT 解析 `/memory`+`/memreserve`+no-map `/reserved-memory`，SKU 无关。配合 RamManagerDxe 重纳入（DSC RamManagerLib 库覆盖）；无 Sec handoff HOB 时优雅 NOT_FOUND（1C 行为不变），阶段 2 Sec FDT 保存后自动激活。
+- **FdtRamManagerLib**（pad2-os，BSD）——**iter3.10 已移植入链**（`caihongPkg/Library/FdtRamManagerLib/`，handoff GUID 0x639ed802 保持一致）：从 ABL 保存的 FDT 解析 `/memory`+`/memreserve`+no-map `/reserved-memory`，SKU 无关。配合 RamManagerDxe 重纳入（DSC RamManagerLib 库覆盖）；无 Sec handoff HOB 时优雅 NOT_FOUND（1C 行为不变），阶段 2 Sec FDT 保存后自动激活。**iter3.11 注**：上游 RamManager.c ManageRam 失败路径对未初始化局部指针 FreePool（run#29 真机 Pool.c(730) ASSERT）——我方移植版已修（Out 参数入口初始化 NULL，evidence §T）；**参照工程未暴露的失败路径必须真机验证**。
 - **Pad2SmBiosTableLib**：无厂商 Clock/ChipInfo/DDRInfo 协议的 SMBIOS 发布（我方 SmBiosTableDxe 目前打印厂商协议缺席——非致命；若要消除噪音可参照移植）。
 - **Pad2DxeTrace/Pad2Markers**（Sec/basecore 注入追踪）：诊断增强参照（我方 FrameBufferSerialPortLib 面板通道已覆盖类似需求）。
 

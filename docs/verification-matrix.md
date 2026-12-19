@@ -101,7 +101,7 @@
 | V-STOR-2 | 开源 UFS 链组成就绪（UfsPassThruDxe/ScsiBusDxe/ScsiDiskDxe @pin 存在 + DiskIo/Partition/Fat 已在链）| **ready**（静态核实；激活=批 2，license 裁决先行）| stage2-prep §2 |
 | V-INPUT-2 | SPMI observer 按键输入（音量/电源，只读 EXT_READL）| **port-ready**（pad2-os Pad2Keys 规格+地址表+极性设备实测；GPL-2.0）| stage2-prep §3；组 D 按键上游 |
 | V-MEM-1 | MemoryMapLib 表 DT carved 区完备性 | **iter3.10 补齐**（cpusys_vm/adsp_mhi/global_sync/tz_stat/qdss/mpss_dsm×2 7 行 dt-live + ramoops/mem_dump 2 行 dt-candidate；HYP 0xE00000 三证：本机 DT+giulia 同 SoC 表+活体表；pad2-os HYP 0x1200000 对本机错误且与 cpusys_vm 重叠）| 证据 §S；pad2-os 逐行比对 |
-| V-RAM-1 | RamManagerDxe 重纳入（FdtRamManagerLib 开源替代）| **iter3.10 候选**（优雅降级源码验证：无 handoff HOB→NOT_FOUND→ManageRam 无内存图副作用；run#29 构建验证；真机行为待验证）| 证据 §S；stage2-prep §8 |
+| V-RAM-1 | RamManagerDxe 重纳入（FdtRamManagerLib 开源替代）| **iter3.11 修复**（run#29 真机：优雅路径打印 missing HOB 后被上游 ManageRam 未初始化局部指针 FreePool 崩溃——DxeCore Pool.c(730) ASSERT；根因=失败路径 Out 参数未写，pad2-os 永不暴露该路径；iter3.11 我方移植版出参入口初始化 NULL，run#30 验证）| 证据 §T；audit F12 |
 
 ## 使用说明
 

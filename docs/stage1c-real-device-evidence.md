@@ -212,6 +212,15 @@
 - **变量存储**：AuthVariableLib 补丁 + Pad2BootStore 文件式——与我方 F6 结论一致（无 NV FVB 提供方）。
 - **iter3.10**（`6a92373`，**run#29 构建成功**）：MemoryMapLib 9 行 + RamManagerDxe 重纳入 + FdtRamManagerLib 移植 + DSC 库覆盖 + APRIORI 排序 + FDF 打包。构建地面真值：GenFfs 46 = 38 DRIVER（含 RamManagerDxe GUID F4C010C0）+ 6 APP + SEC + DXE_CORE；FdtRamManagerLib 编译链接 ✓；dp 仍未打包（GenFfs=0）；无编译错误。.img 692224B = boot v4 头 + gzip FD（sha256 见交付记录）；.fd 4194304B。**真机预期**：1C 行为与 run#28 一致（RamManagerDxe 优雅 NOT_FOUND 无副作用）；诊断页内存表自检自动反映新增 9 行。
 
+## T. 真机轮 3（2026-12-19，run#29 `6a92373` iter3.10 → halt → iter3.11 修复）
+
+用户真机刷入 6a92373（fastboot boot，DEBUG 构建）。两屏抓拍（FrameBufferSerialPortLib 面板通道日志）：
+- **屏 1（早段，通过）**：横幅 `Project Siliconium for caihong-woa caihong diagnostic` + DxeCore 加载 + 内存图 dump——**iter3.10 新增 9 行 carved 区通过 PEI 内存表校验**（DxeCore 内存图正常枚举：Sched_Heap 0xA76D9000-0xA7AD8FFF、FV_Region 0xA7AD9000-0xA7EDFFFF 等可见）✓；`Successfully Enabled UFS Cache Coherency` = IortDtDxe 上游既有行为（iter2 起在 FD，非本次变化）。
+- **屏 2（派发段，halt）**：驱动加载至 `RamManagerDxe.efi` → `FdtRamManagerLib: missing handoff HOB`（我方移植版优雅路径按设计打印）→ **`ASSERT [DxeCore] Pool.c(730): Head->Signature == POOL_HEAD_SIGNATURE`** halt。**诊断巡游未开始**（用户所述「卡在第二页」= 第二张抓拍屏，非巡游第 2 页）。
+- **根因（源码级）**：上游 `RamManager.c ManageRam` 的 `EFI_MEMORY_RANGE *MemoryRange;` 为**未初始化局部**；`GetUsableMemoryRanges` 失败路径（无 handoff HOB → EFI_NOT_FOUND）不写 Out 参数 → cleanup `if (MemoryRange != NULL) FreePool (MemoryRange)` 对**垃圾指针** FreePool → DxeCore Pool.c(730) ASSERT。pad2-os 同源码不暴露此路径（其 Sec 恒提供 handoff HOB，GetUsableMemoryRanges 恒成功）——**1C 无 Sec FDT 保存形态独有的边界**。
+- **修复（iter3.11 `0c807ff`，run#30）**：我方移植版 `GetUsableMemoryRanges` 入口处 `*Range=NULL; *RangeCount=0;`（EDK2 Out 参数 hygiene，覆盖全部失败路径）→ RamManagerDxe cleanup 跳过 FreePool → 优雅返回。预期：巡游正常开始，RamManagerDxe 静默 NOT_FOUND。**run#30 构建成功**（`0c807ff`；GenFfs 46=38 DRIVER+6 APP+SEC+DXE_CORE 同 iter3.10 形态；img 692224B v4+gzip，sha256 `0b4b2c8df8ed1b26d79022b91412c7da59cdcd3b02bb8731913e1dc885b2207c`；fd 4194304B，sha256 `03e87057fb04b0e677b7af7cd38180bd99a05cf1edf6eadbbefebdaa8a5f6a67`）。**待真机验证点**：巡游不回归；页 2 内存表 9 新行；RamManagerDxe 静默 NOT_FOUND（面板日志 `FdtRamManagerLib: missing handoff HOB` 后无 ASSERT）；页 3b ABSENT；iter3.8 起未执行到的 rd1/ECAM 候选窗口。
+- **iter3.10 真机副产出**：MemoryMapLib 9 新行 PEI 校验通过（屏 1 内存图实证）；GICR rd1 候选/ECAM 实验本次未执行到（halt 在其前）——run#30 后待续验。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
