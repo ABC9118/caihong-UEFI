@@ -116,6 +116,13 @@
 - **修复（迭代 3.1，`d0e6398`，run#12 DEBUG 验证中）**：MemoryMapLib 删除 gpu_microcode 条目（细区不单列原则——UEFI 时代只有粗 PIL）；其余 RAM 区逐对不相交（已扫），MMIO 区被校验器跳过。
 - **下一预期**：run#12 DEBUG 镜像启动后面板日志滚过校验器 → MMU 配置 → DxeCore → 驱动派发（含 CaiHongDiag 入口 DEBUG 行）→ RELEASE 则输出干净巡游。
 
+## J. DxeCore 加载失败轮（2026-12-19，迭代 3.2 修复）
+
+- **现象**（run#11/12 DEBUG 镜像，屏幕）：`Project Silicon for caihong-woa caihong diagnostic` / `Firmware Version 4.0 Build at ...` / `Failed to load DXE Core from any FV`（PeilessSec.c:235 的 DEBUG_ERROR）——内存表校验器已过、PEI 完成、DXE 交接失败。
+- **根因链**（yake 0003 补丁注释 + Mu 源码交叉验证）：GenFds 对 4MB FVMAIN_COMPACT 以 **16MB 字典** LZMA 压缩；原生 LzmaCustomDecompressLib 的 scratch 固定 **64KB**；LzmaDecode 经 ISzAlloc 从 scratch 分配字典 → SZ_ERROR_MEM → LzmaUefiDecompress 报 RETURN_INVALID_PARAMETER → FfsProcessSection 转 **EFI_NOT_FOUND** → PeilessSec 的 DecompressFvs 解压不出内层 FVMAIN → LoadDxeCoreFromFv 找不到 DxeCore。giulia 3MB FD 字典小、原生可跑（上游未暴露）；本机 4MB FD（Shell+应用）必触发。
+- **修复**（迭代 3.2，`d0e6398` 之后，run#14）：① vendor LzmaCustomDecompressLib 进 overlay（`caihongPkg/Library/LzmaCustomDecompressLib`，仅改 LzmaDecompress.c：scratch = MAX(64KB, 流内字典+1MB)，yake 0003 同源）；② DSC 以 **NULL|** 绑定覆盖上游（Mu NULL 类绑定惯用法，SiliciumPkg.dsc.inc L385 同款）；③ ConfigurationMapLib `EnableMultiCoreFvDecompression` 1→0（yake 同设备工作配方）。
+- 交叉验证（yake B11.3）：SimpleFbDxe 不初始化 MDSS，只包装 bootloader 已初始化的 framebuffer 为 GOP——与我们的显示链假设一致。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。
