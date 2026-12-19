@@ -2,7 +2,7 @@
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
-> **最后更新**：2026-12-19 CST（1C 骨架落地，本地 commit `dc3f995` 起；首次 Actions 构建待推送授权）
+> **最后更新**：2026-12-19 CST（1C 诊断巡游迭代 3.6：run#21 ITS 部分解码实证 → 双证窗口纪律；run#22 `50468583659` DEBUG 构建中）
 
 ---
 
@@ -14,7 +14,7 @@
 | 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
 | CI | `acpi-check` #6 success（最新一次 acpi 触发）；**`build-uefi` 已创建并手动 dispatch**（workflow_dispatch，2026-12-19，首跑结果见 §7） |
-| 阶段 | 0 完成；**1A 9/9**（SM8650 硬件清单 `docs/stage1a-sm8650-hardware-inventory.md`）；1B 部分完成（编译绿灯）；**1C 骨架已落地且首次 Actions 构建全绿（run#4 `1061cb6`，RELEASE_CLANGPDB，FD 4MiB，artifact Mu-caihong-diagnostic-1061cb6.zip）**；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
+| 阶段 | 0 完成；**1A 9/9**（SM8650 硬件清单 `docs/stage1a-sm8650-hardware-inventory.md`）；1B 部分完成（编译绿灯）；**1C 诊断固件真机迭代中**：全链活体（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游），迭代 3.1–3.6 依次修复内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码；run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417`）run#22（`50468583659`，DEBUG）构建中；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；两库文档引用加 `evidence/` 前缀；`MANIFEST.sha256` 重算为 151 条**自校验全过** |
 
 一句话：**仍是只读调研 + 静态 ACPI 骨架阶段，无任何可启动产物；1C（诊断 UEFI 覆盖层）是唯一“有方案没落地”的前沿。**
@@ -86,7 +86,7 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **1C 骨架已建（2026-12-19，本地 commit，未推）**：`uefi/`（caihongPkg 覆盖层：caihong.dsc/fdf、DeviceBuild.py、Include/*.inc、Library/MemoryMapLib+ConfigurationMapLib；scripts/build.sh；Resources/Configs/caihong.toml；README×2）+ `.github/workflows/build-uefi.yml`（workflow_dispatch 手动触发，产物 `Mu-caihong-diagnostic-<sha>.fd` 原始 FD + 溯源摘要 + 警告横幅）。Mu-Silicium 钉 `3aa95a72d469234755e2bcf2841ec6c0e83863e9`。**下一步**：用户授权推送 `uefi/**` + workflow → 首跑 Actions 编译 → 修错迭代 → DEBUG 构建与串口/诊断应用评估。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
+3. **1C 诊断固件真机迭代中（2026-12-19）**：全链活体已通（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游）；迭代 3.1–3.6 修复链见 §7（内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码）。run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417` 已推，run#22 `50468583659` DEBUG 构建中）起窗口表执行**双证纪律**（DT 逐字 AND DXE 活体解码）。**下一里程碑**：巡游 8 页走完 + CHDD/CHLG 导出闭合。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
 4. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
 5. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
 6. **LICENSE / 版本策略**：两库都还没有；发 Release 前补。
@@ -179,3 +179,6 @@
   - 新增静态文档（本地提交，未推）：`docs/stage1d-flash-package-prep.md`（fastboot boot RAM 零写入路径、分区地图、打包/刷写/EDL 门控、WinPE 开空清单）、`docs/verification-matrix.md`（A–G 组全部未闭合项总清单，每项标证据状态+验证方法+阶段门）。
   - **run#16（50456740718，head `6359b37` iter 3.2b）DEBUG 全绿，真机仍 DxeCore Not Found** → 构建日志静态审计锁定真根因：GenFfs `-t` 直方图无 `EFI_FV_FILETYPE_DXE_CORE`——DxeMain 被编译链接但从未打包进 FvMain（Mu FDF 语义：APRIORI 段只排序不打包；我板 DXE.inc 漏列 APRIORI 核心 13 模块）。**迭代 3.3（`441623c` 已推）**：DXE.inc 按 giulia 同序补齐 13 模块（DxeMain/Pcd/ReportStatusCodeRouter/StatusCodeHandler/RuntimeDxe/CpuDxe/ArmGicDxe/Metronome/TimerDxe/ResetSystem/Variable/Watchdog/SecurityStub）；LZMA guided 段保留（真机解压链路已证正常）；yake 的 FVMAIN 不压缩配方不迁移（其 Mu-Qcom fork 树特有问题，我机无 Decode 失败症状）。**run#17（50459101783，DEBUG）+ run#18（50459796965，RELEASE）双绿**：GenFfs 直方图均含 DXE_CORE x1（-g D6A2CB7F），DRIVER 25→37；FVMAIN DEBUG 3.73MB/RELEASE 2.9MB；FD 均恰 4MiB；DEBUG .img sha256 `fe47ee51...`（700416B）、RELEASE .img sha256 `3dcdfb33...`（573440B），宿主侧 v4 头+gzip 校验通过，已暂存待真机。证据文档 §K 含 §J 叙述纠正。
   - **run#17（50459101783，head `441623c`）真机启动里程碑**：DxeCore 进入 + DXE 派发按 APRIORI 顺序活体运行 + FV2 HOB 0xD216C000（解压后 FvMain 发布于 DXE Heap）；halt 于 RamManagerDxe（RAM Partition Protocol 开源树零发布方，ASSERT 死循环）。**迭代 3.4（`92dba02` 已推，run#19 50463412777 验证中）**：caihong.fdf 排除 RamManagerDxe（消费者全树唯一审计 + yake FDF 同配方）；下一轮预期越过 RamManager 进入 SimpleFb/控制台/诊断驱动派发，或暴露下一个厂商协议依赖。证据文档 §L。
+  - **run#19（50463412777，head `92dba02`，DEBUG）真机**：诊断驱动入口 + 巡游 1–3 页活体通过；第 4 页 halt 于 GICR rd1 @0x171A0000 首字读取（X8=0x171A0000，PC CaiHongDiag+0x27D0，同步外部异常）——rd1 为 stride 推断窗口（非 DT 逐字），该帧 DXE 阶段不解码。**迭代 3.5（`cb18749` 已推）**：窗口表删 rd1（注释留证据），纪律「只导出 DT/cmdline 逐字地址」。run#21（50466623001，DEBUG）构建。
+  - **run#21（50466623001，head `cb18749`，DEBUG .img）真机**（用户 6 张照片）：banner `2.2-stage1c-iter3.5` ✓；GOP ALIVE + 帧缓冲 0xD5100000 MATCH ✓；内存/配置表全过 ✓；GICD 16 字 ✓、GICR rd0 16 字 ✓（rd1 移除生效）；**ITS @0x17140000 打出 3 字后 halt**——FAR 0x1714000C（第 4 字），ESR 0x96000010（EC=0x25/ISS=0x10 同步外部异常），PC 同一 dump 循环 0xD1AC17D0。**关键结论：dt-live ≠ DXE 可解码**（ITS 是 DT 逐字地址但只解码前 12 字节；0x47000070 在 GICD/GICR/ITS +4 处别名，疑似厂商自定义 periph-id）。**迭代 3.6（`62a8417` 已推）**：窗口表纪律收紧为**双证**（DT 逐字 AND DXE 活体解码）；第 4 页仅留 GICD/GICR rd0，ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3 注释保留；第 5 页 ECAM、第 6 页外设段整段暂缓（哨兵行 + 屏显 deferred 标记）；PcieEnumerate #if 0；DIAG_VERSION 2.3。run#22（50468583659，DEBUG）dispatch 构建中。
+  - 过程注：本轮 git push 首次失败（github.com:443 直连超时），用户侧代理恢复后重试成功；构建触发方式核实为 **workflow_dispatch 专属**（push 不自动触发，target 输入仅手动派发——派发 JSON 先写临时文件再 `--data-binary @file`，见 §6 PS 引号坑）。

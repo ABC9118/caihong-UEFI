@@ -140,11 +140,28 @@
 - **移除安全性审计**：RamManagerLib 消费者全树唯一 = RamManagerDxe（Samsung/MediaTek 为各自实现，SiliciumNullPkg 提供 Null 库供不用它的平台）；FV 内其它模块零依赖。yake 同设备硬件验证 FDF 本就不含 RamManagerDxe（giulia 含它是因为其构建带厂商 Binaries/）。
 - **修复（迭代 3.4，`92dba02`，run#19 验证中）**：caihong.fdf 移除 RamManagerDxe（FDF 内留注释说明）。下一预期：越过 RamManager 继续派发（SimpleFb/GOP、控制台、CaiHongDiag 入口、巡游），或暴露下一个厂商协议依赖（迭代法）。
 
+## M. GICR rd1 halt 轮（2026-12-19，迭代 3.5）
+
+- **run#19（50463412777，head `92dba02`，DEBUG .img）真机启动**（fastboot boot RAM 零写入，用户侧执行）：诊断驱动入口活体确认，巡游第 1–3 页通过（GOP ALIVE + 帧缓冲 MATCH + 内存/配置表打印）；**第 4 页寄存器 dump 在 GICR rd1 @0x171A0000 首字读取处 halt**。
+- **异常证据**（用户照片）：`Synchronous Exception at 0x00000000D1AC17D0`（= CaiHongDiag+0x27D0，dump 循环读指令）；X8=0x171A0000（rd1 帧基址）；ESR EC=0x25/ISS=0x10（同步外部异常，数据读）；调用栈 CaiHongDiag.pdb ×3（+0x27D0/+0x2854/+0x21BC）→ DxeCore 派发帧。rd0 三行已打印、rd1 段头已打印 → halt 点精确。
+- **根因**：rd1 窗口是「stride 推断」候选（0x17180000+0x20000），非 DT/cmdline 逐字地址；16 帧 GICR 区（0x200000）中仅当前 CPU 帧 rd0 被前序阶段使能，其余帧 DXE 阶段不解码。
+- **修复（迭代 3.5，`cb18749`，run#21 构建）**：窗口表删除 rd1 条目（注释保留含证据）。窗口表纪律首次明确：**只导出 DT/cmdline 逐字地址**。
+
+## N. ITS 部分解码轮（2026-12-19，迭代 3.6）
+
+- **run#21（50466623001，head `cb18749`，DEBUG .img）真机启动**（用户侧，6 张照片）：版本 banner `CaiHongDiag 2.2-stage1c-iter3.5` ✓；第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH` ✓；第 2/3 页内存/配置全表打印 ✓；第 4 页 `GICD @0x17100000` 16 字读通 ✓、`GICR rd0 @0x17180000` 16 字读通 ✓（rd1 移除生效），随后 **`ITS @0x17140000` 仅打出 3 个字后 halt**。
+- **异常证据**：已打印行 `0x17140000: 0x80000000 0x47000070 0x0003E731`（3/4 字）；**FAR=0x1714000C**（ITS 段第 4 字）；ESR 0x96000010（EC=0x25 数据 abort / ISS=0x10 同步外部异常）；PC 同一 dump 循环 0xD1AC17D0；X23=0x3E731（最后成功读值）；调用栈 CaiHongDiag.pdb ×3 → DxeCore。
+- **关键结论**：ITS @0x17140000 是 **DT 逐字地址**（§E iomem `17140000 its`），但真机只解码前 12 字节（0x17140000..0x1714000B），+0xC 起同步外部异常。且 0x47000070 同时出现在 GICD+4/GICR rd0+4/ITS+4——疑似厂商自定义 periph-id 别名，非标准 GICv3 ITS 寄存器面。**dt-live ≠ DXE 阶段可解码**。
+- **修复（迭代 3.6，`62a8417`，run#22 `50468583659` DEBUG 构建中）**：窗口表纪律收紧为**双证窗口**（DT/cmdline 逐字基址 **且** DXE 活体解码已验证）。第 4 页仅保留 GICD/GICR rd0（run#21 双证齐）；ITS/SMMU×2（apps TCU）/kgsl/ubwcp/TLMM/PCIe ctrl×3 全部注释移出默认巡游（表内留 `iter3.6-deferred` 哨兵行，屏显 deferred 标记）；第 5 页 PCIe ECAM 枚举暂缓（Android /proc/iomem 证据不外推到 UEFI 阶段）；第 6 页外设段整段暂缓。`PcieEnumerate` 包 `#if 0` 保留待恢复。DIAG_VERSION → 2.3。
+- **下一预期**：run#22 DEBUG .img 真机启动应走完 8 页巡游（GOP/内存表/配置表/已验证寄存器/暂缓标记×2/摘要 + CHDD·CHLG 导出/END），闭合 CHDD/CHLG 导出验证；寄存器窗口按「一批一验证」节奏在后续迭代分批加回。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
-- **GOP 存活 + 帧缓冲复用**（fastboot boot 诊断固件屏幕巡游第 1 页——已备，待执行）。
-- UEFI 内存映射地面真值（我们的 MemoryMapLib 表 vs 活体）：fastboot 测试第 2/3 页自检 + 迭代 3 按本文 §E 回填（含高地址 RAM 0x880000000+ 与新 reserved 区）。
-- IORT/ACPI 表生成：候选值已活体验证（§F），嵌入决策仍按 stage1c §3.4 门控（真机 UEFI dump 取得后）。
+- ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
+- ~~内存表/配置表自检~~ → **run#21 闭合**（第 2/3 页全表打印通过；表值迭代 3.1 起已按 §E 活体回填，含高地址 RAM 0x880000000+ 与新 reserved 区）。
+- **CHDD/CHLG 内存导出**：待巡游走完（前序 halt 都在第 4 页；迭代 3.6 run#22 预期闭合）。
+- 寄存器窗口分批活体验证：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段（迭代 3.6 起双证纪律，一批一验证）。
+- IORT/ACPI 表生成：候选值已活体验证（§F），嵌入决策仍按 stage1c §3.4 门控；ITS 解码异常说明 GIC 侧活体数据不全，嵌入暂缓。
 - 物理串口：控制台候选 0x89c000（qcom,geni-debug-uart，stdout-path 115200n8）——迭代 3 评估 GENI 驱动。
 - USB 键盘：XHCI 主机初始化仍为厂商二进制专属（v1 无输入通道不变）。
-- fastboot boot 放行（locked/user）：V-FLASH-1 活体复验（即 fastboot 测试本身）。
+- ~~fastboot boot 放行~~ → **V-FLASH-1 已闭合**（§H：fastboot 变量 unlocked=yes；v4 头包装通过）。

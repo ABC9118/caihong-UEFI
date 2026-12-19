@@ -6,10 +6,10 @@
 
 | ID | 项 | 状态 | 备注 |
 |---|---|---|---|
-| V-DISP-1 | GOP 存活（SimpleFbDxe 复用 splash 帧缓冲）| **uefi-gate → fastboot 测试** | 诊断固件第 1 页；Display_Reserved 活体已确认（iomem d5100000-d7bffffF + FDT splash_region cont_splash_region）|
-| V-DISP-2 | 帧缓冲基址 0xD5100000 | **live-closed**（内核侧）/ uefi-gate（UEFI 侧映射）| 活体 splash 区精确匹配；UEFI 侧以诊断固件 GOP framebuffer base 对照为准 |
+| V-DISP-1 | GOP 存活（SimpleFbDxe 复用 splash 帧缓冲）| **live-closed**（run#21 巡游第 1 页：`GOP: ALIVE` + 帧缓冲基址 MATCH）| Display_Reserved 活体已确认（iomem d5100000-d7bffffF + FDT splash_region cont_splash_region）|
+| V-DISP-2 | 帧缓冲基址 0xD5100000 | **live-closed**（内核侧 + UEFI 侧 run#21 GOP framebuffer base MATCH）| 活体 splash 区精确匹配；诊断固件第 1 页对照一致 |
 | V-DISP-3 | 方向/stride | **live-closed** | 面板原生 2120×3000 竖屏；系统逻辑 3000×2120 横屏（installOrientation ROTATION_270）→ PCD 3000×2120 决策正确 |
-| V-DISP-4 | MDSS/DSI 寄存器值 | **uefi-gate → fastboot 测试** | 机制活体（ESD error-flag 每 2s 读取）；寄存器数值由诊断固件第 6 页导出 |
+| V-DISP-4 | MDSS/DSI 寄存器值 | **pending**（外设窗口 iter3.6 起暂缓，双证纪律分批验证）| 机制活体（ESD error-flag 每 2s 读取）；寄存器数值由诊断固件第 6 页导出 |
 | V-DISP-5 | 背光 KTZ8866 | **live-closed（路径）** | bl_ctrl_external + bl-use-ktz8866-ic-ctrl；panel0-backlight 绑 mdss_mdp（MDP 框架），max 2047；KTZ8866×2 在 i2c@a88000/@a98000 |
 | V-DISP-6 | 面板初始化序列 | **live-closed（时序）** | 时序全活体（clockrate 1254876800、porches、DSC 750×20 v1.2）；完整 on/off 命令序列在 FDT（迭代 3 交叉核对）|
 | V-DISP-7 | vfb cmdline | **live-closed** | `video=vfb:640x400,bpp=32,memsize=3072000` 活体确认；内核无 /sys/class/graphics（纯 DRM）|
@@ -49,14 +49,15 @@
 
 | ID | 项 | 状态 | 备注 |
 |---|---|---|---|
-| V-UEFI-1 | FD 布局 0xA7100000/4MiB | **uefi-gate → fastboot 测试** | 内核 iomem 无此区（ABL 释放）；地面真值靠诊断固件自检页 |
-| V-UEFI-2 | MemoryMapLib 全表 | **部分活体对照完成** | splash/UEFI_Log/smem/pvmfw/hyp/q Link/GPU microcode/spss 等活体确认；新 reserved 区 20+ 个待回填（证据文档 §E）；高地址 RAM 0x880000000+ 待迭代 3 |
-| V-UEFI-3 | ConfigurationMapLib | **uefi-gate → fastboot 测试** | 诊断固件第 3 页打印全表 |
+| V-UEFI-1 | FD 布局 0xA7100000/4MiB | **live-closed**（run#17 FV Hob 0xA7100000-0xA74FFFFF + 多轮 fastboot boot 接受）| 内核 iomem 无此区（ABL 释放）；BootShim 复制 FD 到 0xA7100000 后跳转 |
+| V-UEFI-2 | MemoryMapLib 全表 | **live-closed（巡游侧）** | 表值迭代 3.1 起按证据 §E 活体回填（含高地址 RAM 0x880000000+ 与新 reserved 区）；run#21 第 2 页打印通过 |
+| V-UEFI-3 | ConfigurationMapLib | **live-closed**（run#21 第 3 页全表打印通过）| 诊断固件第 3 页打印全表 |
 | V-UEFI-4 | IORT 候选 | **活体验证完成** | PCIe0 RID0→0x1400/RID0x100→0x1401、PCIe1 0x1480/0x1481；UFS 0x60、USB 0x40、SDE 0x1c00/0x1c01、cam 0x800/0x18a0/0x1800/20/40/80/c0/60/e0；QTB 10 个活体；嵌入决策仍按 §3.4 门控 |
-| V-UEFI-5 | ITS TranslationId | **uefi-gate → fastboot 测试** | GICD/GICR/ITS 基址活体（GICR 区 0x200000=16 帧）；ID 值由诊断固件第 4 页导出 |
+| V-UEFI-5 | ITS TranslationId | **部分活体闭合**（run#21：GICD/GICR rd0 UEFI 侧导出成功；ITS @0x17140000 仅前 12 字节解码，+0xC 同步外部异常 FAR 0x1714000C → ITS 窗口暂缓）| GICD/GICR/ITS 基址活体（GICR 区 0x200000=16 帧）；ID 值待 ITS 解码验证后导出 |
 | V-UEFI-6 | 静态 ACPI 候选表嵌入 | **门控中** | 活体无 ACPI sysfs（DT 启动）；候选值已活体验证，嵌入待真机 UEFI dump |
 | V-UEFI-7 | uefivarstore 格式 | **未验证**（阶段 2）| 首刷不写 |
 | V-UEFI-8 | SecApp 内容 | **未导出**（阶段 2 只读）| |
+| V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
 
 ## F. 刷机 / 恢复（1D 门控）
 
@@ -85,6 +86,6 @@
 
 ## 使用说明
 
-1. **fastboot boot 诊断固件**（run#17 产物，迭代 3.3 补齐 DXE 核心打包后；run#8/12/16 因 FvMain 未打包 DxeCore 仅验证到 PEI/SEC 链）闭合：V-DISP-1/2(UEFI 侧)/4、V-UEFI-1/3/5、V-FLASH-1/2。
+1. **fastboot boot 诊断固件**：run#17（迭代 3.3）闭合 DXE 派发；run#19（迭代 3.4）闭合 RamManager 排除 + 巡游 1–3 页；run#21（迭代 3.5）闭合 V-DISP-1/2(UEFI 侧)、V-UEFI-1/2/3、GICD/GICR rd0（V-UEFI-5 部分）；run#22（迭代 3.6，构建中）预期闭合全巡游 + CHDD/CHLG 导出。
 2. 迭代 3 按 `docs/stage1c-real-device-evidence.md` §E/§F 回填 MemoryMapLib/IORT 候选。
 3. 新增未闭合项直接追加行，保持本矩阵为唯一总清单。
