@@ -8,8 +8,11 @@
 # 或本脚本（Linux）内执行；本地/VM/Windows 不构建（PROJECT-STATE.md §2.3）。
 #
 # 与第三方 caihong 工程 build.sh 的区别：
-#   - 不复制 Binaries/（厂商专有二进制），不应用二进制补丁；
-#   - 不拷贝 DTB、不打 BootShim（caihong.toml 用 [payload] raw，仅出 FD）；
+#   - 不复制 Binaries/（厂商专有二进制），不应用其二进制补丁；
+#   - 打 BootShim + mkbootimg v4 包装（caihong.toml [boot_shim]+[boot_image]，
+#     出 Mu-caihong-0.img 供 fastboot boot；append_dtb=false，不拷贝 DTB）；
+#   - 构建时修补 Mu_Basecore 子模块的 LzmaDecompress.c（scratch 按流内字典
+#     派生，见下方 cp 步骤；等同于第三方 yake 工程的 patches/0003）；
 #   - 子模块只初始化开源项（Common/Mu、Common/Mu_OEM_Sample、Mu_Basecore、
 #     Silicium-ACPI、openssl），专有 Binaries 子模块刻意不初始化。
 set -euo pipefail
@@ -49,6 +52,22 @@ git submodule update --init --recursive --depth 1 \
   Mu_Basecore \
   Silicium-ACPI \
   Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl
+
+log "applying the LZMA scratch fix to the pinned Mu_Basecore"
+# GenFds compresses the multi-MB FVMAIN_COMPACT with a 16MB LZMA dictionary;
+# vanilla LzmaCustomDecompressLib caps the decompression scratch at 64KB while
+# LzmaDecode allocates that dictionary from the scratch (SzAlloc) -> SZ_ERROR_MEM
+# -> LzmaUefiDecompress RETURN_INVALID_PARAMETER -> FfsProcessSection maps to
+# EFI_NOT_FOUND -> PeilessSec prints "Failed to load DXE Core from any FV" on
+# the device (live round 2). The patched file derives the scratch size from the
+# stream's own .lzma alone header dictionary (MAX(64KB, dict+1MB)); same fix as
+# the third-party yake1145141 bringup patch 0003. A board-level NULL| library
+# override was tried first (run#15) and rejected: the duplicate NULL binding
+# phase-blindly injects the vendor lib's ExtractGuidedSectionLib dependency
+# into DXE modules (PrintDxe linked PrePiExtractGuidedSectionLib; HobLib
+# symbols undefined at link).
+cp -f "$REPO_ROOT/uefi/scripts/patched/LzmaDecompress.c" \
+  "Mu_Basecore/MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaDecompress.c"
 
 log "installing the caihong diagnostic board package"
 # 先清目标再拷贝，避免本地重复运行时嵌套出 caihongPkg/caihongPkg
