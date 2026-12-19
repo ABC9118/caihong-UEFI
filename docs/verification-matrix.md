@@ -58,6 +58,8 @@
 | V-UEFI-7 | uefivarstore 格式 | **未验证**（阶段 2）| 首刷不写 |
 | V-UEFI-8 | SecApp 内容 | **未导出**（阶段 2 只读）| |
 | V-UEFI-9 | MMIO 窗口双证纪律（DT 逐字 AND DXE 活体解码）| **已确立（iter3.6）** | run#21 ITS 部分解码实证（证据文档 §N）；未验证窗口：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段，一批一验证加回 |
+| V-UEFI-10 | 诊断巡游 8 页 + CHDD/CHLG 导出 | **live-closed**（run#22：全页走完无 ASSERT；CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG）| 证据文档 §O |
+| V-BDS-1 | Bds 链无 ASSERT 干净退出（dp 排除后）| **pending**（run#23 `50471012950` 构建中，待真机）| 静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；PlatformBootManager 全 benign；USB 三驱动 depex 惰性 |
 
 ## F. 刷机 / 恢复（1D 门控）
 
@@ -86,6 +88,6 @@
 
 ## 使用说明
 
-1. **fastboot boot 诊断固件**：run#17（迭代 3.3）闭合 DXE 派发；run#19（迭代 3.4）闭合 RamManager 排除 + 巡游 1–3 页；run#21（迭代 3.5）闭合 V-DISP-1/2(UEFI 侧)、V-UEFI-1/2/3、GICD/GICR rd0（V-UEFI-5 部分）；run#22（迭代 3.6，构建中）预期闭合全巡游 + CHDD/CHLG 导出。
+1. **fastboot boot 诊断固件**：run#17（迭代 3.3）闭合 DXE 派发；run#19（迭代 3.4）闭合 RamManager 排除 + 巡游 1–3 页；run#21（迭代 3.5）闭合 V-DISP-1/2(UEFI 侧)、V-UEFI-1/2/3、GICD/GICR rd0（V-UEFI-5 部分）；run#22（迭代 3.6）**闭合全巡游 8 页 + CHDD/CHLG 双导出（V-UEFI-10）**，并暴露 Bds 末期 dp halt；run#23（迭代 3.7，构建中）预期闭合 V-BDS-1。
 2. 迭代 3 按 `docs/stage1c-real-device-evidence.md` §E/§F 回填 MemoryMapLib/IORT 候选。
 3. 新增未闭合项直接追加行，保持本矩阵为唯一总清单。

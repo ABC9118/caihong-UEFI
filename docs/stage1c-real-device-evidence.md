@@ -155,13 +155,30 @@
 - **修复（迭代 3.6，`62a8417`，run#22 `50468583659` DEBUG 构建中）**：窗口表纪律收紧为**双证窗口**（DT/cmdline 逐字基址 **且** DXE 活体解码已验证）。第 4 页仅保留 GICD/GICR rd0（run#21 双证齐）；ITS/SMMU×2（apps TCU）/kgsl/ubwcp/TLMM/PCIe ctrl×3 全部注释移出默认巡游（表内留 `iter3.6-deferred` 哨兵行，屏显 deferred 标记）；第 5 页 PCIe ECAM 枚举暂缓（Android /proc/iomem 证据不外推到 UEFI 阶段）；第 6 页外设段整段暂缓。`PcieEnumerate` 包 `#if 0` 保留待恢复。DIAG_VERSION → 2.3。
 - **下一预期**：run#22 DEBUG .img 真机启动应走完 8 页巡游（GOP/内存表/配置表/已验证寄存器/暂缓标记×2/摘要 + CHDD·CHLG 导出/END），闭合 CHDD/CHLG 导出验证；寄存器窗口按「一批一验证」节奏在后续迭代分批加回。
 
+## O. 巡游全闭合轮 + Bds 末期 halt（2026-12-19，迭代 3.7）
+
+- **run#22（50468583659，head `62a8417`，DEBUG .img，sha256 与 CI 产物一致）真机自举**：巡游 **8 页全部走完，无 ASSERT、无异常**——
+  - banner `CaiHongDiag 2.3-stage1c-iter3.6` ✓；第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH` ✓
+  - 第 2/3 页内存表/配置表全打印 ✓
+  - 第 4 页 GICD 16 字 + GICR rd0 16 字读通 ✓ + `ITS/SMMU/TLMM/PCIe DEFERRED` 哨兵 ✓（双证纪律生效）
+  - 第 5/6 页 ECAM/外设 deferred 标记 ✓
+  - 第 7 页 `summary also written to UEFI_Log @0x81CE4000 (magic CHLG)` ✓
+  - 第 8 页 END + 导出位置：**`full raw dump: Display_Reserved + 0x1C00000 = 0xD6D00000 (magic CHDD, 0x000008A6 bytes)`** + CHLG @0x81CE4000 + `this driver is read-only; no register was written.` ✓
+  - **stage1C 诊断固件证据目标达成：巡游 + CHDD/CHLG 双导出全闭合。**
+- **巡游后 halt（Bds 阶段，run#22 新证据）**：DXE 派发继续 → `BdslIxe.efi` 加载 → `PrepareRfsProtection: Failed to Locate SCM Protocol! Status = Not Found`（RfsProtectionLib 构造器，QcomPkg/Library/RfsProtectionLib；LocateProtocol 失败仅打印后返回 SUCCESS，**非致命**）→ `dpDynamic...` 加载 → **`ASSERT_EFI_ERROR (Status = Not Found)` / `ASSERT [dpDynamicCommand] AutoGen.c(380)` / `Status: 0x0000000E`** 死循环。
+- **dp 根因类**（源审计 @ microsoft/mu_basecore `cfb93724a06f`）：DpDynamicCommand 为 DEPEX=TRUE 的 DXE_DRIVER，`DpCommandInitialize` 在 `InstallProtocolInterface(gEfiShellDynamicCommandProtocolGuid)` 后 `ASSERT_EFI_ERROR`；镜像内构造路径存在缺协议依赖（Not Found 0xE）。**v1 无输入通道**（USB 主机栈未初始化、Shell 不可达），`dp` 命令零诊断价值，却 halt Bds 链——与 RamManagerDxe 同类的「依赖未满足」排除法。
+- **修复（迭代 3.7，`f524954`，run#23 `50471012950` DEBUG 构建中）**：DXE.inc 注释排除 DpDynamicCommand（本地 .inc，无需子模块补丁）。
+- **静态审计（run#23 下一预期）**：dp 之后的派发尾 = BootGraphicsResourceTableDxe + SetupBrowserDxe（均标准 MdeModulePkg，无厂商协议消费）；Bds 侧 PlatformBootManager.c（QcomPkg）全 benign（BeforeConsole/AfterConsole/UnableToBoot 均 no-op 或 DummyNotify 事件；Rfs 警告非致命）；UsbBus/UsbKb/UsbMassStorage 三个 USB 驱动 depex 不满足（无 Xhci 主机栈）天然惰性。**预期：派发链走通 → Bds → 无启动项 → BootManagerMenuApp 或复位落 fastboot，无 ASSERT。**
+- **后续窗口加回批次（待设备恢复，双证纪律）**：批 1 = ECAM 枚举（bus0 RC 桥 17CB:0113 活体核对）；批 2 = ITS（先 12 字探测再定窗口）；批 3 = SMMU×2/kgsl/ubwcp；批 4 = TLMM/PCIe ctrl；批 5 = 外设段（MDSS/DSI 优先）。每批一次重启验证。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
-- ~~内存表/配置表自检~~ → **run#21 闭合**（第 2/3 页全表打印通过；表值迭代 3.1 起已按 §E 活体回填，含高地址 RAM 0x880000000+ 与新 reserved 区）。
-- **CHDD/CHLG 内存导出**：待巡游走完（前序 halt 都在第 4 页；迭代 3.6 run#22 预期闭合）。
-- 寄存器窗口分批活体验证：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段（迭代 3.6 起双证纪律，一批一验证）。
-- IORT/ACPI 表生成：候选值已活体验证（§F），嵌入决策仍按 stage1c §3.4 门控；ITS 解码异常说明 GIC 侧活体数据不全，嵌入暂缓。
+- ~~内存表/配置表自检~~ → **run#21 闭合**（第 2/3 页全表打印通过；表值迭代 3.1 起已按 §E 活体回填）。
+- ~~CHDD/CHLG 内存导出~~ → **run#22 闭合**（CHDD 0x8A6B @0xD6D00000 magic CHDD；CHLG @0x81CE4000 magic CHLG；巡游第 7/8 页屏显导出状态）。
+- **Bds 链无 ASSERT 干净退出**：迭代 3.7 排除 dp 后待 run#23 真机验证（静态审计已净）。
+- 寄存器窗口分批活体验证：ITS/SMMU×2/kgsl/ubwcp/TLMM/PCIe ctrl×3/ECAM/外设段（双证纪律，一批一验证，批次见 §O）。
+- IORT/ACPI 表生成：候选值已活体验证（§F），嵌入决策仍按 stage1c §3.4 门控（真机 UEFI dump 取得后；ITS 解码异常说明 GIC 侧数据不全，暂缓）。
 - 物理串口：控制台候选 0x89c000（qcom,geni-debug-uart，stdout-path 115200n8）——迭代 3 评估 GENI 驱动。
 - USB 键盘：XHCI 主机初始化仍为厂商二进制专属（v1 无输入通道不变）。
 - ~~fastboot boot 放行~~ → **V-FLASH-1 已闭合**（§H：fastboot 变量 unlocked=yes；v4 头包装通过）。
