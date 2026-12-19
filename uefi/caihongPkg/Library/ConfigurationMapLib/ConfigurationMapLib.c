@@ -49,7 +49,7 @@ gConfigurationDescriptor[] = {
   {"EnableDisplayThread", 0x1},                  // dt-candidate（显示优先策略）
   {"EnableDisplayImageFv", 0x0},                 // uefi-gate
   {"DDRInfoNotifyFlag", 0x0},                    // uefi-gate
-  {"EnableMultiCoreFvDecompression", 1},         // uefi-gate
+  {"EnableMultiCoreFvDecompression", 0},          // yake 同设备活体工作配方（多核预解压编排禁用；顺序解压路径由 PEI 内存分配输出缓冲）
   {"EnableVariablePolicyEngine", 0},             // uefi-gate
   {"EnableACPIFallback", 0x0},                   // uefi-gate
   {"DRAM_CLK_PERIOD_ADDR", 0x240BA050}           // uefi-gate

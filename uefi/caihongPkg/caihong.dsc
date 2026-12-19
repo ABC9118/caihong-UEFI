@@ -82,6 +82,18 @@
   ConfigurationMapLib|caihongPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
 
   #
+  # LZMA 解压库（vendor 自上游 MdeModulePkg/Library/LzmaCustomDecompressLib，
+  # 唯一改动 = LzmaDecompress.c 的 scratch 大小按流内字典派生——原生固定 64KB，
+  # GenFds 对多兆 FV 用 16MB 字典压缩，LzmaDecode 经 ISzAlloc 从 scratch 分配
+  # 字典失败 SZ_ERROR_MEM → FfsProcessSection 转 EFI_NOT_FOUND → PeilessSec
+  # "Failed to load DXE Core from any FV"。活体轮 1 实测死因，yake 0003 同源修复）。
+  # 绑定键 = NULL（上游 .inf 的 LIBRARY_CLASS = NULL + 构造器注册解压驱动；
+  # Mu 惯用法 NULL|path 平台级强制链入，SiliciumPkg.dsc.inc L385 同款上游绑定，
+  # 此处覆盖为我们的 vendor 副本）。
+  #
+  NULL|caihongPkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
+
+  #
   # UEFI Shell（Mu_Basecore 的 ShellPkg 为精简核心；命令集受限，
   # 诊断命令靠 AcpiViewApp 与 dp 动态命令补足）
   #
