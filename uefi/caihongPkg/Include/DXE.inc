@@ -35,6 +35,28 @@
   # GOP（帧缓冲来自 MemoryMapLib 的 Display_Reserved 区域）
   INF SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
 
+  # 迭代 3.3：APRIORI 核心集必须在本文件再列一遍。
+# Mu 的 APRIORI 段只做 DXE 派发排序，GenFds 不把其中的 INF 打包进 FV
+# （run#16 构建日志 GenFfs 直方图 = DRIVER x25 + APPLICATION x6 +
+# SECURITY_CORE x1，无 EFI_FV_FILETYPE_DXE_CORE —— DxeMain 被编译链接
+# 却从未进 FV，Sec 的 LoadDxeCoreFromFv 因此报 Not Found）。上游 giulia
+# 的 DXE.inc 同样在 APRIORI.inc 之外重复列出这些模块。
+  INF MdeModulePkg/Core/Dxe/DxeMain.inf
+  INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+
+  INF MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf
+  INF MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntimeDxe.inf
+  INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
+  INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+  INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
+  INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+
+  INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+  INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
+  INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+  INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
+
   # 开源 USB 主机栈（无厂商 XHCI/PHY 初始化时为 inert）
   INF MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf
   INF MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
