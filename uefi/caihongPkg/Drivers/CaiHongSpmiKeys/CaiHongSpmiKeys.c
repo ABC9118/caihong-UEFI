@@ -327,22 +327,9 @@ ChKeysStart (
   return EFI_SUCCESS;
 }
 
-STATIC
-VOID
-ChKeysStop (
-  VOID
-  )
-{
-  if (mChKeysTimerEvent != NULL) {
-    gBS->SetTimer (mChKeysTimerEvent, TimerCancel, 0);
-    gBS->CloseEvent (mChKeysTimerEvent);
-    mChKeysTimerEvent = NULL;
-  }
-  if (mChKeysWaitEvent != NULL) {
-    gBS->CloseEvent (mChKeysWaitEvent);
-    mChKeysWaitEvent = NULL;
-  }
-}
+// 注：无 ChKeysStop——UEFI_DRIVER 无 unload 绑定，定时器/等待事件随驱动
+//   终身（固件退出即销毁），无需关闭路径（run#37 -Werror,-Wunused-function
+//   裁决：保留即死代码，删除）。
 
 EFI_STATUS
 EFIAPI
