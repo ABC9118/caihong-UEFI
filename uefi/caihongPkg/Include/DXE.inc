@@ -7,7 +7,10 @@
 # USB：仅开源主机栈（UsbBus/UsbKb/UsbMassStorage）；XHCI 控制器初始化
 #   （厂商 XhciDxe/UsbInitDxe）未包含，v1 真机上 USB 键盘预期不可用。
 # Shell：Mu_Basecore 的 ShellPkg 为精简核心（无内置 Level 命令集），
-#   诊断能力由 AcpiViewApp 与 dp 动态命令补足。
+# 诊断能力由 AcpiViewApp 补足。dp 动态命令迭代 3.7 起排除（真机证据
+# evidence §O：派发末期 ASSERT [dpDynamicCommand] AutoGen.c(380)
+# Status=Not Found——缺协议依赖，与 RamManagerDxe 同类；v1 无输入通道
+# Shell 本身不可达，dp 对诊断零价值却阻塞 Bds 链）。
 
   INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
 
@@ -65,4 +68,6 @@
   # 诊断接口：UEFI Shell + ACPI 查看 + 设备路径树
   INF ShellPkg/Application/Shell/Shell.inf
   INF ShellPkg/Application/AcpiViewApp/AcpiViewApp.inf
-  INF ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
+  # 迭代 3.7 排除（evidence §O）：dp 派发末期缺协议 ASSERT 阻塞 Bds；
+  # v1 无输入通道 Shell 不可达，dp 零诊断价值。
+#INF ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
