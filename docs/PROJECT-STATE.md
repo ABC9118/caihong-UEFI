@@ -60,6 +60,7 @@
 8. **编号即证据链**：`evidence/` 里 `01→76` 只追加、**不重排既有编号**；整理只做集中存放与去重。
 9. **推送纪律（2026-12-19 起生效，用户明确指示）**：**除必须用 GitHub Actions 的任务（如编译、CI 校验，需推 workflow/触发构建）外，其它一律先不推 GitHub**。本地照常 commit；要推之前先征得用户同意。
 10. **汇报格式（用户要求）**：每次汇报必须说清 **①现在做了什么 ②接下来打算做什么**。
+11. **Windows 硬件修复优先级（2026-12-19 用户明确）**：**显示 > 触摸 > 蓝牙 > 其它硬件**。理由：无触摸无法配对蓝牙外设；无蓝牙外设进 Windows 后无法输入测试命令。外设约束：最多一把 USB 键盘、**无 USB 鼠标**、USB 能否用未定 → 可用性验证顺序 = 先看到画面（显示）→ 手点（触摸）→ 配蓝牙键盘。具体实施顺序助手可酌情微调，不必完全照搬。
 
 ---
 
@@ -85,7 +86,7 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **启动 1C**：建 `release-repo/uefi/caihongPkg` 覆盖层 + `.github/workflows/build-uefi.yml`（仅诊断镜像：串口/文件日志、GOP、UEFI Shell、内存地图、PSCI/CPU/GIC/定时器；产物 `Mu-caihong-*.img/.elf` 标“未验证、禁止直接刷入”）+ 反编译/校验摘要进 CI。方案见 `docs/stage1c-uefi-diagnostic-plan.md`。
+3. **启动 1C（进行中）**：建 `release-repo/uefi/caihongPkg` 覆盖层 + `.github/workflows/build-uefi.yml`（仅诊断镜像：串口/文件日志、GOP、UEFI Shell、内存地图、PSCI/CPU/GIC/定时器；产物 `Mu-caihong-*.img/.elf` 标“未验证、禁止直接刷入”）+ 反编译/校验摘要进 CI。方案见 `docs/stage1c-uefi-diagnostic-plan.md`。**硬件bring-up次序按 §2.11 调整为显示优先**：GOP/面板点亮排第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
 4. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
 5. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
 6. **LICENSE / 版本策略**：两库都还没有；发 Release 前补。
@@ -124,3 +125,6 @@
   - 本文件首次入库并推送：`52f0ed7`（仅 docs/README，CI 无新 run，#6 仍最新绿）。
   - `a021252` 回写推送（沙箱故障恢复记录 + 凭据引号坑位）。
   - **助手正式接手**。新约定入 §2.9/§2.10：除需 Actions 外先不推 GitHub；汇报固定“做了什么/接下来做什么”格式。本条起仅本地 commit。
+  - 本地文档提交 `8557c13`（接手+新约定，**未推送**，origin/main 仍在 `52f0ed7`，本地领先 1）。
+  - 用户定硬件优先级入 §2.11（显示>触摸>蓝牙>其它）；§4.3 启动 1C。补删 `GitHub仓库克隆/` 残留空目录（上次删除只清了内容；已再进回收站）。
+  - 环境注：本轮 harness 已切换为**本地 PowerShell**（不再是 VM 沙箱 + mcp workspace bash），git/网络命令直接宿主执行，仍需带代理。
