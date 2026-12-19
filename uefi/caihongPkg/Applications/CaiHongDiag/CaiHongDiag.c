@@ -17,9 +17,13 @@
 //      可见帧缓冲 25.2MB 之后），magic "CHDD"；
 //   3) 摘要 → UEFI_Log 区（0x81CE4000，botloader_mem，dt-live），magic "CHLG"。
 //
-// 只读 MMIO，不写任何寄存器。窗口顺序：安全段（GOP/内存表/配置表/GIC/SMMU/
-// TLMM/PCIe 控制器）在前，外设段（MDSS/DSI/USB/UFS/SPMI/UART）在后——即使外设
-// 段读取异常，安全段证据已落内存与屏幕。
+// 只读 MMIO，不写任何寄存器。窗口表纪律（迭代 3.6 起，真机证据 evidence §N）：
+//   只导出「DT/cmdline 逐字地址 AND DXE 阶段活体解码已验证」的双证窗口。
+//   dt-live 基址不保证 DXE 阶段可解码——run#21 ITS @0x17140000 前 12 字节
+//   可读、+0xC 同步外部异常（ESR EC=0x25/ISS=0x10，FAR=0x1714000C）实证。
+//   未验证窗口注释保留在表内，待逐个活体验证后分批加回。
+// 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）→ 安全段已验证寄存器
+// （GICD/GICR rd0）→ 暂缓标记页（ECAM/外设段）→ 结束页 + CHDD/CHLG 导出。
 //
 // 寄存器基址来自 1A 静态提取 + 2026-12-19 活体修正（adb root 只读验证）：
 //   PCIe ECAM = 0x60300000（/proc/iomem: 60300000-63ffffff qcom,pcie@1c00000；
@@ -45,7 +49,7 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 
-#define DIAG_VERSION  "2.2-stage1c-iter3.5"
+#define DIAG_VERSION  "2.3-stage1c-iter3.6"
 
 //
 // 导出区（证据 dt-live）：
@@ -76,45 +80,57 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   // ——同一 MMIO 映射下 rd1 帧设备端不解码）。yake 同设备硬件验证代码只访问
   // 当前 CPU 的 rd0 帧（PcdGicRedistributorsBase+0x14）。窗口表纪律：
   // 只导出 DT/cmdline 逐字地址，stride 推断帧须先活体验证。
-  { "ITS @0x17140000",                     0x17140000, 0x100,   "dt-live" },
-  // SMMUv500（stage1a §3.1）
-  { "apps-smmu @0x15000000",               0x15000000, 0x100,   "dt-live" },
-  { "apps-smmu TCU @0x151FE000",           0x151FE000, 0x40,    "dt-live" },
-  { "kgsl-smmu @0x3DA0000",                0x03DA0000, 0x100,   "dt-live" },
-  { "ubwcp-smmu @0x179A0000",              0x179A0000, 0x100,   "dt-live" },
-  // TLMM（evidence/74 raw；逐引脚偏移表待内核交叉核对——只导出原始窗口）
-  { "TLMM @0x0F000000 (raw 0x400)",        0x0F000000, 0x400,   "dt-live(per-pin offsets uefi-gate)" },
-  // PCIe0 控制器寄存器（stage1a §8；ECAM 单独枚举）
-  { "PCIe0 parf @0x01C00000",              0x01C00000, 0x100,   "dt-live" },
-  { "PCIe0 phy @0x01C06000",               0x01C06000, 0x100,   "dt-live" },
-  { "PCIe0 pcie_sm @0x01D07000",           0x01D07000, 0x100,   "dt-live(cmdline pci-msm-drv.pcie_sm_regs)" },
+  //
+  // 迭代 3.6 窗口表纪律（真机证据 evidence §N，run#21）：
+  //   dt-live 基址 ≠ DXE 阶段可解码。ITS @0x17140000 是 DT 逐字地址，但真机
+  //   只解码前 12 字节（0x17140000..0x1714000B 读出 0x80000000/0x47000070/
+  //   0x0003E731），第 4 字 0x1714000C 触发同步外部异常（ESR 0x96000010
+  //   EC=0x25/ISS=0x10，FAR=0x1714000C，PC=CaiHongDiag+0x27D0 dump 循环，
+  //   调用栈全在 CaiHongDiag.pdb）。以下窗口一律移出默认巡游，待逐个活体
+  //   验证后分批加回（每批一次重启验证）：
+  //   { "ITS @0x17140000",                     0x17140000, 0x100,   "dt-live" },
+  //   // SMMUv500（stage1a §3.1）
+  //   { "apps-smmu @0x15000000",               0x15000000, 0x100,   "dt-live" },
+  //   { "apps-smmu TCU @0x151FE000",           0x151FE000, 0x40,    "dt-live" },
+  //   { "kgsl-smmu @0x3DA0000",                0x03DA0000, 0x100,   "dt-live" },
+  //   { "ubwcp-smmu @0x179A0000",              0x179A0000, 0x100,   "dt-live" },
+  //   // TLMM（evidence/74 raw；逐引脚偏移表待内核交叉核对——只导出原始窗口）
+  //   { "TLMM @0x0F000000 (raw 0x400)",        0x0F000000, 0x400,   "dt-live(per-pin offsets uefi-gate)" },
+  //   // PCIe0 控制器寄存器（stage1a §8；ECAM 单独枚举）
+  //   { "PCIe0 parf @0x01C00000",              0x01C00000, 0x100,   "dt-live" },
+  //   { "PCIe0 phy @0x01C06000",               0x01C06000, 0x100,   "dt-live" },
+  //   { "PCIe0 pcie_sm @0x01D07000",           0x01D07000, 0x100,   "dt-live(cmdline pci-msm-drv.pcie_sm_regs)" },
+  { "ITS/SMMU/TLMM/PCIe DEFERRED (pending live decode verify)", 0, 0, "iter3.6-deferred" },
 };
 
 // 外设段（ABL/前序阶段已为 splash/枚举上电；读取风险由顺序设计兜底）
+// 迭代 3.6：整段移出默认巡游（同 §N 纪律——dt-live 不保证 DXE 可解码，
+// ITS 已实证）。活体验证后分批加回。
 STATIC CONST REG_WINDOW mPeriphWindows[] = {
-  // MDSS/DSI（stage1a §4.2；display 诊断核心）
-  { "MDP @0x0AE00000",                     0x0AE00000, 0x200,   "dt-live" },
-  { "MDSS VBIF @0x0AEB0000",               0x0AEB0000, 0x100,   "dt-live" },
-  { "MDSS regdma @0x0AF80000",             0x0AF80000, 0x100,   "dt-live" },
-  { "IPCC @0x04000000",                    0x04000000, 0x100,   "dt-live(mdss reg-names ipcc_reg)" },
-  { "DSI ctrl0 @0x0AE94000",               0x0AE94000, 0x200,   "dt-live" },
-  { "DSI ctrl1 @0x0AE96000",               0x0AE96000, 0x200,   "dt-live" },
-  { "DSI phy0 @0x0AE95500",                0x0AE95500, 0x100,   "dt-live" },
-  { "DSI phy0 aux @0x0AE94200",            0x0AE94200, 0xA0,    "dt-live(phy reg-names second window)" },
-  { "DSI phy1 @0x0AE97500",                0x0AE97500, 0x100,   "dt-live" },
-  { "DSI phy1 aux @0x0AE96200",            0x0AE96200, 0xA0,    "dt-live(phy reg-names second window)" },
-  // USB（SSUSB/dwc3 同基 0xa600000，dt-live）
-  { "SSUSB/dwc3 @0x0A600000",              0x0A600000, 0x100,   "dt-live" },
-  // UFS（dt-live，evidence/74）
-  { "UFS @0x01D84000",                     0x01D84000, 0x100,   "dt-live" },
-  // SPMI arb（dt-live）
-  { "SPMI arb @0x0C42D000",                0x0C42D000, 0x100,   "dt-live" },
-  // UART（活体定论 2026-12-19：BT=ttyHS0=SE2/0x898000；pogo=ttyHS5=SE1/0xa9c000；控制台=ttyMSM0=0x89c000）
-  { "GENI SE2 @0x008C0000",                0x008C0000, 0x100,   "dt-live+live-fdt(BT UART ttyHS0)" },
-  { "QUP UART SE2 @0x00898000 (BT)",       0x00898000, 0x100,   "live(BT ttyHS0; BT HAL fd 11 -> /dev/ttyHS0)" },
-  { "QUP UART SE2 @0x0089C000 (console)",  0x0089C000, 0x100,   "live(qcom,geni-debug-uart; stdout-path ttyMSM0 115200n8)" },
-  { "GENI SE1 @0x00AC0000 (pogo)",         0x00AC0000, 0x100,   "dt-live+live-fdt(pogo keyboard ttyHS5)" },
-  { "QUP UART SE1 @0x00A9C000 (pogo)",     0x00A9C000, 0x100,   "live(pogo ttyHS5; also PCIe parf-debug-reg consumer)" },
+  // // MDSS/DSI（stage1a §4.2；display 诊断核心）
+  // { "MDP @0x0AE00000",                     0x0AE00000, 0x200,   "dt-live" },
+  // { "MDSS VBIF @0x0AEB0000",               0x0AEB0000, 0x100,   "dt-live" },
+  // { "MDSS regdma @0x0AF80000",             0x0AF80000, 0x100,   "dt-live" },
+  // { "IPCC @0x04000000",                    0x04000000, 0x100,   "dt-live(mdss reg-names ipcc_reg)" },
+  // { "DSI ctrl0 @0x0AE94000",               0x0AE94000, 0x200,   "dt-live" },
+  // { "DSI ctrl1 @0x0AE96000",               0x0AE96000, 0x200,   "dt-live" },
+  // { "DSI phy0 @0x0AE95500",                0x0AE95500, 0x100,   "dt-live" },
+  // { "DSI phy0 aux @0x0AE94200",            0x0AE94200, 0xA0,    "dt-live(phy reg-names second window)" },
+  // { "DSI phy1 @0x0AE97500",                0x0AE97500, 0x100,   "dt-live" },
+  // { "DSI phy1 aux @0x0AE96200",            0x0AE96200, 0xA0,    "dt-live(phy reg-names second window)" },
+  // // USB（SSUSB/dwc3 同基 0xa600000，dt-live）
+  // { "SSUSB/dwc3 @0x0A600000",              0x0A600000, 0x100,   "dt-live" },
+  // // UFS（dt-live，evidence/74）
+  // { "UFS @0x01D84000",                     0x01D84000, 0x100,   "dt-live" },
+  // // SPMI arb（dt-live）
+  // { "SPMI arb @0x0C42D000",                0x0C42D000, 0x100,   "dt-live" },
+  // // UART（活体定论 2026-12-19：BT=ttyHS0=SE2/0x898000；pogo=ttyHS5=SE1/0xa9c000；控制台=ttyMSM0=0x89c000）
+  // { "GENI SE2 @0x008C0000",                0x008C0000, 0x100,   "dt-live+live-fdt(BT UART ttyHS0)" },
+  // { "QUP UART SE2 @0x00898000 (BT)",       0x00898000, 0x100,   "live(BT ttyHS0; BT HAL fd 11 -> /dev/ttyHS0)" },
+  // { "QUP UART SE2 @0x0089C000 (console)",  0x0089C000, 0x100,   "live(qcom,geni-debug-uart; stdout-path ttyMSM0 115200n8)" },
+  // { "GENI SE1 @0x00AC0000 (pogo)",         0x00AC0000, 0x100,   "dt-live+live-fdt(pogo keyboard ttyHS5)" },
+  // { "QUP UART SE1 @0x00A9C000 (pogo)",     0x00A9C000, 0x100,   "live(pogo ttyHS5; also PCIe parf-debug-reg consumer)" },
+  { "PERIPH WINDOWS DEFERRED (pending live decode verify)", 0, 0, "iter3.6-deferred" },
 };
 
 STATIC UINT8  *mLogCursor;
@@ -277,7 +293,10 @@ DumpWindow (IN CONST REG_WINDOW *W)
 
 //
 // PCIe ECAM 枚举（PCI 标准配置空间只读，安全）。
+// 迭代 3.6：ECAM 在 DXE 阶段解码未活体验证，调用已暂缓（见入口 §6）。
+// 函数保留，验证后恢复调用。
 //
+#if 0
 STATIC
 VOID
 PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
@@ -336,6 +355,7 @@ PcieEnumerate (IN UINT32 EcamBase, IN UINT8 Bus, IN CONST CHAR8 *Tag)
     LogAscii("(no devices)\n");
   }
 }
+#endif
 
 //
 // 按名查内存映射区（MemoryMapLib 运行时自检 + 定位 Display_Reserved/UEFI_Log）。
@@ -517,26 +537,24 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   // ---------- 5. 安全段寄存器导出 ----------
   Banner("SAFE REGISTER WINDOWS");
-  Line(L"[4] SAFE REGISTER DUMPS (GIC/GICR/ITS/SMMU/TLMM/PCIe ctrl)\n");
+  Line(L"[4] SAFE REGISTER DUMPS (GICD + GICR rd0 live-verified; rest deferred)\n");
   LogAscii("[4] SAFE REGISTER DUMPS\n");
   for (i = 0; i < sizeof(mSafeWindows) / sizeof(mSafeWindows[0]); i++) {
     DumpWindow(&mSafeWindows[i]);
   }
 
-  // ---------- 6. PCIe ECAM 枚举（活体修正：ECAM=0x60300000，bus0=RC 桥 17CB:0113，bus1=combo） ----------
-  Banner("PCIe ECAM enumeration");
-  Line(L"[5] PCIe ECAM @0x60300000 (bus 0 + bus 1)\n");
-  LogAscii("[5] PCIe ECAM\n");
-  LogAscii("ECAM bus0 (expect bridge 17CB:0113 @00:00.0)\n");
-  PcieEnumerate(0x60300000, 0, "b0");
-  LogAscii("ECAM bus1 (expect WLAN/BT combo 17CB:1107 @01:00.0)\n");
-  PcieEnumerate(0x60300000, 1, "b1c");
-  Line(L"  live-confirmed: bridge 17CB:0113 @0000:00:00.0; combo 17CB:1107 @0000:01:00.0 (cnss_pci)\n\n");
+  // ---------- 6. PCIe ECAM 枚举（迭代 3.6 暂缓：ECAM 在 DXE 阶段解码未活体
+  //   验证——Android /proc/iomem 证据不能外推到 UEFI 阶段，同 §N ITS 教训） ----------
+  Banner("PCIe ECAM enumeration - DEFERRED (pending live decode verify)");
+  Line(L"[5] PCIe ECAM @0x60300000 enumeration deferred (iter3.6, evidence §N)\n");
+  LogAscii("[5] PCIe ECAM deferred\n");
+  Line(L"  Android /proc/iomem evidence: bus0 RC bridge 17CB:0113 @00:00.0;\n");
+  Line(L"  bus1 WLAN/BT combo 17CB:1107 @01:00.0 (cnss_pci). Re-verify at DXE.\n\n");
   PageMaybe();
 
   // ---------- 7. 外设段 ----------
   Banner("PERIPHERAL REGISTER WINDOWS");
-  Line(L"[6] PERIPHERAL REGISTER DUMPS (MDSS/DSI/USB/UFS/SPMI/UART)\n");
+  Line(L"[6] PERIPHERAL REGISTER DUMPS (deferred iter3.6 - pending live decode verify)\n");
   LogAscii("[6] PERIPHERAL REGISTER DUMPS\n");
   for (i = 0; i < sizeof(mPeriphWindows) / sizeof(mPeriphWindows[0]); i++) {
     DumpWindow(&mPeriphWindows[i]);
