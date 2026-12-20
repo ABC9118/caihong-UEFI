@@ -329,6 +329,14 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - ✅ 顺带定性：`FdtRamManagerLib: invalid saved FDT` + `RamManagerDxe start failed: Compromised Data`＝FdtRamManagerLib.c L150-151 既有返回（1C 无 Sec HOB 态，历轮皆有，良性）。
 - **iter3.23 修复（本提交）**：`ReportAcpiConfigTable` 重写——目次先验 `RSD PTR `（**mu 该字段是 UINT64**，用 `SIGNATURE_64` 比较，非数组）→ Revision≥2 走 `XsdtAddress`（XSDT，8 字节目次）否则 `RsdtAddress`（RSDT，4 字节）；同时兼容"裸 XSDT 目次"固件；SDT 本体过 `Signature(SIGNATURE_32)+Length∈[36,0x1000]` 闸门后才行走；每条目次指针验非零+4 字节对齐才解引用；异常打印 `unrecognized/SDT invalid` 不再 deref。shortcut 已注：SDT 闸门后信任表指针，内存图包含校验推迟到真出现坏 XSDT 再加。版本串 3.1-stage2-iter3.23。run#53（DEBUG）验收点：巡游不崩 + **`[3c@EoD] XSDT PRESENT entries=N (via RSDP)` + 逐条 `[APIC][FACP][GTDT]`** + Bds 枚举 ESP → BOOTAA64 → bootmgr → WinPE。
 
+## §AG 活体轮 14（run#53 / 009fe9e，2026-12-20，10 照）——**iter3.23 零崩溃 + bootmgr 首跑（重大里程碑）** + 新拦路＝BYDJ 桩 boot.sdi 卷太小
+
+- ✅ **iter3.23 修复生效**：版本串 `3.1-stage2-iter3.23` 屏显；巡游 [1]-[8]+END 全程**无崩溃**（[3b] PRESENT handles=1、[3c] 派发期 ABSENT 时序正常、AcpiPlatform 00000001 成功自卸载、RamManagerDxe Compromised Data 良性复现）→ EoD 回调安全通过（[3c@EoD] 页在 SetupBrowser→Bds 之间，本轮未拍到该屏，设备未崩即证）。
+- 🎉 **重大里程碑（阶段 2 门首开）**：`[Bds]Booting Internal Storage`（多卷 FAT 挂载）→ **`[Bds]Booting Windows` → `Loading driver ... bootmgfw.efi`** → **bootmgr 运行并渲染 Windows 蓝色 Recovery 屏（横屏正常）**——UEFI→Bds→bootmgr→winload 链**首次全通**，显示/存储/ACPI 协同工作。
+- ❌ **BSOD `0xc0000017` "There isn't enough memory available to create a ramdisk device."**——根因**不在固件**，字节级实证：BYDJ zip（=EXE 安装版，960MB）两处 boot.sdi 均为占位桩：ISO 桩版 3,170,304B 的 NTFS 引导扇区 TotalSectors=**0x181d（3MB 卷）**、包版 983,040B TotalSectors=**0x768（970KB 卷）**（PART blob@0x2000 直读 NTFS BS，MFT FILE0@0x4000 佐证）；真 ADK boot.sdi 是**1GB 卷**稀疏镜像（TotalSectors=0x200000）。3MB ramdisk 装 950MB boot.wim 数学上不可能 → bootmgr 报"内存不足"。EXE 安装版走系统 BCD 双启、不经 ramdisk，故其桩 sdi 无害——**我们误用了它的 ISO 桩**。
+- **修复（设备线，无需重刷 UEFI）**：取官方 **ISO 版** BYDJ PE V4.0.3（bydjpe.winos.me / 123 盘 s/92gJjv-Ee16d），解出 `\boot\boot.sdi`（验收：NTFS TotalSectors=0x200000），替换 ESP `\boot\boot.sdi`；run#53 镜像继续有效。
+- 顺带记录：`ConvertPages: failed to find range 102000-1025FF`（bootmgfw 加载期 ×2）＝Mu MemoryProtection/CpuDxe 对 GCC MMIO 行（iter3.14 加）SetMemoryAttributes 失败——非致命；若换 sdi 后仍异常再查 MAT 面。x0 漂移复证：本轮 0xB684A000（上轮 0xB584A000）desc type=0 → dump skipped ✓。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
