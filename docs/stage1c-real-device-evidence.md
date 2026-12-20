@@ -426,6 +426,22 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
   3. 版本 iter3.33→iter3.34；[5c] 注释同步。
 - **预期 run#70 [5c]**：与 run#67 完全一致（`POST validSMRs=1`、`S2CR0=0x00020000`、`UFS=FFFFFFFF`、`BYPASSED=0 KEPT=0`）；bootmgr 若读 wim 通过 → 进 PE 桌面/cmd.exe（giulia 同款终点）。
 
+## §AP 活体轮 26–29（run#70–#74，2026-12-20 夜 → 12-21 凌晨）——阶段 2 路线切换：**bootmgr 已加载、Check Condition 消失**；新拦路＝ramdisk 连续性；SMMU CB0 L1 探针两次 Sec 异常后改容错探针（iter3.34–3.39）
+
+> 本节由接手时根据 `git log`（`71029c1`→`a331fea`）与 Actions 记录回填；run#70–#74 的现场照片未入库，裁决以各次提交信息为准。
+
+- **run#70（iter3.34，`71029c1`）**：高段 `OS_HighMem_*` 改 Reserv 后 **900E 不再出现、bootmgfw 加载、进 Windows Recovery `0xc0000017`（ramdisk no-memory）——Check Condition 彻底消失**。因果链闭合：conv=440MB→0xc0000017；conv=14.96GB→越过 ramdisk 进 Check Condition；iter3.34 conv=1.18GB→0xc0000017 复发 ⇒ **boot.wim 需要 >1.18GB**。
+- **run#71（iter3.35，`2d7e479`）**：回收 3 段 iomem-live 空洞（`84a00000-8bc00000`、`a3180000-a6100000`、`d3a00000-d4e23000`）→ sub-4GB Conv≈**1.36GB**（[3d] 重写为 64KB 静态缓冲 + top-5 空闲块行，旧 NULL-call+pool 写法产出的 conv=3MB 系假象），`0xc0000017` 依旧（wim ≤1.3GB）。最大连续块仅 **704MB**。
+- **run#72（iter3.36，`6f8acec`）**：`PIL_Reserved` 改 Conv 探针（总 Conv 1.74GB，连续上限不变）仍 `0xc0000017`，而 giulia 仅 ~440MB 就能起 PE ⇒ **总量不是门槛，需要单个连续块 ≥ wim（~1.3GB）**；sub-4GB 被 PIL/TZApps/Display 切碎，唯一 ≥1.3GB 连续块在 4GB 以上（`0x8C0000000+` 约 12.6GB）。
+- **run#73（iter3.37，`796de6c`）**：高段恢复 Conv（让 bootmgr 能分配）+ Sec 探针转储 ABL 的 UFS CB0（CR/TCR/TTBR0 + 64 条 L1）→ **在 Sec 内 halt**：`Synchronous Exception @ 0xA710225C`，即探针第一次 `MmioRead32`；CB0 算成 `0x1508000`（落在 GR0 全局区内）。
+- **run#74（iter3.38，`3236bf6`）**：CB0 改 `0x15100000`（按 arm-smmu.c 的 `numpage` 语义）、TTBR0 拆 32 位两半读、L1 基址 sanity → **同一 PC `0xA710225C` 再次异常**，说明 `0x15100000` 同样不可读。
+- **iter3.39（`a331fea`，Actions run#77 DEBUG 绿，产物已就绪，待真机）**：
+  - CB 基址改按 `ID1` 硬件寄存器派生（`pgshift=ID1.PAGESIZE?16:12`，`size=1<<(NUMPAGENDXB+1)`，`CB(n)=base+(size<<pgshift)+n<<pgshift`），不再猜偏移；
+  - 新增 `AArch64/ChProbe.S` 的 **`ChProbeRead32`**：装私有向量表做单次 load，同步异常置 `ChProbeFault`、跳过故障指令、恢复 VBAR，错地址返回 `0xFFFFFFFF` 而**不再拖死 Sec**；
+  - 候选偏移 `0x8000/0x10000/0x20000/0x40000/0x80000/0x100000` + ID1 派生偏移逐个探 CR 可响应性，位图入 stash `+0xF8`；`+0xF0`=实际用到的 CB0 偏移、`+0xF4`=首个故障寄存器（0=CR 1=TCR 2=TTBR0lo 3=TTBR0hi 0xFF=无）；
+  - [5c] 新增打印 `ID1 / CB0off / 1stFAULT / MAP`；`DIAG_VERSION = 3.1-stage2-iter3.39`；内存图与 iter3.37 相同（高段 Conv）。
+  - **判读**：MAP 位图 + CB0off 直接给出真正可读的 CB 区；`1stFAULT` 区分「CB 基址错」与「CB 内寄存器不可读」。下一步 iter3.40 才是给 ABL 的 L1 打 >4GB identity 1GB-block 补丁。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

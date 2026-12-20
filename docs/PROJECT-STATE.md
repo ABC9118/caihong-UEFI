@@ -2,7 +2,7 @@
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
-> **最后更新**：2026-12-19 CST（1C 诊断巡游迭代 3.6：run#21 ITS 部分解码实证 → 双证窗口纪律；run#22 `50468583659` DEBUG 构建中）
+> **最后更新**：2026-12-20 夜 CST（接手同步：iter3.34–3.39 实机迭代，阶段 2 路线切换；run#70–#74 裁决回填证据文档 §AP；run#77 待真机）
 
 ---
 
@@ -10,14 +10,14 @@
 
 | 项 | 值 |
 |---|---|
-| 主仓库 `caihong-woa` HEAD | `98b3bff`（**已推 origin/main**，用户授权；含 1C 骨架 + 本批次文档） |
-| 证据库 `caihong-woa-info` HEAD | `60c6382`（已推 origin/main） |
+| 主仓库 `caihong-woa` HEAD | `a331fea`（**已推 origin/main**，iter3.39；本地与远端同步） |
+| 证据库 `caihong-woa-info` HEAD | `5b7a05b`（远端已含；本地跟踪引用滞后显示 ahead 2，实际同步） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
-| CI | `acpi-check` #6 success（最新一次 acpi 触发）；**`build-uefi` 已创建并手动 dispatch**（workflow_dispatch，2026-12-19，首跑结果见 §7） |
-| 阶段 | 0 完成；**1A 9/9**（SM8650 硬件清单 `docs/stage1a-sm8650-hardware-inventory.md`）；1B 部分完成（编译绿灯）；**1C 诊断固件真机迭代中**：全链活体（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游），迭代 3.1–3.6 依次修复内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码；run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417`）run#22（`50468583659`，DEBUG）构建中；1D/1E/2/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
-| 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；两库文档引用加 `evidence/` 前缀；`MANIFEST.sha256` 重算为 151 条**自校验全过** |
+| CI | `build-uefi` 最新 **run#77 success（DEBUG，head `a331fea`，artifact 已出，待真机 fastboot boot）**；`acpi-check` 上次 success |
+| 阶段 | 0 完成；1A 9/9；1B 部分（编译绿）；**1C 诊断固件已收尾并转为阶段 2 真机验证**：全链活体 → 巡游 8 页闭合 → 进 Bds → bootmgr 加载；iter3.34 起**不再 900E、Check Condition 消失**，当前拦路＝**bootmgr ramdisk 需要 ≥1.3GB 单块连续内存**（sub-4GB 上限 704MB）；正在探测 ABL 的 UFS SMMU CB0/L1 以便打 >4GB identity 补丁（iter3.39 容错探针已构建，待真机）。1D/1E/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
+| 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；`MANIFEST.sha256` 151 条自校验全过 |
 
-一句话：**仍是只读调研 + 静态 ACPI 骨架阶段，无任何可启动产物；1C（诊断 UEFI 覆盖层）是唯一“有方案没落地”的前沿。**
+一句话：**已越过“能不能进 bootmgr”的门槛（bootmgfw 加载、无 900E），卡在“给 bootmgr 一块 ≥1.3GB 的连续内存”——唯一候选在 4GB 以上，而 4GB 以上 UFS DMA 要靠修 SMMU（ABL 的 S2 页表或合法 bypass 配方）。**
 
 ---
 
@@ -86,10 +86,17 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **1C 诊断固件真机迭代中（2026-12-19）**：全链活体已通（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游）；迭代 3.1–3.6 修复链见 §7（内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码）。run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417` 已推，run#22 `50468583659` DEBUG 构建中）起窗口表执行**双证纪律**（DT 逐字 AND DXE 活体解码）。**下一里程碑**：巡游 8 页走完 + CHDD/CHLG 导出闭合。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
-4. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
-5. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
-6. **LICENSE / 版本策略**：两库都还没有；发 Release 前补。
+3. **当前前沿（2026-12-20 夜，iter3.39 = `a331fea`，run#77 DEBUG 产物待真机）**
+   - 已达成：bootmgr 加载、Check Condition 消失（run#70）；巡游 8 页闭合、Bds 干净退出（§7）。
+   - 拦路：`boot.wim` ramdisk 需要**单个 ≥1.3GB 的连续块**（总量不是门槛，run#70/71/72 三链闭合）；sub-4GB 被 PIL/TZApps/Display 切碎，连续上限 704MB，唯一候选在 4GB 以上（已恢复 `OS_HighMem_*` Conv）。
+   - 4GB 以上 UFS DMA 依赖 SMMU：detach 后未命中→硬件旁路仅低段通（run#67）；全 bypass / per-stream BYPASS 均 900E（run#68/69；SMMUv2 S2CR TYPE=1 是「S1 翻译 + S2 旁路」，ABL CB 为 S2-only，切 TYPE=1 即走 TTBR=0 垃圾页表）。
+   - 正在做：读 ABL 的 UFS CB0（S2-only）CR/TCR/TTBR0 + L1 页表；iter3.40 计划给 L1 打 >4GB identity 1GB-block 补丁。iter3.37/3.38 两次在 Sec 内 halt（CB0 地址 `0x1508000`/`0x15100000` 均不可读）→ iter3.39 改 ID1 派生 + `ChProbeRead32` 容错探针。
+   - **下一动作**：用户 fastboot boot run#77 的 DEBUG `.img`，拍 `[5c]` 页（新增 `ID1 / CB0off / 1stFAULT / MAP`）。完整裁决链见 `docs/stage1c-real-device-evidence.md` §AP。
+4. **【历史】1C 诊断固件真机迭代（2026-12-19 → 12-20）**：全链活体已通（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游）；迭代 3.1–3.6 修复链见 §7（内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码）。run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417` 已推，run#22 `50468583659` DEBUG 构建中）起窗口表执行**双证纪律**（DT 逐字 AND DXE 活体解码）。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
+5. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
+6. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
+7. **LICENSE / 版本策略**：两库都还没有；发 Release 前补。
+8. **本地未入库产物（2026-12-20，info 库工作区未跟踪）**：`fdt-20261220/`（真机 live.fdt + facts.txt）、`sda-gpt-backup-20261220/`（sda 首尾 GPT 备份与修改版）、`tools/`（gdisk/parted 等 + `PE镜像/` BYDJ-PE v4.0.3.iso、优启通.iso）、`_local-raw/run73-log/`；是否入库待定。
 
 ---
 
@@ -184,3 +191,12 @@
   - 过程注：本轮 git push 首次失败（github.com:443 直连超时），用户侧代理恢复后重试成功；构建触发方式核实为 **workflow_dispatch 专属**（push 不自动触发，target 输入仅手动派发——派发 JSON 先写临时文件再 `--data-binary @file`，见 §6 PS 引号坑）。
   - **run#22（50468583659，head `62a8417`，DEBUG .img）真机自举里程碑**：**巡游 8 页全部走完无 ASSERT**——banner 2.3 ✓、GOP ALIVE+MATCH ✓、内存/配置表 ✓、第 4 页 GICD/GICR rd0 读通 + DEFERRED 哨兵 ✓、第 5/6 页 deferred 标记 ✓、第 7 页 CHLG 写入 ✓、第 8 页 END + **CHDD 0x8A6B @0xD6D00000（magic CHDD）+ CHLG @0x81CE4000** ✓。**stage1C 诊断证据目标达成（V-UEFI-10 live-closed）**。巡游后 Bds 阶段 halt：`PrepareRfsProtection` 缺 SCM 协议打印（非致命，RfsProtectionLib 构造器返回 SUCCESS）→ `ASSERT [dpDynamicCommand] AutoGen.c(380) Status=Not Found(0xE)` 死循环。**迭代 3.7（`f524954` 已推）**：DXE.inc 注释排除 DpDynamicCommand（DEPEX=TRUE 的 DXE_DRIVER，v1 无输入通道 Shell 不可达、dp 零诊断价值却 halt Bds；RamManagerDxe 排除法同款）。run#23（50471012950，DEBUG）dispatch 构建中。静态审计：派发尾 BootGraphicsResourceTableDxe/SetupBrowserDxe 全标准；QcomPkg PlatformBootManager.c 全 benign（UnableToBoot no-op）；USB 三驱动 depex 惰性——预期 run#23 真机走通 Bds 无 ASSERT（V-BDS-1）。
   - **迭代 3.8（`f7fb153` 已推，run#25 构建中）**：交叉比对审计（vayu/giulia/rm9/Renegade/SunUEFI + 用户指定的 shawude/oneplus13-sm8750-woa 与 zlj/onepluspad-2pro-woa(ErhaiPack)，证据 §P/§Q + `docs/stage1c-cross-repo-audit.md`）后按批 0 落地——DXE.inc +RealTimeClockRuntimeDxe（RealTimeClockLib=SiliciumNullPkg Null 实现）与 +CapsuleRuntimeDxe（CapsuleLib=DxeCapsuleLibNull）；库类/[Components] 经 SiliciumPkg.dsc.inc 链已声明映射，板级 DSC 无需改动；FvSimpleFileSystemDxe 核实不在 Mu_Basecore 裁剪树（raw 404 + Mu-Silicium 搜索为空）剔除。巡游实验项：**GICR rd1 @0x171C0000 活体候选**（giulia 同 SoC 硬件表 stride 0x40000 × 8 CPU = 0x200000 = 活体区域大小；iter3.5 删除的 0x171A0000 为 stride 0x20000 误推断）+ **ECAM @0x60300000 枚举恢复为活体实验**（基址内核活体验证，DXE 解码未验证，halt 即证据）。DIAG_VERSION 2.4-stage1c-iter3.8。静态预期 GenFfs DRIVER 35→37。过程注：run#24（50479100000）因推送/派发竞态构建 docs-only head 5f52bcc，已 API 取消，改派 run#25（f7fb153）。
+  - **2026-12-20（据 git log 回填，接手同步）**：iter3.9→3.39 共 30+ 次提交，主线＝真机从「巡游闭合」一路推到「bootmgr 加载」：
+    - run#29–#46：ECAM halt → 门控（iter3.12）；批 2 设备无关落地（iter3.13）；`[2b]` 页上线、x0=FDT 约定终结；Android 侧 live DTB 到手（`fdt-20261220/live.fdt`）；分区后首启；批 1 门控解除；PCD 修复。
+    - run#49/#50 构建红 → iter3.22 修复；run#52 `[3c@EoD]` 崩溃（RSDP 误当 XSDT）→ iter3.23 修复。
+    - **run#53（iter3.23）零崩溃 + bootmgr 首跑（里程碑）**，拦路＝BYDJ 桩 boot.sdi 卷太小；run#56/57 `[3d]` 探针上线，**BSOD 定案：内存图缺高段 14GB**；iter3.26 修内存图 → 错误码 `0xc0000017`→`0xc0000085`（run#58）。
+    - run#59–61：Kernel/TZ_Tail 回收、`PlatformAssemblyInitialize` 链接失败、run#61 崩至 **900E DLOAD**（Lanai 跳过表被误改 0x28xx 致 MDP 失豁免）→ iter3.29 回退。
+    - run#62 `[5b]` 裁决 **As64=1**；DXE 读 SMMU 总线异常 → `[5c]` 改 Sec 快照（iter3.30）；run#65 巡游全程到 END，stash 被 ClearFrameBuffer 抹除落网 → iter3.31 stash 迁 UEFI_Log 区 + ShotTag 拍照标记；run#67 `[5c]` 地面真值（PRE 6 valid SMR 含 UFS 0x60 attached；POST S2CR[0]=FAULT）→ 全 bypass（iter3.32）；run#68 900E → per-stream BYPASS（iter3.33）；run#69 仍 900E → **TYPE=1 语义修正，回退 run#67 语义 + 高段 Conv→Reserv（iter3.34）**。
+    - **run#70–#74 + iter3.35–3.39**：见证据文档 §AP（bootmgr 加载、Check Condition 消失、ramdisk 连续性门槛、SMMU CB0 L1 探针与 `ChProbeRead32` 容错探针）。run#77（`a331fea`，DEBUG）已出产物，待真机。
+    - 阶段 2/3 文档：`docs/stage2-prep.md`、`docs/stage2b-acpi-batch1.md`（MADT/FADT/GTDT 批 1 已 staged + 补丁脚本 + 审计工具）、`docs/stage3-uefi-options.md`、`docs/stage3-windows-plan.md`（giulia/rm9/SharkyWoA/uefi-caihong 参考地图、ACPI 批 2 DSDT 骨架、批 3 计划含 `HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=0` 绑定修正）；真机新证据 `docs/device-adb-20261220/`、`docs/device-fastboot-getvar-20261220.txt`、`docs/fdt/`、`tools/dtb/caihong.dtb`。
+    - 接手时同步：更新本文件 §0/§4/§7 与证据文档 §AP（仅本地提交，按 §2.9 不推）。
