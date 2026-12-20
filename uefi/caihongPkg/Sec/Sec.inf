@@ -55,6 +55,7 @@
 
 [Guids]
   gArmMpCoreInfoGuid
+  gFdtHobGuid
 
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString

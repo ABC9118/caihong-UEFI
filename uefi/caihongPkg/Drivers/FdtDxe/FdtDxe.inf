@@ -1,0 +1,37 @@
+## @file
+#  Publish the ABL device tree (SEC gFdtHobGuid HOB) as the gFdtTableGuid
+#  EFI configuration table so the Windows Gunyah resource-manager / clock /
+#  power drivers can read the per-boot RM capability IDs.
+#
+#  caihong port of the giulia-proven FdtDxe (same SM8650/Lanai, PE->cmd).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongFdtDxe
+  FILE_GUID                      = 9C3B7D21-5A48-4E19-B6D0-3F82A1C7E456
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FdtDxeInitialize
+
+[Sources]
+  FdtDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  HobLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gFdtHobGuid
+  gFdtTableGuid
+
+[Depex]
+  TRUE

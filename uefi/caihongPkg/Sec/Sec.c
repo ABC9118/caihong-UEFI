@@ -16,6 +16,8 @@
 #include <Library/TimerLib.h>
 #include <Library/HobLib.h>
 
+#include <Guid/FdtHob.h>   // iter3.43: gFdtHobGuid (MdePkg) for OS device-tree handoff
+
 #include "Sec.h"
 
 //
@@ -48,6 +50,51 @@ STATIC CONST EFI_GUID mCaihongAblRegsGuid = {
 
 STATIC UINT64 mCaihongSavedFdt = 0;
 STATIC UINT64 mCaihongSavedFdtBytes = 0;
+
+//
+// iter3.43 —— 为 OS 发布标准设备树（gFdtHobGuid → FdtDxe → gFdtTableGuid）。
+//   giulia 直接信任 x0=DTB，但本机 ABL 的 x0 是文本（run#41/80 实证 saved=0x0），
+//   故改为在**安全 RAM 带** 0xB0000000-0xD3A00000（全 RAM，无 XPU 保护区；
+//   AOP@0x81C00000 会同步外部 abort，绝不扫）内扫描 DTB magic 0xd00dfeed。
+//   命中后把整块 DTB 复制到**保留区** XBL_DT(0x81A00000, 256KB, Reserv) 作为
+//   OS 可见的稳定副本（源址落在 Conv 区会被 DxeCore 回收），再发布 gFdtHobGuid。
+//   giulia 注释：该 DTB 携带 per-boot Gunyah Resource Manager capid，Windows
+//   clock/power/GLINK 驱动靠它，缺失可致内核早期挂死（run#80 黑屏候选）。
+//
+#define CH_FDT_OS_SCAN_LO   0xB0000000ULL
+#define CH_FDT_OS_SCAN_HI   0xD3A00000ULL
+#define CH_FDT_OS_HOME      0x81A00000ULL   // XBL_DT (Reserv, 256KB)
+#define CH_FDT_OS_CAP       0x00040000ULL
+STATIC UINT64 mCaihongFdtLive = 0;
+
+STATIC VOID
+CaiHongLocateFdtForOs (
+  VOID
+  )
+{
+  UINT64  A;
+  UINT32  Bytes;
+
+  for (A = CH_FDT_OS_SCAN_LO; A + 8 <= CH_FDT_OS_SCAN_HI; A += 8) {
+    if (CaiHongBe32 ((CONST UINT8 *)(UINTN)A) != 0xD00DFEEDU) {
+      continue;
+    }
+    Bytes = CaiHongBe32 ((CONST UINT8 *)(UINTN)(A + 4));
+    // plausible DTB: 40B..cap, and fully inside the scanned RAM band
+    if (Bytes < 40 || Bytes > CH_FDT_OS_CAP || (A + Bytes) > CH_FDT_OS_SCAN_HI) {
+      continue;
+    }
+    // copy to the reserved OS-visible home (stable across DxeCore reclaim)
+    CopyMem ((VOID *)(UINTN)CH_FDT_OS_HOME, (CONST VOID *)(UINTN)A, Bytes);
+    WriteBackDataCacheRange ((VOID *)(UINTN)CH_FDT_OS_HOME, Bytes);
+    mCaihongFdtLive = CH_FDT_OS_HOME;
+    DEBUG ((DEBUG_ERROR, "CaiHongSec: live FDT found @0x%lx (%u bytes) -> OS home 0x%lx\n",
+            A, Bytes, CH_FDT_OS_HOME));
+    return;
+  }
+  DEBUG ((DEBUG_ERROR, "CaiHongSec: no live FDT in 0x%lx-0x%lx (x0 was not DTB)\n",
+          CH_FDT_OS_SCAN_LO, CH_FDT_OS_SCAN_HI));
+}
 
 STATIC UINT32
 CaiHongBe32 (
@@ -220,6 +267,17 @@ SecMain (VOID)
     UINT64 AblRegs[5] = { gCaihongAblFdt, gCaihongBootBase, gCaihongBootSpan, mCaihongSavedFdt, mCaihongSavedFdtBytes };
     if (BuildGuidDataHob (&mCaihongAblRegsGuid, AblRegs, sizeof (AblRegs)) == NULL) {
       DEBUG ((DEBUG_ERROR, "CaiHongSec: abl-regs HOB build failed\n"));
+    }
+  }
+
+  // iter3.43：扫描安全 RAM 带定位 ABL live DTB，复制到保留区并发布标准
+  //   gFdtHobGuid（UINT64 DTB 基址）——FdtDxe 读它 InstallConfigurationTable
+  //   (gFdtTableGuid)，把带 per-boot Gunyah RM capid 的设备树交给 Windows。
+  //   MMU 已就绪（InitializeMemory 之后），扫描区全为 RAM。
+  CaiHongLocateFdtForOs ();
+  if (mCaihongFdtLive != 0) {
+    if (BuildGuidDataHob (&gFdtHobGuid, &mCaihongFdtLive, sizeof (mCaihongFdtLive)) == NULL) {
+      DEBUG ((DEBUG_ERROR, "CaiHongSec: gFdtHobGuid HOB build failed\n"));
     }
   }
 
