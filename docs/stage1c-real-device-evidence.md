@@ -460,6 +460,20 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **bootmgr 结果（关键）**：`bootmgfw` 加载 → FAT 卷逐个挂载（`Installed FAT filesystem on …` 7 个）伴随 `ScsiDisk: InitProtected: False, Status = Device Error` / `UfsExecScsiCmds() Fails with Target Failure` → `LoadProgs: Failed to find range 1020000 - 102FFFF` → **`ScsiDiskRead10: Check Condition happened!` / `FatDiskIo: error Device Error`** → Windows Recovery 蓝屏 **`0xc0000185`**。
   - 与 iter3.37 的预测完全一致（"`0xc0000017` gone, Check Condition back"）：**`0xc0000017` 消失、`0xc0000185` 回归 ⇒ 连续性理论坐实**（高段 Conv 让 bootmgr 把 wim 读到 >4GB，UFS 高段 DMA 失败）。下一步仍是让 >4GB UFS DMA 可用（S2 identity 补丁）或提供 ≥1.3GB 的低段连续块。
 
+## §AR 活体轮 31（run#78 / `c3fddd9`，2026-12-20 夜，ESP 离线取证）——**boot.wim=906MB 实测；sub-4GB 连续上限 704MB 装不下；根因锁定 UFS >4GB DMA；iter3.41 bounce 修复**
+
+- **取证方式升级**：设备已进 Android（KernelSU root），直接 `mount /dev/block/by-name/esp` 读出 `\caihong-log.txt` 全文 + `sources\boot.wim` 真实大小——**彻底摆脱旋转照片的 OCR 误差**（本轮 media_read 对 CB dump 段直接幻觉出 BootInfoMem 假数据，弃用）。
+- **boot.wim = 950,554,129 字节 = 906MB**（此前多轮按"~1.3GB"估，实为 906MB）。
+- **连续性死因定量闭合**：sub-4GB 物理布局（HYP/PIL/TZApps/Display + 内核非 RAM 空洞 d4e23000-d5100000）使 **最大连续空闲块 = 704MB**（A8000000-D4E23000，含 iter3.36 的 PIL/LowGap 回收）< 906MB → bootmgr 的 ramdisk 必然落 4GB 以上。
+- **run#77/78 行为对照**（高段 Conv）：`0xc0000017`（内存不足）消失 → bootmgr 成功分配 >4GB ramdisk；随即 `ScsiDiskRead10: Check Condition`（`0xc0000185`）回归 → **唯一硬阻塞 = UFS 向 >4GB buffer 的 DMA**。
+- **[5c] CB 探针方向性纠错（关键）**：iter3.37-40 读 `CB_TTBR0`(0x20)/`CB_TCR`(0x30) 得 0，判"无页表指针"——**错**。UFS `S2CR[0]=0x00000000` → TYPE=0 = **Stage-2-only** 模式，S2 表基址在 **`CB_VTTBR`(0x40)/`CB_VTCR`(0x50)**，S1 寄存器为 0 是正常态。CB0 CR=0x0A9F00E0 的 M=0 亦因该区首块未必是 UFS 实际 bank。**整条"找 ABL 页表打 >4GB identity 补丁"的路线从一开始就看错了寄存器**，且即便打中，bypass/identity 态下设备直接发 >4GB 物理地址仍受 UFS→NoC 路径限制。
+- **iter3.41 修复（`d63f7af`，run#79）——自包含、零 submodule 补丁、零 SMMU 页表**：在板级 `CaiHongUfsHc` 强制所有 UFS 总线主控 DMA 落 4GB 以下：
+  1. `ChUfsAllocateBuffer` → `ChUfsAllocBelow4G`（`AllocateMaxAddress 0xFFFFFFFF`）：UTRD/命令描述符 common buffer 直接 <4GB。
+  2. `ChUfsMap`：数据 buffer 若未对齐 **或** 触及 ≥4GB → 用 <4GB bounce 中转；`BusMasterRead` 在 Map 时 caller→bounce 预置，`BusMasterWrite` 在 Unmap 时 bounce→caller 回写（CPU 访问 >4GB 无碍）。`CommonBuffer` 绝不 bounce（设备就地写响应）。
+  3. 高段保持 Conv（iter3.37）让 bootmgr 拿到 906MB 连续块；仅 DMA 目标被 bounce，对 bootmgr/winload 透明。
+- **鲁棒性**：无论真因是 EDK2 `UfsInitUtpPrdt` 截断 PRDT 高 32 位，还是 UFS→NoC 32 位限制，bounce-to-<4GB 都成立。
+- **预期 run#79**：`0xc0000185` 消失 → wim 读入 >4GB ramdisk（经 bounce）→ winload → **进 WinPE**。若仍败，日志会给出新错误码（非 Check Condition 即推进）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
