@@ -346,6 +346,14 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.26 修复**：5 条 iomem-live Conv 区 + Ramoops/MemDump 地址笔误 0xAFE→0xBFE（否则与 OS_HighMem_Hi 重叠 → PEI halt）。
 - 花屏记录：本轮照片右侧出现对角点状条纹（用户目视确认轻微）——候选＝bootmgr 首绘与帧缓冲双写通道（ConOut/GOP vs FrameBufferSerialPortLib 直写）交叠，或相机摩尔纹；PE 若直通则降级观察项。
 
+## §AI 活体轮 17（run#58 / 7eeb5f5，2026-12-20，11 照）——**iter3.26 内存修复生效，错误码推进 0xc0000017→0xc0000085** + UFS 高段 DMA 疑点定案线
+
+- ✅ **iter3.26 全部落地**：[2] 表页可见 `OS_LowMem/OS_HighMem_Lo/Mid/Hi/Ramoops(0xBFE5C0000)/MemDump`；**[3d@EoD] 页首次拍到**：`RAM conv=0x3946MB(≈14.4GB) bs=0x28 rt=0x4 maxfree=0x3946`——与自检值精确吻合；**`0xc0000017` 消失**。
+- ❌ **新蓝屏 `0xc0000085`（STATUS_NO_SUCH_DEVICE，"A required device isn't connected or can't be accessed"）**：bootmgfw 加载行之后出现 `ScsiDiskRead10: Check Condition happened!` + `FatDiskIo: error Device Error`×2——**bootmgr 过了 ramdisk 分配关（1GB 缓冲必然落在高段——低段无 1GB 连续块），死在把 boot.wim DMA 进高段缓冲的读文件阶段**。
+- **源码级排查（mu_basecore 同源实拉）**：`UfsInitUtpPrdt` L415-416 **正确填 64 位 PRDT**（DbAddr=addr>>2 + DbAddrU=addr>>32）、环基址 UTRLBA/UTRLBAU 双写 ✓；`UfsAllocateAlignCommonBuffer` L1779/L1821 按 CAP_64ADDR 判 `Is32BitAddr`——**但只保护描述符缓冲，bootmgr 的数据缓冲不受限**。→ 两个候选：①控制器 CAP 无 As64（>4GB 数据缓冲设备侧截断）；②**ABL 时代 SMMU 流映射把 UFS DMA 窗口限死**（SM8650 ufshc 有 iommus 流；UEFI 未重配 SMMU，context bank 残留 Android 配置——Mu-Silicium 的 ArmSmmuDetachLib 只在 EBS 时摘除，反向证明映射存在）。
+- **iter3.27（本批）**：① [5b] 行直读 UFS HC CAP（0x01D84000+0x00，UFS_HC_CAP_64ADDR=BIT24）——**下一张照片直接裁决高段 DMA 可行性**（窗口安全：驱动全程活体 MMIO 该基址）；② iomem-live 回收低段：`Kernel→Kernel_Slot(Conv,+256MB)`、`TZApps 收缩至 0xE1BB0000 尾+TZ_Tail(Conv,+284MB)`——低段合并出 **698MB+476MB** 两大块（conv 总 14.96GB，重叠自检=0）。
+- **策略预案**：As64=1 → 查 SMMU 窗口（iter3.28 做 UFS 流 bypass 重配）；As64=0 → 高段 Conv 改 Unusable + 换小 wim 的 PE（届时"换镜像"才成立）。花屏＝蓝屏前页实拍确认非反光（用户目视），归 bootmgr 首绘/双写通道观察项。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

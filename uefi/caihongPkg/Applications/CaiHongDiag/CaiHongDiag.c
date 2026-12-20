@@ -66,7 +66,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.26"
+#define DIAG_VERSION  "3.1-stage2-iter3.27"
 
 //
 // 导出区（证据 dt-live）：
@@ -986,6 +986,24 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   Banner("PCIe ECAM enumeration DEFERRED (run#30 live fault)");
   Line(L"[5] PCIe ECAM @0x60300000 DEFERRED - partial decode: +0x0 ok, +0x8 sync exception (X8=0x60300008)\n");
   LogAscii("[5] PCIe ECAM deferred (run#30 live fault ECAM+0x8)\n");
+  {
+    // [5b] UFS 控制器能力位（run#58 BSOD 0xc0000085+Check Condition 排查）：
+    // UfsHci.h UFS_HC_CAP_OFFSET=0x00，As64=BIT24。mu_basecore UfsPassThruHci.c
+    // L1779/L1821：CAP 无 As64 时驱动只保护描述符缓冲，bootmgr 的 >4GB 数据
+    // 缓冲不受限 → 设备侧 CHECK CONDITION。本行直接判定高段 DMA 可行性。
+    // 窗口安全性：UfsPassThruDxe 全程活体 MMIO 该基址（FAT 挂载成功即证）。
+    UINT32 UfsCap = Rd32 (0x01D84000);
+    Line(L"[5b] UFS HC CAP @0x01D84000\n");
+    LogAscii("[5b] UFS HC CAP\n");
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  CAP=");
+    FmtHex32(Hex, UfsCap);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+            (UfsCap & BIT24) != 0 ? L"  As64=1 (>4GB DMA capable)\n" : L"  As64=0 (>4GB DMA FORBIDDEN!)\n");
+    Line(Tmp);
+    LogAscii((UfsCap & BIT24) != 0 ? "  As64=1\n" : "  As64=0 FORBIDDEN\n");
+  }
   PageMaybe();
 
   // ---------- 7. 外设段 ----------

@@ -76,10 +76,18 @@ gMemoryDescriptor[] = {
   {"Sched_Heap",          0xA76D9000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},          // uefi-gate
   {"FV_Region",           0xA7AD9000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},          // uefi-gate
   {"UEFI_RESV",           0xA7ED9000, 0x00127000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},          // uefi-gate
-  {"Kernel",              0xA8000000, 0x10000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // uefi-gate
+  // iter3.27：Kernel 槽回收——pad2-os 表里它是 Android boot Image 落点，
+  // 本启动链（fastboot boot→FD）不加载 Android kernel；iomem-live 实测
+  // a3180000-d4e22fff=System RAM 覆盖本段 → Conv（与 DXE_Heap 头端邻接）。
+  {"Kernel_Slot",         0xA8000000, 0x10000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},          // iomem-live RAM（iter3.27 回收）
   {"DXE_Heap",            0xB8000000, 0x1BA00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},          // uefi-gate
   {"Display_Reserved",    0xD5100000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},       // dt-live splash_region（SimpleFbDxe 按名定位）
-  {"TZApps_Reserved",     0xD8800000, 0x1B000000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
+  // iter3.27：TZApps 收缩——iomem-live 显示真实 RAM 从 e1bb0000 起
+  // （e1bb0000-ff7fffff=System RAM），原 0x1B000000 长度系 pad2-os 保守值，
+  // 收缩至 0xD8800000-0xE1BAFFFF；尾段 0xE1BB0000-0xF37FFFFF 回收为 Conv
+  // （与 OS_LowMem 头端邻接，合并出 ~476MB 低段最大连续块）。
+  {"TZApps_Reserved",     0xD8800000, 0x093B0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // iomem-live 收缩（iter3.27）
+  {"TZ_Tail",             0xE1BB0000, 0x11C50000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},          // iomem-live RAM（iter3.27 回收）
 
   // ---- iter3.26：暴露设备真实 RAM（run#57 BSOD 0xc0000017 定案修复）----
   // 依据 2026-12-20 /proc/iomem "System RAM" 实测：SM8650 双段布局
