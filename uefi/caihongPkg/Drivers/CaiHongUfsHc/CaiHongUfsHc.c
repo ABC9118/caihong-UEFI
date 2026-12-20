@@ -778,8 +778,15 @@ ChUfsStart (
     return Status;
   }
 
+  // run#40 真机裁决：APRIORI 顺序里 UfsPassThruDxe 在适配器**之后**派发，
+  // 此刻 ConnectController 必返 EFI_NOT_FOUND（尚无驱动可绑）——旧实现
+  // 将其视为失败并 quiesce（SMMU bypass 拆除 + AHB 恢复），但协议已安装
+  // 在句柄上，后续 DxeCore/Bds ConnectAll 绑定时会拿到已拆毁的硬件态。
+  // 正确语义：NOT_FOUND = 正常时序，控制器保持在线（唤醒链已活体走通：
+  // GDSC/AHB/HCE/HCS/SMMU bypass/NOP/查询/SSU/复核全过），绑定由
+  // CoreAllDriversConnected 与 Bds ConnectAll 完成（上游平台同模式）。
   Status = gBS->ConnectController (Handle, NULL, NULL, TRUE);
-  if (EFI_ERROR (Status)) {
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
     ChUfsQuiesceHardware ();
     return Status;
   }

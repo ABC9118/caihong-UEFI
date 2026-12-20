@@ -206,6 +206,20 @@ ChKeysTimerCallback (
   mChKeysLast = Now;
 }
 
+// WaitForKey 通知桩：UEFI 规范规定 EVT_NOTIFY_WAIT 事件 NotifyFunction
+// 为 NULL 即 EFI_INVALID_PARAMETER（run#40 真机 start Invalid Parameter
+// 唯一根因）。真实唤醒由 ChKeysPush 的 SignalEvent 完成，桩本身无动作。
+STATIC
+VOID
+EFIAPI
+ChKeysWaitNotify (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  (VOID)Event; (VOID)Context;
+}
+
 STATIC
 EFI_STATUS
 EFIAPI
@@ -281,7 +295,7 @@ ChKeysStart (
   Status = gBS->CreateEvent (
                   EVT_NOTIFY_WAIT,
                   TPL_CALLBACK,
-                  NULL,
+                  ChKeysWaitNotify,
                   NULL,
                   &mChKeysWaitEvent
                   );
