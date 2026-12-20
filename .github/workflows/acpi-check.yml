@@ -59,10 +59,24 @@ jobs:
           done
           find build/acpi -type f -name '*.aml' -print
 
+      - name: Disassemble reference AMLs (batch-1 fact extraction)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p build/acpi-ref
+          for f in acpi/ref/*.aml; do
+            base="$(basename "$f" .aml)"
+            iasl -p "build/acpi-ref/$base" -d "$f" || echo "DISASM FAILED: $base"
+          done
+          find build/acpi-ref -type f -name '*.dsl' -print
+
       - name: Upload AML artifacts
         uses: actions/upload-artifact@v4
         with:
           name: caihong-acpi-aml-smoke
-          path: build/acpi/**/*.aml
+          path: |
+            build/acpi/**/*.aml
+            build/acpi-ref/**/*.dsl
           if-no-files-found: error
           retention-days: 14
