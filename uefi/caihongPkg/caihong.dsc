@@ -153,4 +153,7 @@
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。
-  #caihongPkg/AcpiTables/AcpiTables.inf（批 1 启用；iter3.9 预 staged：AML 骨架已就位 + FDF 接线注释见 caihong.fdf）
+  caihongPkg/AcpiTables/AcpiTables.inf
+  # 批 1 启用（iter3.19）：真实表内容（live.fdt 事实 + Lenovo TB321FU 出厂参考），
+  # 门控解除记录见 docs/stage2-prep.md §10；AcpiTableDxe/AcpiPlatformDxe 由链
+  # SiliciumPkg.dsc.inc L495-496 声明，无需板级重复。

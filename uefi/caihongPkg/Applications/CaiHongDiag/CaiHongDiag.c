@@ -62,7 +62,7 @@
 #include <Library/ConfigurationMapLib.h>
 #include <Library/HobLib.h>
 
-#define DIAG_VERSION  "2.8-stage1c-iter3.18"
+#define DIAG_VERSION  "2.9-stage2-iter3.19"
 
 //
 // 导出区（证据 dt-live）：
