@@ -46,13 +46,14 @@
 #include <Library/BaseMemoryLib.h>
 
 #define CH_SMMU_BASE        0x15000000ULL
-// iter3.38 修正（run#73 裁决：PC 0xA710225C 同步外部异常 = 探针首条
-//   MmioRead32 即 SLVERR）：CB0 旧值 0x1508000 落在 GR0 全局区内。SMMUv2
-//   布局按上游 arm-smmu.c（Linux master 实拉验证）：ARM_SMMU_CB(s,n) =
-//   smmu->numpage + n，numpage = reg[0] size 且须 = 2*numcb*0x1000，即 CB
-//   区从 reg[0] 结尾才开始。本机 DT apps-smmu@15000000 reg[0] =
-//   0x15000000/0x100000 => numcb=128，CB0 = 0x15100000，stride 0x1000。
-#define CH_SMMU_CB0         (CH_SMMU_BASE + 0x100000)  // CBn = base + reg0size + n*0x1000
+// iter3.39 修正（run#74 裁决：CB0=0x15100000 仍在同一 PC 0xA710225C
+//   异常 => 0x8000/0x100000 两个候选都不通）。上游 arm-smmu.c 的 CB 基址
+//   不是 DT reg 大小，而是 ID1 硬件寄存器派生：pgshift = ID1.PAGESIZE
+//   (bit31) ? 16 : 12；size = 1 << (NUMPAGENDXB[30:28] + 1)；CB(n) =
+//   base + (size << pgshift) + n * (1 << pgshift)。DT reg 大小对不上只
+//   dev_warn。故改为运行时按 ID1 计算，且全部 CB 读走 ChProbeRead32
+//   （带异常恢复），再扫描候选偏移记录可响应位图。
+#define CH_SMMU_ID1         (CH_SMMU_BASE + 0x24)
 #define CH_STASH_BASE       0x81CE4000ULL   // UEFI_Log row (Reserv, never wiped)
 #define CH_STASH_OFF        0x8000          // top half of the 64KB row (CHLG uses base)
 #define CH_STASH            (CH_STASH_BASE + CH_STASH_OFF)
@@ -69,6 +70,9 @@ STATIC VOID ChStashPut (IN UINTN Off, IN UINT32 Val)
 {
   MmioWrite32 ((UINTN)(CH_STASH + Off), Val);
 }
+
+// AArch64/ChProbe.S: MMIO read that survives a synchronous abort.
+extern UINT32 ChProbeRead32 (IN UINTN Address);
 
 // S2CR entry for the SMR whose stream matches Sid (mask-aware).
 STATIC UINT32 ChS2crForSid (IN UINT16 Sid)
@@ -138,44 +142,87 @@ PlatformInitialize (VOID)
   ChStashSids (0x28);
 
   // iter3.37 探针：ABL 的 UFS context bank（S2CR[0]=0 → CB0）配置 + L1 页表
-  //   走查——为 iter3.39（给 ABL L1 表打 >4GB identity 1GB-block 补丁）取证。
+  //   走查——为 iter3.40（给 ABL L1 表打 >4GB identity 1GB-block 补丁）取证。
   //   stash v3：+0xE0 CR / +0xE4 TCR / +0xE8 TTBR0(64bit lo/hi) /
   //   +0x100 L1 entries 0..63（各 8B，lo/hi 分存）/ +0xDC 标记：
-  //   bit0=CR 读到、bit1=TTBR 读到、bit2=L1 sanity 过、bit3=L1 walk 完成。
-  //   iter3.38 修正：CB0 = 0x15100000（见宏注释）；TTBR0 拆两次 32 位读
-  //   （TTBR0 是 32 位寄存器，64 位读跨进 TTBR1 混入高位）；L1 基址 sanity
-  //   （4KB 对齐 + DRAM 窗口 0x80000000-0xD3A00000 或 >4GB RAM）。
+  //   bit0=CR 读到、bit1=TCR 读到、bit2=TTBR0lo 读到、bit3=TTBR0hi 读到、
+  //   bit4=L1 sanity 过、bit5=L1 walk 完成。
+  //   iter3.39：CB 基址按 ID1 派生；CB 读全部走 ChProbeRead32（异常时返回
+  //   0xFFFFFFFF 并置位，不再拖死 Sec）；+0xF0 实际使用的 CB0 基址 /
+  //   +0xF4 首个故障寄存器（0=CR 1=TCR 2=TTBR0lo 3=TTBR0hi 0xFF=无）/
+  //   +0xF8 候选偏移可响应位图（bit i = 候选 i 的 CR 可读）。
   {
-    UINT32 TtbrLo, TtbrHi;
+    STATIC CONST UINT32 Candidates[6] = { 0x8000, 0x10000, 0x20000, 0x40000, 0x80000, 0x100000 };
+    UINT32 Id1 = MmioRead32 ((UINTN)CH_SMMU_ID1);
+    UINT32 PgShift = (Id1 & (1U << 31)) ? 16 : 12;
+    UINT32 PgSize = 1U << PgShift;
+    UINT64 CbOff = (UINT64)PgSize << (((Id1 >> 28) & 7) + 1);
+    UINT64 Cb0 = CH_SMMU_BASE + CbOff;
+    UINT32 TtbrLo = 0, TtbrHi = 0;
     UINT64 Ttbr;
-    UINT32 E;
+    UINT32 E, I, V, Map = 0, FirstFault = 0xFF, Derived = 0;
     UINT32 Flags = 0;
-    ChStashPut (0xE0, MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x00)));   // CB0_CR
-    ChStashPut (0xE4, MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x30)));   // CB0_TCR
-    Flags |= 1;
-    TtbrLo = MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x20));             // CB0_TTBR0
-    TtbrHi = MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x24));
-    Ttbr = ((UINT64)TtbrHi << 32) | TtbrLo;
-    ChStashPut (0xE8, TtbrLo);
-    ChStashPut (0xEC, TtbrHi);
-    Flags |= 2;
-    {
-      UINT64 L1Base = Ttbr & 0xFFFFFFFFFFFFC000ULL;
-      BOOLEAN Sane =
-        (TtbrLo & 0x3F) == 0 &&
-        ((L1Base >= 0x80000000ULL && L1Base < 0xD3A00000ULL) ||
-         (L1Base >= 0x880000000ULL && L1Base < 0xBFFFFFFFFFULL));
-      if (Sane) {
-        volatile UINT64 *L1 = (volatile UINT64 *)(UINTN)L1Base;
-        Flags |= 4;
-        for (E = 0; E < 64; E++) {
-          UINT64 V = L1[E];
-          ChStashPut (0x100 + E * 8,     (UINT32)V);
-          ChStashPut (0x100 + E * 8 + 4, (UINT32)(V >> 32));
-        }
-        Flags |= 8;
+
+    for (I = 0; I < 6; I++) {
+      if (ChProbeRead32 ((UINTN)(CH_SMMU_BASE + Candidates[I])) != 0xFFFFFFFFU) {
+        Map |= 1U << I;
       }
     }
+    if (ChProbeRead32 ((UINTN)Cb0) != 0xFFFFFFFFU) {
+      Derived = 1;
+      Map |= 1U << 7;
+    }
+    ChStashPut (0xF8, Map);
+
+    // primary = ID1-derived; fall back to the first responding candidate
+    if (!Derived) {
+      if (Map == 0) {
+        goto DoneProbe;
+      }
+      for (I = 0; I < 6; I++) {
+        if (Map & (1U << I)) {
+          Cb0 = CH_SMMU_BASE + Candidates[I];
+          break;
+        }
+      }
+    }
+    ChStashPut (0xF0, (UINT32)(Cb0 - CH_SMMU_BASE));
+
+    V = ChProbeRead32 ((UINTN)(Cb0 + 0x00));        // CB_CR
+    ChStashPut (0xE0, V);
+    if (V == 0xFFFFFFFFU) { FirstFault = 0; goto DoneProbe; }
+    Flags |= 1;
+    V = ChProbeRead32 ((UINTN)(Cb0 + 0x30));        // CB_TCR
+    ChStashPut (0xE4, V);
+    if (V == 0xFFFFFFFFU) { FirstFault = 1; goto DoneProbe; }
+    Flags |= 2;
+    TtbrLo = ChProbeRead32 ((UINTN)(Cb0 + 0x20));   // CB_TTBR0 (32-bit reg)
+    ChStashPut (0xE8, TtbrLo);
+    if (TtbrLo == 0xFFFFFFFFU) { FirstFault = 2; goto DoneProbe; }
+    Flags |= 4;
+    TtbrHi = ChProbeRead32 ((UINTN)(Cb0 + 0x24));
+    ChStashPut (0xEC, TtbrHi);
+    if (TtbrHi == 0xFFFFFFFFU) { FirstFault = 3; goto DoneProbe; }
+    Flags |= 8;
+    Ttbr = ((UINT64)TtbrHi << 32) | (UINT64)TtbrLo;
+    {
+      // low 7 bits are impl-defined CONFIG; base must be 4KB aligned in DRAM
+      UINT64 L1Base = Ttbr & ~0x7FULL;
+      if ((L1Base & 0xFFFULL) == 0 &&
+          ((L1Base >= 0x80000000ULL && L1Base < 0xD3A00000ULL) ||
+           (L1Base >= 0x880000000ULL && L1Base < 0xBFFFFFFFFFULL))) {
+        volatile UINT64 *L1 = (volatile UINT64 *)(UINTN)L1Base;
+        Flags |= 16;
+        for (E = 0; E < 64; E++) {
+          UINT64 Entry = L1[E];
+          ChStashPut (0x100 + E * 8,     (UINT32)Entry);
+          ChStashPut (0x100 + E * 8 + 4, (UINT32)(Entry >> 32));
+        }
+        Flags |= 32;
+      }
+    }
+DoneProbe:
+    ChStashPut (0xF4, FirstFault);
     ChStashPut (0xDC, Flags);
   }
 

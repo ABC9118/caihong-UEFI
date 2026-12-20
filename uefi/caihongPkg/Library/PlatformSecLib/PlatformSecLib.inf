@@ -22,6 +22,7 @@
 
 [Sources.AArch64]
   AArch64/PlatformHelper.S
+  AArch64/ChProbe.S
 
 [Packages]
   ArmPkg/ArmPkg.dec

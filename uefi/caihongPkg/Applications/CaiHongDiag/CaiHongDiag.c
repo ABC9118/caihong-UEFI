@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.38"
+#define DIAG_VERSION  "3.1-stage2-iter3.39"
 
 //
 // 导出区（证据 dt-live）：
@@ -1342,10 +1342,29 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       LogAscii("\n");
       // iter3.37 探针：ABL CB0（UFS bank）配置 + L1 表走查（stash v3）。
       //   +0xE0 CR=St[56] TCR=St[57] TTBR0=St[58](lo)/St[59](hi)；+0xDC
-      //   FLAGS=St[55]（bit0=CR读 bit1=TTBR读 bit2=L1 sane bit3=walk完）；
+      //   FLAGS=St[55]（bit0=CR bit1=TCR bit2/3=TTBR0lo/hi bit4=L1 sane
+      //   bit5=walk完）；iter3.39：+0xF0 CB0off=St[60] / +0xF4 首故障寄存器
+      //   =St[61]（0=CR 1=TCR 2/3=TTBR0 0xFF=无）/ +0xF8 候选可响应位图
+      //   =St[62]（bit0-5 = 偏移 0x8000/0x10000/0x20000/0x40000/0x80000/
+      //   0x100000 的 CR 可读，bit7 = ID1 派生偏移可读）；
       //   +0x100 L1[i]：lo=St[64+i*2] hi=St[65+i*2]，i=0..63。
       //   打印 L1[0..3] 与 L1[32..35]——判 ABL 粒度（1GB block vs L2 表）
-      //   与 >4GB 是否已有 identity 项，iter3.39 据此打补丁。
+      //   与 >4GB 是否已有 identity 项，iter3.40 据此打补丁。
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  ID1=");
+      FmtHex32(Hex, St[3]);    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" CB0off=");
+      FmtHex32(Hex, St[60]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" 1stFAULT=");
+      FmtHex32(Hex, St[61]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" MAP=");
+      FmtHex32(Hex, St[62]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  ID1="); LogHex32(St[3]);
+      LogAscii(" CB0off="); LogHex32(St[60]);
+      LogAscii(" 1stFAULT="); LogHex32(St[61]);
+      LogAscii(" MAP="); LogHex32(St[62]); LogAscii("\n");
       Tmp[0] = L'\0';
       StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  CB0 CR=");
       FmtHex32(Hex, St[56]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
