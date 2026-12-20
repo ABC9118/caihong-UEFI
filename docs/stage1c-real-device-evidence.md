@@ -376,6 +376,16 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **战略备注**（giulia 归档 + rm9 README 交叉印证）：giulia（同 SoC，同 BYDJ PE）内存图**全部压在 4GB 以下**，PE 正常到 cmd；我们暴露 14GB 高段 Conv → bootmgr ramdisk 落 >4GB → Check Condition。若 run#63 快照显示 SMMU 已干净 bypass（post validSMRs=0、S2CR0=BYPASS），则 >4GB 故障指向 NoC/控制器路径，**iter3.31 候选＝照 giulia 配方把高段 Conv 撤出（bootmgr 缓冲被迫落 <4GB）**。
 - run#61 900E 事件定性补充：900E＝高通 DLOAD/diag 模式（Windows PnP VID_05C6&PID_900E QDSS Diagnostics；9008=QDLoader 同族）；giulia 归档亦有"未修正 MADT → 900E"先例。我们 boot 分区从未写入，EDL 可长按电源恢复，无砖风险。
 
+## §AL 活体轮 22（run#65 / b8c47e9，2026-12-20 晚）——**巡游全程跑通到 END**；stash 被 ClearFrameBuffer 抹除（真凶落网）；conv=3MB 新谜；Check Condition 在 detach 执行下依旧
+
+- **run#65 正面进展**：iter3.30 的 DXE SMMU MMIO 移除生效——巡游不再崩，全程打到 `=== END ===`；[5b] 复显 `As64=1`；[5d] UFS HC 窗口转储上线（sticky 错误码首次留证）；END 页出现 log tee 行（ESP `\caihong-log.txt`，2s 定时+EoD+RTB flush）。
+- **缺陷 1：stash ABSENT（根因落网）**——Sec 的 `PrintFirmwareVersion→ClearFrameBuffer` 会 `ZeroMem` 整个 Display_Reserved（0xD5100000/0x2B00000），iter3.30 的 stash 恰写在区内 0xD78FF000，写完即被抹。**反证：我们的板级 PlatformSecLib 实例确实被链接且 PlatformInitialize 确实执行**（run#60 的 undefined PlatformAssemblyInitialize 已证重绑机制；run#65 的"写过才被抹"再证）。MemoryMapHelperLib 亦证实走静态表（GetMemoryMap）非 HOB——Sec 的 detach一直在执行。
+- **缺陷 2（新）：`[3d] RAM conv=0x00000003MB`**（run#58 时代=0x3946MB；bs=0x28/rt=0x4 两轮一致）——活体图 Conventional 总量崩塌。MemoryPeim 对每行建 resource+allocation 双 HOB、校验器无重叠不死机（表复核无真重叠）——成因未定，**iter3.31 新增 [3e] 活体 GetMemoryMap 行转储（≥1MB 行，至多 16 行）**用照片终结猜测。
+- **缺陷 3：Check Condition 在 detach 执行下依旧**（bootmgr 时代 `ScsiDiskRead10: Check Condition`→Recovery 0xc0000085/185 复现；FAT 挂载期伴随 `UfsExecScsiCmds Target Failure`/`IsWriteProtected Device Error` 但 7 个 FAT 仍挂上）——**头号新候选：SMMU 未命中流默认项 S2CR[0]=FAULT**（ArmSmmuDetachAll 把每个非跳过 S2CR 写 FAULT；若 ABL 期 SMR[0] 本就无效，S2CR[0] 纯是未命中默认项，FAULT 它＝所有 detach 流含 UFS 0x60 全灭）→ iter3.31 在 Sec detach 后**条件强制 S2CR[0]=BYPASS**（仅当 SMR[0] 无效，跳过 MDP 项不动）。
+- **缺陷 4（次级）**：照片 [5d] 窗口 +0x20 行 IS=1（sticky 中断 pending，UIC 错误物证）；iter3.31 加解码行（IS/IE/HCS/HCE，偏移取本机活体工作的 CaiHongUfsHc：0x20/0x24/0x30/0x34）。
+- **iter3.31（58e2b24，run#66）**：①stash 迁 UEFI_Log 区 0x81CEC000（Reserv 永不清零）+ Sec.c 把 PlatformInitialize 移到 ClearFrameBuffer 之后；②S2CR[0] 条件 BYPASS；③[3e] 活体图转储；④[5d] 解码行；⑤**ShotTag 拍照标记**——每个裁决行前打印 `---------- PHOTO: [xx] ... ----------`（用户反馈：照片里找裁决行太费劲）；⑥END 页 tee 文字修正（EBS flush 已于 iter3.30-fix2 移除）。
+- 阶段 3 参考调研归档：`docs/stage3-windows-plan.md`（rm9/giulia/SharkyWoA/uefi-caihong 参考地图、驱动清单、ACPI 批 2 计划、rm9 安全教训 BINDING、部署管线）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
