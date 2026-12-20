@@ -99,9 +99,14 @@ gMemoryDescriptor[] = {
   //   0xFF800000-0xFFDFFFFF、0x8AF700000-0x8AFFFFFFF、0x8B5F00000-0x8BFFFFFFF。
   {"OS_LowMem",           0xF3800000, 0x0C000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live e1bb0000-ff7fffff（保守自 TZApps 表尾起）
   {"OS_LowMem_Top",       0xFFE00000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live ffe00000-ffffffff
-  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
-  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
-  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
+  // iter3.34（run#70）：三行高段 Conv -> Reserv。run#67 实证 UFS NoC 32 位路径
+  //   （identity DMA 过不了 4GB：低段 FAT 全通、高段 wim 大读 Check Condition
+  //   0xc0000085）；giulia（Ace5，PE 到 cmd.exe）整图压 4GB 下即此配方。Reserv
+  //   行仅出 resource HOB（MEM_RES→EfiReservedMemoryType），bootmgr ramdisk 被
+  //   迫落 <4GB。MMU 仍以 WRITE_BACK_XN 映射（保留可观测性，后续 stage3 再放开）。
+  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff（iter3.34 Conv→Reserv）
+  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
+  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
 
   // 高 DDR 调试区（>4GB）：iter3.26 修正地址笔误 A→B（iomem-live 实测
   // bfe5c0000/bfe800000；原 0xAFE5C0000 系 pad2-os 表转录错位，位于高段中部，

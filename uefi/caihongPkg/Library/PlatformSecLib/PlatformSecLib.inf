@@ -1,8 +1,9 @@
 ##
 #  caihong PlatformSecLib (SM8650 SMMU detach with correct MDP SIDs).
 #  Based on LanaiPkg instance; stream list from Waipio/Palima (same SoC
-#  generation). No PlatformHelper.S: caihong Sec.c only calls
-#  PlatformInitialize().
+#  generation). iter3.34: detach semantics restored (run#67 survivor) --
+#  ArmSmmuDetachLib is REQUIRED again. PlatformHelper.S provides the
+#  PlatformAssemblyInitialize stub (run#60 link fix).
 #
 #  Copyright (c) 2011-2012, ARM Limited. All rights reserved.
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -31,3 +32,4 @@
 [LibraryClasses]
   IoLib
   BaseMemoryLib
+  ArmSmmuDetachLib

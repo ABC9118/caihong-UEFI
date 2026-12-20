@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.33"
+#define DIAG_VERSION  "3.1-stage2-iter3.34"
 
 //
 // 导出区（证据 dt-live）：
@@ -1205,7 +1205,9 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     //   原址在 Display_Reserved 内，被 Sec 的 ClearFrameBuffer ZeroMem 抹
     //   掉——照片报 "stash ABSENT"）。ShotTag 拍照标记同批上线。
     //   iter3.33：stash v2（+0xC0 块：SD/USB/CAM/X480 post S2CR +
-    //   BYPASSED/KEPT 计数）；Sec 端策略改外科 per-stream BYPASS。
+    //   BYPASSED/KEPT 计数）；Sec 端曾试外科 per-stream BYPASS——run#68/69
+    //   实证 S2CR TYPE=1 非全bypass（S1走零页表）→ 900E，iter3.34 回退
+    //   detach 语义；计数打印保留，预期 0/0（回归证据）。
     UINTN   Stash = (LogReg != NULL) ? (UINTN)LogReg->Address + 0x8000 : 0;
     UINT32 *St;
     ShotTag("[5c] SMMU Sec stash");
@@ -1272,9 +1274,10 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       LogAscii("  PRE SIDs:");
       for (i = 0; i < 8; i++) { LogAscii(" "); LogHex32(St[10 + i]); }
       LogAscii("\n");
-      // iter3.33 verdict: per-stream surgical bypass - non-display streams
-      // keep their SMR (valid) with their OWN S2CR rewritten to BYPASS(1);
-      // display entry untouched. validSMRs stays 6; the S2CR types tell it.
+      // iter3.33 (BYPASS) failed 900E; iter3.34 reverted Sec to detach.
+      // These v2 fields now show BYPASSED=0 KEPT=0 and SD/USB/CAM/X480 =
+      // FFFFFFFF (SMRs invalidated by detach) - regression evidence that
+      // the stash writer ran and the post state equals the run#67 survivor.
       Tmp[0] = L'\0';
       StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  POST BYPASSED=");
       FmtHex32(Hex, St[52]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);

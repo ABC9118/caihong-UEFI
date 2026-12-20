@@ -1,26 +1,34 @@
 /**
-  caihong (SM8650/pineapple) PlatformSecLib - Sec-stage SMMU stream bypass.
+  caihong (SM8650/pineapple) PlatformSecLib - Sec-stage SMMU detach + state stash.
 
   EVOLUTION (live-photo verdicts):
-    iter3.30/3.1: Lanai-proven skip list {0x1C00,...} + ArmSmmuDetach + stash.
-      run#67 [5c] stash verdict: PRE 6 valid SMRs (UFS 0x60 ATTACHED in ABL
-      via S2 translation, IPA-limited); POST detach S2CR[0]=FAULT - the
-      unmatched-stream default - so every detached stream (UFS included)
-      faults on ANY DMA -> bootmgr ScsiDiskRead10 Check Condition.
+    iter3.30/3.31: Lanai-proven skip list {0x1C00,0x1C01,0x1C04,0x1C06} +
+      ArmSmmuDetach + stash. run#67 [5c] verdict: PRE 6 valid SMRs (UFS 0x60
+      ATTACHED in ABL, S2 translation via ABL page tables); POST detach
+      validSMRs=1 (only MDP kept), S2CR[0]=0x00020000 (FAULT) - yet FAT
+      still mounts (UFS identity works) and bootmgr's wim read above 4GB
+      Check Conditions. The >4GB failure is NOT the unmatched-default:
+      it is the UFS NoC path being 32-bit (giulia's whole map lives below
+      4GB for exactly this reason; their PE boots to cmd).
     iter3.32: unconditional full bypass (S2CR[0]=BYPASS + clear ALL SMR
-      valid bits). run#68: 900E DLOAD - clearing the display stream's SMR
-      mid-scan disturbs the MDP (fatal display bus error -> watchdog ->
-      dload, armed by Android's qcom_dload_mode).
-    iter3.33 (this file): SURGICAL per-stream bypass.
-      - NO SMR invalidation, NO S2CR[0] touch, NO CB freeing, no dependence
-        on unmatched-stream default semantics.
-      - For every valid SMR whose stream is NOT the display family
-        (SID 0x1C00 with mask 0x2, i.e. 0x1C00/0x1C01): rewrite ITS OWN
-        S2CR entry to BYPASS (type 1). The stream keeps matching its SMR,
-        so its DMA is identity regardless of what the unmatched default
-        does. Display entry untouched - splash keeps translating.
-      - Abandoned CBs keep ABL's page tables; no stream references them
-        once their S2CR is BYPASS. Bypass has no TLB involvement.
+      valid bits). run#68: 900E DLOAD immediately.
+    iter3.33: surgical per-stream bypass (each non-display stream keeps its
+      SMR, own S2CR rewritten to BYPASS type 1). run#69: 900E during DXE.
+      COMMON POISON (now understood): SMMUv2 S2CR TYPE=0b01 is NOT "full
+      bypass" - it is "S1 translation enabled, S2 bypass". ABL's CBs are
+      S2-only (S1 TTBR/TCR zeroed) -> flipping a live stream to TYPE=1
+      makes the SMMU walk a page table at TTBR=0 -> garbage -> fatal bus
+      error. Proper bypass needs CBAR=S1_TRANS_S2_BYPASS + S1 stage off +
+      TLBI (the DuoWoA recipe) - we do NOT need it: the detach path
+      (S2CR=FAULT + SMR invalidation + CB free) leaves the stream
+      unmatched, and on this SMMU-500 unmatched streams are hardware
+      bypassed (run#67 FAT mount proves it).
+
+  iter3.34 (this file): REVERT Sec to the run#67-surviving semantics -
+    ArmSmmuDetach with the Lanai skip list, NOTHING else (no S2CR[0]
+    write, no SMR clear). The >4GB fix lives in MemoryMapLib instead:
+    OS_HighMem_* rows Conv -> Reserv so bootmgr's ramdisk lands below 4GB
+    where the UFS NoC path can reach it.
 
   Stash: DXE cannot read SMMU MMIO (clocks gated post-Sec, run#62 proved
   synchronous external abort), so all ground truth is captured here and
@@ -33,6 +41,7 @@
 **/
 
 #include <Library/PlatformSecLib.h>
+#include <Library/ArmSmmuDetachLib.h>
 #include <Library/IoLib.h>
 #include <Library/BaseMemoryLib.h>
 
@@ -103,54 +112,43 @@ STATIC VOID ChStashSids (IN UINTN Off)
 VOID
 PlatformInitialize (VOID)
 {
-  UINT32 NumSmrg = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20)) & 0xFF;
-  UINT32 i, Bypassed = 0, Kept = 0;
-
-  if (NumSmrg > 1024) { NumSmrg = 1024; }
+  // iter3.34: revert to the run#67-surviving detach. Lanai-proven skip
+  // list; no S2CR[0] write, no SMR clearing, no per-stream bypass (see
+  // header for why TYPE=1 kills this SMMU).
+  CONST UINT16 MdpStreams[] = { 0x1C00, 0x1C01, 0x1C04, 0x1C06 };
 
   // ---- pre snapshot (ABL state) ----
   ChStashPut (0x00, (UINT32)CH_STASH_MAGIC);
-  ChStashPut (0x04, 2);   // stash layout version (iter3.33: adds +0xC0 block)
+  ChStashPut (0x04, 2);   // stash layout v2 (+0xC0 block)
   ChStashPut (0x08, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20)));  // ID0
   ChStashPut (0x0C, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x24)));  // ID1
   ChStashPut (0x10, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x28)));  // ID2
-  ChStashPut (0x14, NumSmrg);
+  ChStashPut (0x14, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20)) & 0xFF);
   ChStashPut (0x18, ChCountValidSmrs ());
   ChStashPut (0x1C, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00))); // S2CR[0]
   ChStashPut (0x20, ChS2crForSid (CH_SID_UFS));
   ChStashPut (0x24, ChS2crForSid (CH_SID_MDP));
   ChStashSids (0x28);
 
-  // ---- iter3.33 surgical bypass: rewrite each non-display stream's OWN
-  //   S2CR to BYPASS; keep every SMR valid; touch nothing else. ----
-  for (i = 0; i < NumSmrg; i++) {
-    UINT32 Smr = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x800 + (i << 2)));
-    UINT32 Sid, Mask;
-    BOOLEAN Display;
-    if ((Smr & (1U << 31)) == 0) { continue; }
-    Sid = Smr & 0xFFFF;
-    Mask = (Smr >> 16) & 0xFFFF;
-    // display family: SID 0x1C00 with mask 0x2 covers 0x1C00/0x1C01
-    Display = ((Sid & ~Mask) == (CH_SID_MDP & ~Mask));
-    if (Display) { Kept++; continue; }
-    // S2CR: type 1 = BYPASS (bits [17:16]), CBNDX 0
-    MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0xC00 + (i << 2)), 1U << 16);
-    Bypassed++;
-  }
+  // ---- detach (identical to run#67: FAULT + invalidate non-display,
+  //      keep MDP attached, free the rest of the CBs, TLBI) ----
+  ArmSmmuDetach (MdpStreams, ARRAY_SIZE (MdpStreams));
 
   // ---- post snapshot ----
-  ChStashPut (0x68, ChCountValidSmrs ());          // still 6 (nothing invalidated)
+  ChStashPut (0x68, ChCountValidSmrs ());   // expect 1 (MDP only)
   ChStashPut (0x6C, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00)));
-  ChStashPut (0x70, ChS2crForSid (CH_SID_UFS));
-  ChStashPut (0x74, ChS2crForSid (CH_SID_MDP));
+  ChStashPut (0x70, ChS2crForSid (CH_SID_UFS));   // FFFFFFFF (SMR gone)
+  ChStashPut (0x74, ChS2crForSid (CH_SID_MDP));   // S2 entry kept
   ChStashSids (0x78);
   ChStashPut (0xB8, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20)));
-  // iter3.33 additions (+0xC0 block)
+  // stash v2 additions (+0xC0 block): post S2CR for the other PRE SIDs
+  // (all FFFFFFFF after detach - SMRs invalidated) + counters (0 = no
+  // per-stream bypass in iter3.34) + S2CR[0] re-read.
   ChStashPut (0xC0, ChS2crForSid (CH_SID_SD));
   ChStashPut (0xC4, ChS2crForSid (CH_SID_USB));
   ChStashPut (0xC8, ChS2crForSid (CH_SID_CAM));
   ChStashPut (0xCC, ChS2crForSid (CH_SID_X480));
-  ChStashPut (0xD0, Bypassed);
-  ChStashPut (0xD4, Kept);
-  ChStashPut (0xD8, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00))); // S2CR[0] re-read
+  ChStashPut (0xD0, 0);   // Bypassed (iter3.33 counter; unused in 3.34)
+  ChStashPut (0xD4, 0);   // Kept     (ditto)
+  ChStashPut (0xD8, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00)));
 }
