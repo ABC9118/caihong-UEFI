@@ -66,7 +66,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.28"
+#define DIAG_VERSION  "3.1-stage2-iter3.29"
 
 //
 // 导出区（证据 dt-live）：
@@ -1014,6 +1014,8 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     UINT32 Id0 = Rd32 (SmmuBase + 0x20);
     UINTN  NumSmrg = Id0 & 0xFF;
     UINTN  Valid = 0, s;
+    // iter3.29 守卫：ID0=0xFFFFFFFF＝读回全 F（时钟/上电异常），跳过扫描。
+    if (Id0 == 0xFFFFFFFF) { NumSmrg = 0; }
     if (NumSmrg > 64) { NumSmrg = 64; }
     for (s = 0; s < NumSmrg; s++) {
       if ((Rd32 (SmmuBase + 0x800 + (s << 2)) & BIT31) != 0) { Valid++; }
