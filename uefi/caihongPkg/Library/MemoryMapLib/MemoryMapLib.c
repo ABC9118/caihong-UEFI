@@ -64,6 +64,14 @@ gMemoryDescriptor[] = {
   {"TZ_Stat",             0x82700000, 0x00100000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/tz_stat_region@82700000 no-map（evidence/25 L116）
   {"QDSS",                0x82800000, 0x02000000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/qdss_region@82800000（evidence/25 L188；reusable shared-dma-pool，保守按 Reserv 不暴露给分配器）
   {"qlink_logging",       0x84800000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live qlink_logging_region
+  // iter3.35：低段回收 #2——run#70 实证高段 Reserv 后 bootmgr 复发 0xc0000017
+  //   （对照链：run#53 conv=440MB→0xc0000017；iter3.26 加 14.96GB→越过 ramdisk
+  //   进 Check Condition；iter3.34 conv=1.18GB→0xc0000017 复发 ⇒ boot.wim 需求
+  //   >1.18GB）。本行三段均 /proc/iomem "System RAM" 实测且与本表零重叠：
+  //   84a00000-9affffff、a3180000-d4e22fff 两条 System RAM 行的表内空洞。
+  {"LowGap_QLink_PIL",    0x84A00000, 0x07200000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live 84a00000-8bc00000（114MB，qlink尾-PIL头）
+  {"LowGap_PIL_DBI",      0xA3180000, 0x02F80000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live a3180000-a6100000（48MB，PIL尾-DBI头）
+  {"LowGap_Heap_Display", 0xD3A00000, 0x01423000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live d3a00000-d4e23000（20MB；d4e23000-d5100000 内核非 RAM 留空）
   {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate（ABL 时代粗粒度区；gpu_microcode/spss/q6_mpss_dtb/ipa 等 0x9Bxxxxxx 细区是内核 DT 在其内部的 HLOS 时代 carving——活体轮 1 实证 PEI 校验器拒绝任何重叠，细区不得单列）
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN}, // uefi-gate
   {"FD_Reserved",         0xA7000000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate

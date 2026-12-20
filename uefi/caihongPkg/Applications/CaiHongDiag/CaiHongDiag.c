@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.34"
+#define DIAG_VERSION  "3.1-stage2-iter3.35"
 
 //
 // 导出区（证据 dt-live）：
@@ -511,10 +511,11 @@ STATIC
 VOID
 ReportMemoryView (IN CONST CHAR16 *Tag)
 {
+  STATIC UINT8  mMemMapBuf[0x10000];   // 64KB 静态缓冲（iter3.35，见下注释）
   CHAR16  Tmp[96];
   CHAR16  Hex[24];
   UINTN   i, k;
-  EFI_MEMORY_DESCRIPTOR *Map, *Walk;
+  EFI_MEMORY_DESCRIPTOR *Walk;
   UINTN   Size = 0, Key = 0, DescSize = 0, Count;
   UINT32  Handle = 0;
   UINTN   Conv = 0, Bs = 0, Rt = 0, MaxFree = 0;
@@ -558,48 +559,87 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
   Line(Mat ? L"  MAT: PRESENT\n" : L"  MAT: ABSENT (Win 24H2+ bootmgr/winload needs it!)\n");
   LogAscii(Mat ? "MAT PRESENT\n" : "MAT ABSENT\n");
 
-  Size = 0;
-  Map  = NULL;
-  (VOID)gBS->GetMemoryMap(&Size, Map, &Key, &DescSize, &Handle);
-  if ((Size != 0) && (DescSize != 0) &&
-      !EFI_ERROR(gBS->AllocatePool(EfiBootServicesData, Size + (4 * DescSize), (VOID **)&Map))) {
-    Size += 4 * DescSize;
-    if (!EFI_ERROR(gBS->GetMemoryMap(&Size, Map, &Key, &DescSize, &Handle))) {
-      Count = Size / DescSize;
-      Walk  = Map;
-      for (i = 0; i < Count; i++) {
-        // Mu 树内存类型不可作 case 标签（run#55 实证），用 == 比较（[2b] 同法）。
-        UINTN Pages = (UINTN)Walk->NumberOfPages;
-        if (Walk->Type == EfiConventionalMemory) {
-          Conv += Pages;
-          if (Pages > MaxFree) { MaxFree = Pages; }
-        } else if ((Walk->Type == EfiLoaderCode) || (Walk->Type == EfiLoaderData) ||
-                   (Walk->Type == EfiBootServicesCode) || (Walk->Type == EfiBootServicesData)) {
-          Bs += Pages;
-        } else if ((Walk->Type == EfiRuntimeServicesCode) || (Walk->Type == EfiRuntimeServicesData)) {
-          Rt += Pages;
+  // iter3.35 重写：旧实现用 NULL 首调 + AllocatePool 二调——首调 BUFFER_TOO_SMALL
+  //   与池分配改变地图之间的描述符增长使 Count/DescSize 依赖首调返回值，run#65/70
+  //   两轮 conv/maxfree=3MB 与 [3e]（656MB+476MB T=7）矛盾。现改 64KB 静态缓冲
+  //   单次调用（bootmgr 时代描述符数百级 × 40B ≈ 8KB，足够），并新增 top-5 空闲
+  //   块（地址+MB）行——与 [3e] 逐行可对账，0xc0000017 的尺寸/连续性判据闭合。
+  Size = sizeof (mMemMapBuf);
+  if (!EFI_ERROR (gBS->GetMemoryMap (&Size, (EFI_MEMORY_DESCRIPTOR *)mMemMapBuf,
+                                     &Key, &DescSize, &Handle)) && (DescSize != 0)) {
+    UINTN TopPg[5] = { 0, 0, 0, 0, 0 };
+    UINT64 TopAd[5] = { 0, 0, 0, 0, 0 };
+    Count = Size / DescSize;
+    Walk  = (EFI_MEMORY_DESCRIPTOR *)mMemMapBuf;
+    for (i = 0; i < Count; i++) {
+      // Mu 树内存类型不可作 case 标签（run#55 实证），用 == 比较（[2b] 同法）。
+      UINTN Pages = (UINTN)Walk->NumberOfPages;
+      if (Walk->Type == EfiConventionalMemory) {
+        UINTN  n;
+        UINT64 Pa = Walk->PhysicalStart;
+        Conv += Pages;
+        if (Pages > MaxFree) { MaxFree = Pages; }
+        // top-5 descending insertion（不改描述符本体）
+        for (n = 0; n < 5; n++) {
+          if (Pages > TopPg[n]) {
+            UINTN  t = TopPg[n];
+            UINT64 a = TopAd[n];
+            TopPg[n] = Pages;
+            TopAd[n] = Pa;
+            Pages = t;
+            Pa    = a;
+          }
         }
-        Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
+      } else if ((Walk->Type == EfiLoaderCode) || (Walk->Type == EfiLoaderData) ||
+                 (Walk->Type == EfiBootServicesCode) || (Walk->Type == EfiBootServicesData)) {
+        Bs += Pages;
+      } else if ((Walk->Type == EfiRuntimeServicesCode) || (Walk->Type == EfiRuntimeServicesData)) {
+        Rt += Pages;
       }
-      ShotTag("[3d] RAM conv/maxfree");
-      Tmp[0] = L'\0';
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  RAM conv=");
-      FmtHex32(Hex, (UINT32)(Conv / 256));
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB bs=");
-      FmtHex32(Hex, (UINT32)(Bs / 256));
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB rt=");
-      FmtHex32(Hex, (UINT32)(Rt / 256));
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB maxfree=");
-      FmtHex32(Hex, (UINT32)(MaxFree / 256));
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB\n");
-      Line(Tmp);
-      LogAscii("  RAM totals in CHDD line\n");
+      Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
     }
-    gBS->FreePool(Map);
+    ShotTag("[3d] RAM conv/maxfree");
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  RAM conv=");
+    FmtHex32(Hex, (UINT32)(Conv / 256));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB bs=");
+    FmtHex32(Hex, (UINT32)(Bs / 256));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB rt=");
+    FmtHex32(Hex, (UINT32)(Rt / 256));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB maxfree=");
+    FmtHex32(Hex, (UINT32)(MaxFree / 256));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB\n");
+    Line(Tmp);
+    LogAscii("  RAM conv="); LogHex32((UINT32)(Conv / 256));
+    LogAscii(" bs=");        LogHex32((UINT32)(Bs / 256));
+    LogAscii(" rt=");        LogHex32((UINT32)(Rt / 256));
+    LogAscii(" maxfree=");   LogHex32((UINT32)(MaxFree / 256));
+    LogAscii("\n");
+    {
+      CHAR16 Hex64[24];
+      UINTN  n;
+      for (n = 0; n < 5; n++) {
+        if (TopPg[n] == 0) { break; }
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  free#");
+        Tmp[StrLen(Tmp)] = (CHAR16)('1' + n);
+        Tmp[StrLen(Tmp) + 1] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" A=");
+        FmtHex64(Hex64, TopAd[n]);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" L=");
+        FmtHex32(Hex, (UINT32)(TopPg[n] / 256));
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB\n");
+        Line(Tmp);
+        LogAscii("  free A="); LogHex32((UINT32)TopAd[n]);
+        LogAscii(" L="); LogHex32((UINT32)(TopPg[n] / 256)); LogAscii("\n");
+      }
+    }
   }
 }
 
