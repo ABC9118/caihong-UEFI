@@ -160,9 +160,6 @@ SecMain (VOID)
 {
   EFI_STATUS Status;
 
-  // Do Platform Specific Initialization
-  PlatformInitialize ();
-
 #ifndef MDEPKG_NDEBUG
   // Initialize Serial Port
   Status = SerialPortInitialize ();
@@ -183,6 +180,13 @@ SecMain (VOID)
   InitializeDebugAgent (DEBUG_AGENT_INIT_POSTMEM_SEC, NULL, NULL);
   SaveAndSetDebugTimerInterrupt (TRUE);
 #endif
+
+  // iter3.31：PlatformInitialize 从 SecMain 首行移到此处（ClearFrameBuffer
+  //   之后）。run#65 裁决：PrintFirmwareVersion→ClearFrameBuffer 会 ZeroMem
+  //   整个 Display_Reserved（0xD5100000/0x2B00000），iter3.30 的 SMMU stash
+  //   恰写在该区内而被随之抹去（照片报 "stash ABSENT"）。Sec 阶段无 DMA，
+  //   推迟到此处无副作用；SMMU detach 仍早于任何 DXE 外设活动。
+  PlatformInitialize ();
 
   // Initialize Memory
   Status = InitializeMemory ();

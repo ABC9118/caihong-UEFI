@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.30"
+#define DIAG_VERSION  "3.1-stage2-iter3.31"
 
 //
 // 导出区（证据 dt-live）：
@@ -301,6 +301,29 @@ Banner (IN CONST CHAR8 *Title)
 }
 
 //
+// iter3.31：拍照目标标记——在每个裁决行前打印醒目横线行，用户拍照取证
+//   无需再猜哪屏是关键（run#65 反馈：照片里找裁决行太费劲）。
+//
+STATIC
+VOID
+ShotTag (IN CONST CHAR8 *Tag)
+{
+  CHAR16 W[96];
+  UINTN  i;
+  W[0] = L'\0';
+  StrCatS(W, sizeof(W) / sizeof(W[0]), L"---------- PHOTO: ");
+  for (i = 0; Tag[i] != '\0' && i < 56; i++) {
+    W[18 + i] = (CHAR16)Tag[i];
+  }
+  W[18 + i] = L'\0';
+  StrCatS(W, sizeof(W) / sizeof(W[0]), L" ----------\n");
+  Line(W);
+  LogAscii("---- PHOTO: ");
+  LogAscii(Tag);
+  LogAscii(" ----\n");
+}
+
+//
 // 导出寄存器窗口：屏幕摘要（前 16 个 32 位字）+ 内存全量（至多 512 字）。
 //
 STATIC
@@ -531,6 +554,7 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
     LogAscii(Name);
     LogAscii("\n");
   }
+  ShotTag("[3c] MAT state");
   Line(Mat ? L"  MAT: PRESENT\n" : L"  MAT: ABSENT (Win 24H2+ bootmgr/winload needs it!)\n");
   LogAscii(Mat ? "MAT PRESENT\n" : "MAT ABSENT\n");
 
@@ -557,6 +581,7 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
         }
         Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
       }
+      ShotTag("[3d] RAM conv/maxfree");
       Tmp[0] = L'\0';
       StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  RAM conv=");
       FmtHex32(Hex, (UINT32)(Conv / 256));
@@ -1040,6 +1065,60 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   //   真值看 EndOfDxe 回调复查（下方注册）。
   ReportAcpiConfigTable(L"[3c]");
   ReportMemoryView(L"[3d]");
+
+  // ---------- 3e. 活体内存图转储（iter3.31：run#65 [3d] conv=3MB 之谜） ----------
+  //   只打印 >=1MB 的行（跳过 MMIO 与分配碎片），至多 16 行；Type 用数值。
+  //   活体 GetMemoryMap 与静态表（[2]）的差异＝高段 Conv 是否真的进了图。
+  {
+    EFI_MEMORY_DESCRIPTOR *LiveMap = NULL, *Walk;
+    UINTN   LiveSize = 0, LiveKey = 0, LiveDescSize = 0, LiveCount, k;
+    UINT32  LiveHandle = 0, Shown = 0;
+    CHAR16  Hex64[24];
+    ShotTag("[3e] LIVE MAP");
+    Line(L"[3e] LIVE MEMORY MAP (rows >= 1MB, up to 16)\n");
+    LogAscii("[3e] live map\n");
+    (VOID)gBS->GetMemoryMap(&LiveSize, NULL, &LiveKey, &LiveDescSize, &LiveHandle);
+    if ((LiveSize != 0) && (LiveDescSize != 0) &&
+        !EFI_ERROR(gBS->AllocatePool(EfiBootServicesData, LiveSize + (4 * LiveDescSize), (VOID **)&LiveMap))) {
+      LiveSize += 4 * LiveDescSize;
+      if (!EFI_ERROR(gBS->GetMemoryMap(&LiveSize, LiveMap, &LiveKey, &LiveDescSize, &LiveHandle))) {
+        LiveCount = LiveSize / LiveDescSize;
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  descriptors: ");
+        FmtHex32(Hex, (UINT32)LiveCount);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        LogAscii("  descriptors=");
+        LogHex32((UINT32)LiveCount);
+        LogAscii("\n");
+        for (k = 0; k < LiveCount && Shown < 16; k++) {
+          Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)LiveMap + k * LiveDescSize);
+          if (Walk->Length < 0x100000) { continue; }
+          Tmp[0] = L'\0';
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  T=");
+          FmtHex32(Hex, Walk->Type);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" A=");
+          FmtHex64(Hex64, Walk->Address);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" L=");
+          FmtHex64(Hex64, Walk->Length);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+          Line(Tmp);
+          LogAscii("  row T=");
+          LogHex32(Walk->Type);
+          LogAscii(" A=");
+          LogHex32((UINT32)Walk->Address);
+          LogAscii("\n");
+          Shown++;
+        }
+      }
+      gBS->FreePool(LiveMap);
+    }
+    PageMaybe();
+  }
   // mu_basecore UefiLib 无 EfiCreateEventEx（Mu 裁剪）——用原生 CreateEventEx。
   // gBS->CreateEventEx per UefiSpec.h: (Type, NotifyTpl, NotifyFunction, NotifyContext, EventGroup, Event) - 6 args, no event name.
   (VOID)gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
@@ -1100,6 +1179,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     // 缓冲不受限 → 设备侧 CHECK CONDITION。本行直接判定高段 DMA 可行性。
     // 窗口安全性：UfsPassThruDxe 全程活体 MMIO 该基址（FAT 挂载成功即证）。
     UINT32 UfsCap = Rd32 (0x01D84000);
+    ShotTag("[5b] UFS As64 verdict");
     Line(L"[5b] UFS HC CAP @0x01D84000\n");
     LogAscii("[5b] UFS HC CAP\n");
     Tmp[0] = L'\0';
@@ -1119,11 +1199,15 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     //   Sec 写入 CHDD 导出区顶部（magic "CHSM"），此处只打印 RAM 快照：
     //   pre/post validSMRs、S2CR[0]（未命中流默认项）、UFS(0x60)/MDP(0x1c00)
     //   各自 S2CR 类型——直接裁决 >4GB DMA 的 SMMU 嫌疑。
-    UINTN   Stash = ExportBase + EXPORT_FB_LIMIT - 0x1000;
+    //   iter3.31：stash 迁至 UEFI_Log 区 0x81CE4000+0x8000（run#65 根因：
+    //   原址在 Display_Reserved 内，被 Sec 的 ClearFrameBuffer ZeroMem 抹
+    //   掉——照片报 "stash ABSENT"）。ShotTag 拍照标记同批上线。
+    UINTN   Stash = (LogReg != NULL) ? (UINTN)LogReg->Address + 0x8000 : 0;
     UINT32 *St;
-    Line(L"[5c] SMMU state (Sec stash; DXE MMIO faults)\n");
+    ShotTag("[5c] SMMU Sec stash");
+    Line(L"[5c] SMMU state (Sec stash @UEFI_Log+0x8000; DXE MMIO faults)\n");
     LogAscii("[5c] SMMU Sec stash\n");
-    if (ExportBase != 0 && *(volatile UINT32 *)(UINTN)Stash == 0x4D534843ULL) {
+    if (Stash != 0 && *(volatile UINT32 *)(UINTN)Stash == 0x4D534843ULL) {
       St = (UINT32 *)(UINTN)Stash;
       Tmp[0] = L'\0';
       StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  ID0=");
@@ -1195,6 +1279,34 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     //   窗口双证：dt-live（ufshc@1d84000）+ DXE 活体（CaiHongUfsHc 与
     //   UfsPassThruDxe 全程 MMIO 该基址，FAT 挂载成功即证）。
     DumpWindow(&mUfsHcWindow);
+    // iter3.31 解码行：偏移取自本机活体工作的 CaiHongUfsHc（IS=0x20/
+    //   IE=0x24/HCS=0x30/HCE=0x34——该驱动已跑通 FAT 挂载，偏移即地面真值）。
+    //   IS!=0 即 sticky 中断（bootmgr 时代 UIC 错误的直接物证）。
+    ShotTag("[5d] UFS sticky errors");
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  decode: IS=");
+    FmtHex32(Hex, Rd32 (0x01D84000 + 0x20));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" IE=");
+    FmtHex32(Hex, Rd32 (0x01D84000 + 0x24));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" HCS=");
+    FmtHex32(Hex, Rd32 (0x01D84000 + 0x30));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" HCE=");
+    FmtHex32(Hex, Rd32 (0x01D84000 + 0x34));
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" (CaiHongUfsHc offsets)\n");
+    Line(Tmp);
+    LogAscii("  UFS decode IS=");
+    LogHex32(Rd32 (0x01D84000 + 0x20));
+    LogAscii(" IE=");
+    LogHex32(Rd32 (0x01D84000 + 0x24));
+    LogAscii(" HCS=");
+    LogHex32(Rd32 (0x01D84000 + 0x30));
+    LogAscii(" HCE=");
+    LogHex32(Rd32 (0x01D84000 + 0x34));
+    LogAscii("\n");
   }
   PageMaybe();
 
@@ -1229,7 +1341,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     Line(L" bytes)\n");
   }
   Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
-  Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB + EBS flush)\n");
+  Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB flush)\n");
   Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
   Line(L"  this driver is read-only; no register was written.\n");
 

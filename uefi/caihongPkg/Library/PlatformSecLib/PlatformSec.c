@@ -12,15 +12,28 @@
       three are harmless misses.
     - upstream Mu-Silicium Platforms/OnePlus/giuliaPkg (same SoC, same vendor)
       binds the shared Lanai instance unchanged.
-  iter3.29 reverted the rebind; iter3.30 re-enables OUR instance with the
-  proven list plus a post-detach state stash (see below).
 
-  Stash: run#62 proved DXE-stage SMMU MMIO faults (synchronous external abort,
-  block unreadable after Sec - clocks gated). So ALL SMMU ground truth is
-  captured here at Sec (clocks live, Lanai detach already MMIOs safely) and
-  written to the top of the CHDD export region (Display_Reserved 0xD5100000
-  + 0x1C00000 = 0xD6D00000, limit 0xC00000; stash sits at the far end where
-  the DXE log cursor never reaches). DXE tour prints it as [5c].
+  Stash (iter3.31): run#62 proved DXE-stage SMMU MMIO faults (synchronous
+  external abort - clocks gated after Sec), so ALL SMMU ground truth is
+  captured here at Sec (clocks live; ArmSmmuDetach MMIOs the same base
+  safely) and written to the UEFI_Log row (0x81CE4000, Reserv, 64KB, NEVER
+  wiped - iter3.30's stash inside Display_Reserved was ZeroMem'd by Sec's
+  ClearFrameBuffer, which is why run#65 printed "stash ABSENT"). DXE tour
+  prints it as [5c]. Layout (UINT32, offsets from stash base 0x81CEC000):
+    +0x00 magic "CHSM", +0x04 version
+    +0x08 pre:  Id0 Id1 Id2 NumSmrg ValidCount S2cr0 S2crUfs S2crMdp
+    +0x28 pre:  ValidSids[16]
+    +0x68 post: ValidCount S2cr0 S2crUfs S2crMdp
+    +0x78 post: ValidSids[16]
+    +0xB8 post: Id0 (re-read sanity)
+
+  iter3.31 extra: after detach, if SMR[0] is invalid (the usual case - ABL
+  rarely maps stream 0), force S2CR[0] to BYPASS. On SMMUv2 an UNMATCHED
+  StreamID falls back to S2CR[0]; ArmSmmuDetachAll writes FAULT into every
+  non-skipped S2CR it touches, and if ABL left S2CR[0]=FAULT the UFS stream
+  (0x60, detached and unmatched) would fault on EVERY DMA - the ScsiDiskRead10
+  Check Condition / 0xc0000085 candidate #1. Conditional on SMR[0] invalid so
+  skipped MDP streams keep their own entries untouched.
 
   Copyright (c) 2011-2012, ARM Limited. All rights reserved.
   SPDX-License-Identifier: BSD-2-Clause-Patent
@@ -32,23 +45,16 @@
 #include <Library/BaseMemoryLib.h>
 
 #define CH_SMMU_BASE        0x15000000ULL
-#define CH_STASH_BASE       0xD6D00000ULL
-#define CH_STASH_OFF        (0xC00000 - 0x1000)   // top of export region
+#define CH_STASH_BASE       0x81CE4000ULL   // UEFI_Log row (Reserv, never wiped)
+#define CH_STASH_OFF        0x8000          // top half of the 64KB row (CHLG uses base)
 #define CH_STASH            (CH_STASH_BASE + CH_STASH_OFF)
-#define CH_STASH_MAGIC      0x4D534843ULL         // "CHSM" little-endian
+#define CH_STASH_MAGIC      0x4D534843ULL   // "CHSM" little-endian
 
 #define CH_SID_UFS          0x60      // sm8650.dtsi: ufshc@1d84000 iommus 0x60
 #define CH_SID_MDP          0x1C00    // sm8650.dtsi: mdss_mdp iommus 0x1c00
 
 //
 // Snapshot the SMMU stream state the DXE tour can never read itself.
-// Layout (all UINT32, offsets from stash base):
-//   +0x00 magic, +0x04 version
-//   +0x08 pre:  Id0 Id1 Id2 NumSmrg ValidCount S2cr0 S2crUfs S2crMdp
-//   +0x28 pre:  ValidSids[16]
-//   +0x68 post: ValidCount S2cr0 S2crUfs S2crMdp
-//   +0x78 post: ValidSids[16]
-//   +0xB8 post: Id0 (re-read sanity)
 //
 STATIC VOID ChStashPut (IN UINTN Off, IN UINT32 Val)
 {
@@ -119,6 +125,14 @@ PlatformInitialize (VOID)
 
   // ---- detach (identical semantics to the Lanai instance we replace) ----
   ArmSmmuDetach (MdpStreams, ARRAY_SIZE (MdpStreams));
+
+  // ---- iter3.31: unmatched-stream default must be BYPASS, not FAULT ----
+  if ((MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x800)) & (1U << 31)) == 0) {
+    UINT32 Dflt = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00));
+    if (((Dflt >> 16) & 0x3) != 1) {           // type 1 = BYPASS
+      MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0xC00), 1U << 16);
+    }
+  }
 
   // ---- post-detach snapshot ----
   ChStashPut (0x68, ChCountValidSmrs ());
