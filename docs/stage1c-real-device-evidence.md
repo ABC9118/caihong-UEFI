@@ -442,6 +442,24 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
   - [5c] 新增打印 `ID1 / CB0off / 1stFAULT / MAP`；`DIAG_VERSION = 3.1-stage2-iter3.39`；内存图与 iter3.37 相同（高段 Conv）。
   - **判读**：MAP 位图 + CB0off 直接给出真正可读的 CB 区；`1stFAULT` 区分「CB 基址错」与「CB 内寄存器不可读」。下一步 iter3.40 才是给 ABL 的 L1 打 >4GB identity 1GB-block 补丁。
 
+## §AQ 活体轮 30（run#77 / `a331fea`，2026-12-20 21:20，11 张截图）——iter3.39 全程无异常；**Check Condition 复发（0xc0000185）= 连续性理论实证**；CB0 定位成功但 TTBR0=0，L1 走查未执行（打印的 L1 行是残留内存，不是描述符）
+
+- **构建核对**：banner `Firmware Version 4.0 Build at 13:18:35 on Dec 20 2026`、`CaiHongDiag 3.1-stage2-iter3.39 (Mu-Silicium 3aa95a7)` ✓（= run#77 产物）。
+- **全程无 Sec 异常**：iter3.37/3.38 的 `0xA710225C` halt 消失；巡游跑到 `=== END ===`，CHDD @0x0D6D0000（magic CHDD）、CHLG @0x81CE4000（magic CHLG）、ESP `\caihong-log.txt` tee 行在；随后 Bds 继续派发驱动（AcpiTableDxe/SetupBrowser/DiskIo/Partition/English/Fat/CaiHongSpmiKeys/ConPlatform/ConSplitter/GraphicsConsole/UsbBusDxe…）。
+- **[5c] SMMU 地面真值（Sec stash）**：
+  - `ID0=0x4C017E6B NumSmrg=0x6B NumCB=0x47`；`ID1=0x60000047`。
+  - **PRE**（ABL 态）：`validSMRs=0x00000006`，`S2CR[0]=0x00000000`，`UFS=0x00000000`，`MDP=0x00000004`；`PRE SIDs: 00000060 00000540 00000080 00000040 00001C00 00000480 FFFFFFFF FFFFFFFF`。
+  - **POST**（detach 后）：`validSMRs=0x00000001`，`S2CR[0]=0x00020000`，`UFS=0xFFFFFFFF`，`MDP=0x00000004`，`BYPASSED=0 KEPT=0 SD/USB/CAM/X480=0xFFFFFFFF` —— 与 run#67 逐字一致（iter3.34 回退语义回归通过）。
+  - **CB 探针（iter3.39 新字段）**：`CB0off=0x00080000`、`1stFAULT=0x000000FF`（无寄存器故障）、`MAP=0x00000090`（bit4=候选 0x80000 可读 + bit7=ID1 派生偏移可读，二者重合）；其余候选 `0x8000/0x10000/0x20000/0x40000/0x100000` 全部不可读。**⇒ CB 区 = `0x15080000`，与 ID1 派生（pgshift=12、NUMPAGENDXB=6 → 0x80000）一致，双证。**
+  - **CB0 寄存器**：`CR=0x0A5F00E0`、`TCR=0x00000000`、`TTBR0=0x0000000000000000`、`FLAGS=0x0000000F`（bit0-3 读到、**bit4 L1 sanity 未过、bit5 walk 未做**）。
+  - **⚠ 判读纠正**：`FLAGS` 的 bit4/bit5 为 0 ⇒ 走查被跳过，`L1[0..3]` / `L1[32..35]` 两行**不是 ABL 页表项**，而是 stash 区未写入的残留内存（解出来是 ASCII 文本，如 `0x6572202C30383031`→"1080, re"）。不可据此推 ABL 粒度。
+  - **核心疑点**：UFS 的 SMR 在 index 0、`S2CR[0]=0x00000000`（type 0=S2 翻译，CB0），但 CB0 的 `CR` bit0(M)=0、`TTBR0=0`、`TCR=0` —— 一个「指向无页表 bank」的翻译配置与 ABL 能正常读 UFS 矛盾。两种可能待下一轮证伪：① CB 区首块（0x15080000）不是 CB0（前面还有 TCU/PMU 等 0x1000 块），真正的 CB0 在 0x15081000 或更后；② S2 表基址不在 TTBR0（SMMUv2 S2-only 的寄存器位置需按 TRM 复核）。
+- **[5b]**：`CAP=0xF5C7031F As64=1` 复现。
+- **[5d]**：`IS=0x00000001 IE=0x00000000 HCS=0x0000010F HCE=0x00000001`（窗口 0x01D84030=0x10F、+0x34=1）——sticky UIC 错误中断仍 pending，与 run#67 一致。
+- **内存图**：[3d] 表含 `OS_HighMem_Lo/Mid/Hi` 三行（`0x880000000/0x02F700000`、`0x8B0000000/0x005F00000`、`0x8C0000000/0x33E5C0000`，hdb=1，均为 **Conv**）；[5e] 活体图 `T=0x7` 高段行在（`0x816E0000/0x5E0000`、`0x824A0000/0x100000`、`0x84A00000/0x2170000` …）。`[3e]` 的 `conv=0x00000003MB` 仍是 [3d] 统计口径问题（bs=0x2MB/rt=0x4MB/maxFree=0x3MB 与活体图不符），非真实缺口。
+- **bootmgr 结果（关键）**：`bootmgfw` 加载 → FAT 卷逐个挂载（`Installed FAT filesystem on …` 7 个）伴随 `ScsiDisk: InitProtected: False, Status = Device Error` / `UfsExecScsiCmds() Fails with Target Failure` → `LoadProgs: Failed to find range 1020000 - 102FFFF` → **`ScsiDiskRead10: Check Condition happened!` / `FatDiskIo: error Device Error`** → Windows Recovery 蓝屏 **`0xc0000185`**。
+  - 与 iter3.37 的预测完全一致（"`0xc0000017` gone, Check Condition back"）：**`0xc0000017` 消失、`0xc0000185` 回归 ⇒ 连续性理论坐实**（高段 Conv 让 bootmgr 把 wim 读到 >4GB，UFS 高段 DMA 失败）。下一步仍是让 >4GB UFS DMA 可用（S2 identity 补丁）或提供 ≥1.3GB 的低段连续块。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

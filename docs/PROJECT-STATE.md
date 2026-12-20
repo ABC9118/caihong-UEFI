@@ -2,7 +2,7 @@
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
-> **最后更新**：2026-12-20 夜 CST（接手同步：iter3.34–3.39 实机迭代，阶段 2 路线切换；run#70–#74 裁决回填证据文档 §AP；run#77 待真机）
+> **最后更新**：2026-12-20 夜 CST（接手同步 + run#77 真机裁决：iter3.39 全程无异常、Check Condition 复发 0xc0000185、CB0=0x15080000 定位成功但 TTBR0=0 待查；证据文档 §AQ）
 
 ---
 
@@ -13,11 +13,11 @@
 | 主仓库 `caihong-woa` HEAD | `a331fea`（**已推 origin/main**，iter3.39；本地与远端同步） |
 | 证据库 `caihong-woa-info` HEAD | `5b7a05b`（远端已含；本地跟踪引用滞后显示 ahead 2，实际同步） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
-| CI | `build-uefi` 最新 **run#77 success（DEBUG，head `a331fea`，artifact 已出，待真机 fastboot boot）**；`acpi-check` 上次 success |
+| CI | `build-uefi` 最新 **run#77 success（DEBUG，head `a331fea`）已真机验证**（§AQ）；`acpi-check` 上次 success |
 | 阶段 | 0 完成；1A 9/9；1B 部分（编译绿）；**1C 诊断固件已收尾并转为阶段 2 真机验证**：全链活体 → 巡游 8 页闭合 → 进 Bds → bootmgr 加载；iter3.34 起**不再 900E、Check Condition 消失**，当前拦路＝**bootmgr ramdisk 需要 ≥1.3GB 单块连续内存**（sub-4GB 上限 704MB）；正在探测 ABL 的 UFS SMMU CB0/L1 以便打 >4GB identity 补丁（iter3.39 容错探针已构建，待真机）。1D/1E/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；`MANIFEST.sha256` 151 条自校验全过 |
 
-一句话：**已越过“能不能进 bootmgr”的门槛（bootmgfw 加载、无 900E），卡在“给 bootmgr 一块 ≥1.3GB 的连续内存”——唯一候选在 4GB 以上，而 4GB 以上 UFS DMA 要靠修 SMMU（ABL 的 S2 页表或合法 bypass 配方）。**
+一句话：**已越过「能不能进 bootmgr」的门槛；run#77 实证「低段总量够但缺 ≥1.3GB 连续块」→ bootmgr 把 wim 读到 >4GB → UFS 高段 DMA 失败（0xc0000185）。卡点已收敛为「让 >4GB UFS DMA 可用」——需定位 ABL 的 UFS CB 的 S2 页表并补 >4GB identity 项（CB0 区已定位 0x15080000，但 TTBR0=0，bank 定位待下一轮探针）。**
 
 ---
 
@@ -86,12 +86,12 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **当前前沿（2026-12-20 夜，iter3.39 = `a331fea`，run#77 DEBUG 产物待真机）**
-   - 已达成：bootmgr 加载、Check Condition 消失（run#70）；巡游 8 页闭合、Bds 干净退出（§7）。
-   - 拦路：`boot.wim` ramdisk 需要**单个 ≥1.3GB 的连续块**（总量不是门槛，run#70/71/72 三链闭合）；sub-4GB 被 PIL/TZApps/Display 切碎，连续上限 704MB，唯一候选在 4GB 以上（已恢复 `OS_HighMem_*` Conv）。
-   - 4GB 以上 UFS DMA 依赖 SMMU：detach 后未命中→硬件旁路仅低段通（run#67）；全 bypass / per-stream BYPASS 均 900E（run#68/69；SMMUv2 S2CR TYPE=1 是「S1 翻译 + S2 旁路」，ABL CB 为 S2-only，切 TYPE=1 即走 TTBR=0 垃圾页表）。
-   - 正在做：读 ABL 的 UFS CB0（S2-only）CR/TCR/TTBR0 + L1 页表；iter3.40 计划给 L1 打 >4GB identity 1GB-block 补丁。iter3.37/3.38 两次在 Sec 内 halt（CB0 地址 `0x1508000`/`0x15100000` 均不可读）→ iter3.39 改 ID1 派生 + `ChProbeRead32` 容错探针。
-   - **下一动作**：用户 fastboot boot run#77 的 DEBUG `.img`，拍 `[5c]` 页（新增 `ID1 / CB0off / 1stFAULT / MAP`）。完整裁决链见 `docs/stage1c-real-device-evidence.md` §AP。
+3. **当前前沿（2026-12-20 夜，run#77 = `a331fea` 已真机，见证据文档 §AQ）**
+   - 已达成：巡游 8 页 + END 全程无异常（iter3.39 容错探针生效）；bootmgr 加载；`0xc0000017` 消失、**Check Condition 以 `0xc0000185` 回归 ⇒ 连续性理论坐实**（需单个 ≥1.3GB 连续块，sub-4GB 上限 704MB）。
+   - run#77 [5c] 新地面真值：`ID1=0x60000047`，**CB0 区 = `0x15080000`**（ID1 派生 + 候选扫描 MAP=0x90 双证），`1stFAULT=0xFF`（CB 寄存器可读）；但 `CR=0x0A5F00E0`（bit0 M=0）、`TCR=0`、`TTBR0=0`、`FLAGS=0x0F`（L1 sanity 未过 → 走查跳过）。**打印的 `L1[0..3]`/`L1[32..35]` 是 stash 残留 ASCII 文本，不是页表项**。
+   - 疑点：UFS 的 SMR[0]→`S2CR[0]=0x00000000`（S2 翻译、CB0）却指向一个 CR.M=0/TTBR0=0 的 bank，与 ABL 能读 UFS 矛盾 → 待证伪：① 0x15080000 可能不是 CB0（前面还有 TCU/PMU 块，CB0 或在 0x15081000+）；② S2 表基址不在 TTBR0（按 SMMUv2 TRM 复核 S2-only 的寄存器位置）。
+   - **下一动作（iter3.40 设计方向）**：Sec 探针改为① 原样 dump `0x15080000..0x15084000` 前 4 个 0x1000 块的 CR/TCR/TTBR0lo/hi；② 扫 0..70 号 bank 找 `CR.M=1` 且 `TTBR0≠0` 的活跃 bank；③ 同时 dump `SMR[0..7]` / `S2CR[0..7]` 原值确认 UFS 真正挂的 bank。找到 S2 L1 后再打 >4GB identity 1GB-block 补丁。
+   - 备选路线（若 S2 表不可得）：回到低段连续块方案（当前上限 704MB，需挪走 PIL/TZApps/Display 之一才能拼出 ≥1.3GB）。
 4. **【历史】1C 诊断固件真机迭代（2026-12-19 → 12-20）**：全链活体已通（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游）；迭代 3.1–3.6 修复链见 §7（内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码）。run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417` 已推，run#22 `50468583659` DEBUG 构建中）起窗口表执行**双证纪律**（DT 逐字 AND DXE 活体解码）。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
 5. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
 6. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
@@ -200,3 +200,4 @@
     - **run#70–#74 + iter3.35–3.39**：见证据文档 §AP（bootmgr 加载、Check Condition 消失、ramdisk 连续性门槛、SMMU CB0 L1 探针与 `ChProbeRead32` 容错探针）。run#77（`a331fea`，DEBUG）已出产物，待真机。
     - 阶段 2/3 文档：`docs/stage2-prep.md`、`docs/stage2b-acpi-batch1.md`（MADT/FADT/GTDT 批 1 已 staged + 补丁脚本 + 审计工具）、`docs/stage3-uefi-options.md`、`docs/stage3-windows-plan.md`（giulia/rm9/SharkyWoA/uefi-caihong 参考地图、ACPI 批 2 DSDT 骨架、批 3 计划含 `HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=0` 绑定修正）；真机新证据 `docs/device-adb-20261220/`、`docs/device-fastboot-getvar-20261220.txt`、`docs/fdt/`、`tools/dtb/caihong.dtb`。
     - 接手时同步：更新本文件 §0/§4/§7 与证据文档 §AP（仅本地提交，按 §2.9 不推）。
+  - **2026-12-20 夜 · run#77（`a331fea`，iter3.39）真机（11 张截图，见 §AQ）**：iter3.39 全程无 Sec 异常、巡游到 END；[5c] 给出 `ID1=0x60000047`、`CB0off=0x80000`（MAP=0x90 双证）、`1stFAULT=0xFF`、`CB0 CR=0x0A5F00E0 TCR=0 TTBR0=0 FLAGS=0x0F`；L1 行是残留内存（非描述符）；`0xc0000017` 消失、`ScsiDiskRead10 Check Condition` + Recovery `0xc0000185` 回归 ⇒ 连续性理论坐实。下一轮探针方向见 §4.3。
