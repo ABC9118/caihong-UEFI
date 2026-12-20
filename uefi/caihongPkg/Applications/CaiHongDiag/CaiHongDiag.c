@@ -480,7 +480,8 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
   CHAR16  Hex[24];
   UINTN   i, k;
   EFI_MEMORY_DESCRIPTOR *Map, *Walk;
-  UINTN   Size = 0, Key = 0, DescSize = 0, Handle = 0, Count;
+  UINTN   Size = 0, Key = 0, DescSize = 0, Count;
+  UINT32  Handle = 0;
   UINTN   Conv = 0, Bs = 0, Rt = 0, MaxFree = 0;
   BOOLEAN Mat = FALSE;
 
@@ -531,24 +532,16 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
       Count = Size / DescSize;
       Walk  = Map;
       for (i = 0; i < Count; i++) {
+        // Mu 树内存类型不可作 case 标签（run#55 实证），用 == 比较（[2b] 同法）。
         UINTN Pages = (UINTN)Walk->NumberOfPages;
-        switch (Walk->Type) {
-          case EfiConventionalMemory:
-            Conv += Pages;
-            if (Pages > MaxFree) { MaxFree = Pages; }
-            break;
-          case EfiLoaderCode:
-          case EfiLoaderData:
-          case EfiBootServicesCode:
-          case EfiBootServicesData:
-            Bs += Pages;
-            break;
-          case EfiRuntimeServicesCode:
-          case EfiRuntimeServicesData:
-            Rt += Pages;
-            break;
-          default:
-            break;
+        if (Walk->Type == EfiConventionalMemory) {
+          Conv += Pages;
+          if (Pages > MaxFree) { MaxFree = Pages; }
+        } else if ((Walk->Type == EfiLoaderCode) || (Walk->Type == EfiLoaderData) ||
+                   (Walk->Type == EfiBootServicesCode) || (Walk->Type == EfiBootServicesData)) {
+          Bs += Pages;
+        } else if ((Walk->Type == EfiRuntimeServicesCode) || (Walk->Type == EfiRuntimeServicesData)) {
+          Rt += Pages;
         }
         Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
       }
