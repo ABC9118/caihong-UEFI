@@ -414,6 +414,18 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
   5. stash v2（+0xC0 块：SD/USB/CAM/X480 post S2CR + BYPASSED/KEPT 计数 + S2CR[0] 重读）；[5c] 打印扩展 `POST BYPASSED=.. KEPT=.. SD=.. USB=.. CAM=.. X480=..`。
 - **预期 run#69 [5c]**：`PRE validSMRs=6`、`POST validSMRs=6`（全保留）、`POST S2CR0(UFS)=0x00010000`（type 1 BYPASS）、`MDP=原值`（S2 翻译保留）、`BYPASSED=5 KEPT=1`。
 
+## §AO 活体轮 25（run#69 / 68bba94，2026-12-20 夜）——**per-stream BYPASS 亦 900E**；S2CR TYPE=1 语义修正 + 理论转向（UFS NoC 32 位路径）；iter3.34 定案
+
+- **run#69 裁决**：iter3.33 的外科 per-stream BYPASS（非显示流各自 S2CR=type1、SMR 全保留）在 **DXE 派发期** 900E——用户照片三页：① 派发早期（WatchdogTimer/RamManagerDxe failed 良性、CaiHongUfsHc 载入）；② UFS Cache Coherency 通过 + HOB 日志；③ banner `Build 11:23:24 Dec 20 2026`（run#69=68bba94 核验 ✓）+ Sec 交接 `x0=0xB684A000 x1=0xA8080070 saved=0x0` ✓ + DxeCore 0x00024E000 + **Memory Allocation type-7 `0x880000000-0x8BFE5FFFF`**；随后在最后一页驱动加载中 900E，[5c]/[3d]/bootmgr 均未到达。
+- **iter3.32/33 共因定案（SMMUv2 TYPE 语义修正）**：ARM SMMUv2 S2CR.TYPE=0b01 是 **"S1 翻译启用 + S2 旁路"，不是全 bypass**。ABL 的 CB 为 S2-only（S1 TTBR/TCR 全零）→ 把活流切到 TYPE=1 后 SMMU 立即从 TTBR=0 走垃圾页表 → 致命总线错误。run#68（清全部 SMR→未命中→S2CR[0] 曾被写 BYPASS）与 run#69（逐流写 BYPASS）同死于此。**合法全 bypass 需整套配方（CBAR→S1_TRANS_S2_BYPASS + CBACTL 关 S1 + TLBI，DuoWoA 路线）——本机不需要**：detach（FAULT+SMR 失效→未命中→硬件旁路）已被 run#67 证明是唯一存活姿势（FAT 全通即证）。
+- **run#67 症状重释（FAT 通 + wim 读死）**：未命中→硬件旁路→identity DMA，**低段全通**（FAT 挂载、Read10 小读）；**>4GB 死**（wim ramdisk 大读 Check Condition 0xc0000085）——指向 **UFS NoC 32 位地址路径**：控制器 CAP.As64=1（[5b] 实证）但平台 NoC 实际限宽。**giulia（Ace5，PE 到 cmd.exe）整图压 4GB 下不是巧合，正是配方**。
+- **conv=3MB 之谜闭合**：run#69 照片 3 HOB 日志实证高段在活体图中为 Conventional（type-7 0x880000000-0x8BFE5FFFF）——§AL 的 "conv=3MB" 系 OCR 误读（0x3946→0x00000003），内存图本身无恙。
+- **iter3.34（71029c1，run#70 已派发）**：
+  1. PlatformSec.c **逐字回退 run#67 存活语义**：恢复 `ArmSmmuDetach` + Lanai 跳过表 {0x1C00,0x1C01,0x1C04,0x1C06} + inf 恢复 ArmSmmuDetachLib；删除 S2CR[0] 条件写与 per-stream 循环；stash v2 保留（+0xC0 块照写，BYPASSED/KEPT=0/0 作回归证据）。
+  2. MemoryMapLib `OS_HighMem_Lo/Mid/Hi` 三行 **Conv→Reserv**（`MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN`；Display_Reserved 同款先例）——Reserv 行仅出 resource HOB（MEM_RES→EfiReservedMemoryType），bootmgr ramdisk 被迫落 <4GB；MMU 仍映射（可观测性保留，stage3 再放开）。
+  3. 版本 iter3.33→iter3.34；[5c] 注释同步。
+- **预期 run#70 [5c]**：与 run#67 完全一致（`POST validSMRs=1`、`S2CR0=0x00020000`、`UFS=FFFFFFFF`、`BYPASSED=0 KEPT=0`）；bootmgr 若读 wim 通过 → 进 PE 桌面/cmd.exe（giulia 同款终点）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
