@@ -317,7 +317,9 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - ❌ **run#50（f1b0df1）**：`CaiHongDiag.c too many arguments to function call, expected 6, have 7`——把 UefiLib 包装 `EfiCreateEventEx` 的 7 参形状（Type,Tpl,Guid,Fn,Ctx,**Name**,Event）套到了原生成员函数上。**mu_basecore UefiSpec.h 实证原型**：`EFI_CREATE_EVENT_EX(IN UINT32 Type, IN EFI_TPL NotifyTpl, IN EFI_EVENT_NOTIFY NotifyFunction, IN CONST VOID *NotifyContext, IN CONST EFI_GUID *EventGroup, OUT EFI_EVENT *Event)`——**6 参、Type 在首、GUID 为第 5 参、无 TriggerType、无事件名参数**。
 - **iter3.22 修复**（本提交）：`gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK, EodAcpiCheck, NULL, &gEfiEndOfDxeEventGroupGuid, &mEodEvent)`；回调 `EodAcpiCheck(EFI_EVENT, VOID*)` 签名本来就对。
 - **教训入规（Mu API 面纪律补充）**：不仅被裁剪的 helper 要查 Mu 树头文件，**成员函数原型同样必须实证**——UEFI 规范成员签名（CreateEventEx 6 参）≠ UefiLib 包装签名（EfiCreateEventEx 7 参含 Name）。
-- 版本串 3.1-stage2-iter3.22。run#51 预期：构建绿 → 刷入 → `[3c@EoD] XSDT PRESENT entries=3 [APIC][FACP][GTDT]` + Bds 枚举 ESP（不再 Failed-to-Find-OS）。
+- 版本串 3.1-stage2-iter3.22。
+- **run#51（b49323e，RELEASE）构建绿**＝release 路径编译验证；**run#52（b49323e，DEBUG）派发中**＝活体轮 13 产物（派发纪律：workflow `target` 输入默认 RELEASE，活体轮必须显式 `inputs.target=DEBUG`）。
+- **RELEASE 无面板输出＝已知行为（非回归），Mu 树源码级实证**：Mu-Silicium pin `3aa95a7` `Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc`：`!if $(TARGET) == DEBUG → SerialPortLib=FrameBufferSerialPortLib + DebugLib=BaseDebugLibSerialPort；!else → SerialPortLib=BaseSerialPortLibNull + DebugLib=BaseDebugLibNull`。RELEASE 下巡游全部 DEBUG 输出编译为空、FD 链静默执行（run#10 轮次 2 实证 USB 接管），面板保持 ABL fastboot UI——与本次报告"已进入fastboot 卡住、debug 正常 release 卡"完全一致。**活体验收只能用 DEBUG .img**；RELEASE 面板通道（GOP/ConOut/SimpleFb）属阶段 2 课题。
 
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
