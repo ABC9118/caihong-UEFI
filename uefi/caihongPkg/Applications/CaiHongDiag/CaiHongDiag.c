@@ -62,9 +62,10 @@
 #include <Library/ConfigurationMapLib.h>
 #include <Library/HobLib.h>
 #include <Guid/Acpi.h>
+#include <Guid/EventGroup.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.0-stage2-iter3.20"
+#define DIAG_VERSION  "3.1-stage2-iter3.21"
 
 //
 // 导出区（证据 dt-live）：
@@ -159,6 +160,7 @@ STATIC UINT8  *mLogCursor;
 STATIC UINT8  *mLogEnd;
 STATIC UINTN   mLogTotal;
 STATIC UINTN   mLine;
+STATIC EFI_EVENT mEodEvent;
 
 //
 // 32 位十六进制格式化（不依赖 Print 的 %x 位宽行为，AARCH64 上 %x 为 UINTN）。
@@ -352,6 +354,88 @@ FindRegion (IN CONST CHAR8 *Name)
     }
   }
   return NULL;
+}
+
+//
+// XSDT/RSDT 配置表直查打印（iter3.21：内联 3c 与 EndOfDxe 回调共用）。
+// run#47 裁决：内联 3c 跑在派发阶段（AcpiPlatform 尚未启动）→ ABSENT 属
+// 时序；AcpiPlatform "start failed: 00000001" = EFI_REQUEST_UNLOAD_IMAGE
+// （PiMultiPhase.h DXE_ERROR(1)，AcpiPlatform.c L251 成功自卸载返回值，
+// DxeCore 打印系误报）。EndOfDxe 时点复查才是表安装地面真值。
+//
+STATIC
+VOID
+ReportAcpiConfigTable (IN CONST CHAR16 *Tag)
+{
+  CHAR16  Tmp[96];
+  CHAR16  Hex[24];
+  VOID    *Cfg = NULL;
+  EFI_STATUS CSt = EfiGetSystemConfigurationTable(&gEfiAcpi20TableGuid, &Cfg);
+
+  if (!EFI_ERROR(CSt) && Cfg != NULL) {
+    EFI_ACPI_DESCRIPTION_HEADER *Hdr = (EFI_ACPI_DESCRIPTION_HEADER *)Cfg;
+    UINTN i, j, Entries = 0;
+    if (Hdr->Length > sizeof(EFI_ACPI_DESCRIPTION_HEADER)) {
+      Entries = (Hdr->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / 8;
+    }
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Tag);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" XSDT PRESENT entries=");
+    FmtHex32(Hex, (UINT32)Entries);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+    Line(Tmp);
+    LogAscii("XSDT PRESENT entries=");
+    LogHex32((UINT32)Entries);
+    for (i = 0; i < Entries && i < 16; i++) {
+      UINT64 Ptr = *(volatile UINT64 *)((UINT8 *)Hdr + sizeof(EFI_ACPI_DESCRIPTION_HEADER) + (i * 8));
+      CHAR8 *Sig = (CHAR8 *)(UINTN)Ptr;
+      CHAR8 SigZ[5];
+      if (Ptr == 0) { continue; }
+      for (j = 0; j < 4; j++) {
+        SigZ[j] = (Sig[j] >= 0x20 && Sig[j] < 0x7F) ? Sig[j] : '?';
+      }
+      SigZ[4] = '\0';
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [");
+      FmtHex32(Hex, (UINT32)i);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 8);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"] ");
+      for (j = 0; j < 4; j++) {
+        Tmp[StrLen(Tmp)] = (CHAR16)SigZ[j];
+        Tmp[StrLen(Tmp) + 1] = L'\0';
+      }
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  entry ");
+      LogAscii(SigZ);
+      LogAscii("\n");
+    }
+  } else {
+    Cfg = NULL;
+    CSt = EfiGetSystemConfigurationTable(&gEfiAcpi10TableGuid, &Cfg);
+    if (!EFI_ERROR(CSt) && Cfg != NULL) {
+      Line(L"  RSDT (ACPI1.0) PRESENT - XSDT absent\n");
+      LogAscii("RSDT only\n");
+    } else {
+      Line(L"  RSDP: ABSENT (tables not installed at this time)\n");
+      LogAscii("RSDP ABSENT\n");
+    }
+  }
+}
+
+STATIC
+VOID
+EFIAPI
+EodAcpiCheck (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  (VOID)Event; (VOID)Context;
+  Line(L"\n== EndOfDxe ACPI re-check (post-dispatch ground truth) ==\n");
+  LogAscii("== EoD ACPI recheck ==\n");
+  ReportAcpiConfigTable(L"[3c@EoD]");
 }
 
 EFI_STATUS
@@ -676,63 +760,12 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     (VOID)AcpiSt;
   }
 
-  // ---------- 3c. RSDP/XSDT 直查（迭代 3.20：表安装地面真值） ----------
-  //   3b 只证明 AcpiTable 协议存在（AcpiTableDxe 在跑）；run#46 实证
-  //   AcpiPlatform 可 Aborted 而 3b 仍 PRESENT。本页直查 EFI 系统配置表
-  //   Acpi20(XSDT)/Acpi10(RSDT)：条目数 + 逐条签名 = 四表是否真装入。
-  {
-    VOID  *Cfg = NULL;
-    EFI_STATUS CSt = EfiGetSystemConfigurationTable(&gEfiAcpi20TableGuid, &Cfg);
-    if (!EFI_ERROR(CSt) && Cfg != NULL) {
-      EFI_ACPI_DESCRIPTION_HEADER *Hdr = (EFI_ACPI_DESCRIPTION_HEADER *)Cfg;
-      UINTN Entries = 0;
-      if (Hdr->Length > sizeof(EFI_ACPI_DESCRIPTION_HEADER)) {
-        Entries = (Hdr->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / 8;
-      }
-      Tmp[0] = L'\0';
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [3c] XSDT PRESENT entries=");
-      FmtHex32(Hex, (UINT32)Entries);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-      Line(Tmp);
-      LogAscii("[3c] XSDT PRESENT entries=");
-      LogHex32((UINT32)Entries);
-      for (i = 0; i < Entries && i < 16; i++) {
-        UINT64 Ptr = *(volatile UINT64 *)((UINT8 *)Hdr + sizeof(EFI_ACPI_DESCRIPTION_HEADER) + (i * 8));
-        CHAR8 *Sig = (CHAR8 *)(UINTN)Ptr;
-        CHAR8 SigZ[5];
-        if (Ptr == 0) { continue; }
-        for (j = 0; j < 4; j++) {
-          SigZ[j] = (Sig[j] >= 0x20 && Sig[j] < 0x7F) ? Sig[j] : '?';
-        }
-        SigZ[4] = '\0';
-        Tmp[0] = L'\0';
-        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [");
-        FmtHex32(Hex, (UINT32)i);
-        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 8);  // 低 1 hex 位
-        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"] ");
-        for (j = 0; j < 4; j++) {
-          Tmp[StrLen(Tmp)] = (CHAR16)SigZ[j];
-          Tmp[StrLen(Tmp) + 1] = L'\0';
-        }
-        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-        Line(Tmp);
-        LogAscii("  entry ");
-        LogAscii(SigZ);
-        LogAscii("\n");
-      }
-    } else {
-      Cfg = NULL;
-      CSt = EfiGetSystemConfigurationTable(&gEfiAcpi10TableGuid, &Cfg);
-      if (!EFI_ERROR(CSt) && Cfg != NULL) {
-        Line(L"  [3c] RSDT (ACPI1.0) PRESENT — XSDT absent\n");
-        LogAscii("[3c] RSDT only\n");
-      } else {
-        Line(L"  [3c] RSDP: ABSENT (AcpiPlatform did not install tables)\n");
-        LogAscii("[3c] RSDP ABSENT\n");
-      }
-    }
-  }
+  // ---------- 3c. RSDP/XSDT 直查（iter3.20/3.21） ----------
+  //   内联时点 = 派发阶段（AcpiPlatform 尚未启动，ABSENT 属时序）；
+  //   真值看 EndOfDxe 回调复查（下方注册）。
+  ReportAcpiConfigTable(L"[3c]");
+  (VOID)EfiCreateEventEx(&gEfiEndOfDxeEventGroupGuid, TPL_CALLBACK, EodAcpiCheck,
+                         NULL, L"CaiHongDiagEodAcpi", &mEodEvent);
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");

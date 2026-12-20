@@ -305,6 +305,12 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.20 修复**：① DSC `PcdAcpiTableStorageFile = {C8,A2,E4,B7,…}`（= AcpiTables FILE_GUID packed 字节序；ACPITABLE Rule 产物 = FREEFORM+RAW|ASL 分节，Intel 样例入口按 GUID 找文件→逐 RAW 分节 InstallAcpiTable，AcpiTableDxe 自动分配 FACS、补丁 FADT.Dsdt/XDsdt 并重校验——源码逐行确认）；② 新增 **[3c] 页：XSDT/RSDT 配置表直查 + 条目数 + 逐条签名**（表安装地面真值）；③ 生成表头 off-by-one 修正（iasl 实证：OemId@10/TableId@16/OemRev@24/Creator@28/32，初版全 -1 且 checksum 早算被覆盖——重生成三表头字段全对、checksum 过）。
 - 其余全回归：start Success (handle 0x1C15998)、FAT×6+、[2b] 无 halt、巡游闭合、终态如设计。
 
+## §AD 活体轮 12（run#47 / 0ddeb4e，2026-12-20，8 照）——PCD 修复生效 + 时序假象识破
+
+- ✅ **`AcpiPlatform start failed: 00000001`**（精确转录）——**不是失败**：`EFI_REQUEST_UNLOAD_IMAGE = DXE_ERROR(1) = 0x80000001`（PiMultiPhase.h 实证）= AcpiPlatform.c L251 的**成功自卸载返回值**，DxeCore 打印路径未特判（Image->Status 无条件赋值）。对比 run#46 的 `Aborted`（找不到存储文件）→ **iter3.20 PCD 修复生效，FV 文件已定位、安装循环已执行**。
+- ⚠️ **`[3c] RSDP: ABSENT` = 时序假象**：巡游运行于派发阶段，AcpiPlatform 在巡游之后才派发（照片顺序实证：BdsDxe 加载行之后才是 AcpiPlatform 加载行）。iter3.21 修复：3c 抽为共享函数 + **EndOfDxe 回调复查**（全部派发完成后打印 `[3c@EoD] XSDT PRESENT entries=N + 逐条签名` = 地面真值）。
+- 其余全回归：start Success (handle 0x1C15998 同值)、FAT×7、GICD/GICR 复核、[2b] 无 halt、巡游闭合、终态如设计；配置表页新增 EnableACPIFallback=0、DRAM_CLK_PERIOD_ADDR=0x240BA050 行（既有注记）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
