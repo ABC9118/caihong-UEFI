@@ -13,7 +13,7 @@
 | 主仓库 `caihong-woa` HEAD | `a331fea`（**已推 origin/main**，iter3.39；本地与远端同步） |
 | 证据库 `caihong-woa-info` HEAD | `5b7a05b`（远端已含；本地跟踪引用滞后显示 ahead 2，实际同步） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
-| CI | `build-uefi` 最新 **run#77 success（DEBUG，head `a331fea`）已真机验证**（§AQ）；`acpi-check` 上次 success |
+| CI | `build-uefi` 最新 **run#78 success（DEBUG，head `c3fddd9` = iter3.40，待真机）**；run#77（`a331fea`）已真机验证（§AQ）；`acpi-check` 上次 success |
 | 阶段 | 0 完成；1A 9/9；1B 部分（编译绿）；**1C 诊断固件已收尾并转为阶段 2 真机验证**：全链活体 → 巡游 8 页闭合 → 进 Bds → bootmgr 加载；iter3.34 起**不再 900E、Check Condition 消失**，当前拦路＝**bootmgr ramdisk 需要 ≥1.3GB 单块连续内存**（sub-4GB 上限 704MB）；正在探测 ABL 的 UFS SMMU CB0/L1 以便打 >4GB identity 补丁（iter3.39 容错探针已构建，待真机）。1D/1E/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；`MANIFEST.sha256` 151 条自校验全过 |
 
@@ -86,11 +86,12 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **当前前沿（2026-12-20 夜，run#77 = `a331fea` 已真机，见证据文档 §AQ）**
+3. **当前前沿（2026-12-20 夜，run#78 = `c3fddd9` iter3.40 已构建，待真机；run#77 裁决见证据文档 §AQ）**
    - 已达成：巡游 8 页 + END 全程无异常（iter3.39 容错探针生效）；bootmgr 加载；`0xc0000017` 消失、**Check Condition 以 `0xc0000185` 回归 ⇒ 连续性理论坐实**（需单个 ≥1.3GB 连续块，sub-4GB 上限 704MB）。
    - run#77 [5c] 新地面真值：`ID1=0x60000047`，**CB0 区 = `0x15080000`**（ID1 派生 + 候选扫描 MAP=0x90 双证），`1stFAULT=0xFF`（CB 寄存器可读）；但 `CR=0x0A5F00E0`（bit0 M=0）、`TCR=0`、`TTBR0=0`、`FLAGS=0x0F`（L1 sanity 未过 → 走查跳过）。**打印的 `L1[0..3]`/`L1[32..35]` 是 stash 残留 ASCII 文本，不是页表项**。
    - 疑点：UFS 的 SMR[0]→`S2CR[0]=0x00000000`（S2 翻译、CB0）却指向一个 CR.M=0/TTBR0=0 的 bank，与 ABL 能读 UFS 矛盾 → 待证伪：① 0x15080000 可能不是 CB0（前面还有 TCU/PMU 块，CB0 或在 0x15081000+）；② S2 表基址不在 TTBR0（按 SMMUv2 TRM 复核 S2-only 的寄存器位置）。
-   - **下一动作（iter3.40 设计方向）**：Sec 探针改为① 原样 dump `0x15080000..0x15084000` 前 4 个 0x1000 块的 CR/TCR/TTBR0lo/hi；② 扫 0..70 号 bank 找 `CR.M=1` 且 `TTBR0≠0` 的活跃 bank；③ 同时 dump `SMR[0..7]` / `S2CR[0..7]` 原值确认 UFS 真正挂的 bank。找到 S2 L1 后再打 >4GB identity 1GB-block 补丁。
+   - **iter3.40（`c3fddd9`，run#78 DEBUG 绿，待真机）已落地**：Sec 探针 v4——dump `SMR[0..15]`/`S2CR[0..15]` 原值、CB 区前 4 个 0x1000 块 `{CR,TCR,TTBR0lo,hi}`、扫 NumCB(71) 个 bank 的 `CR.M=1` 与 `TTBR0≠0` 位图（各 3 字）、首个活跃 bank 的 index/CR/TTBR0、计数；L1 走查跳过时清零 L1 stash 槽位；`[5c]` 新增 12 行打印（SMR/S2CR ×4、BLK0..3、MBANKS/TBANKS、ACTIVE、MCnt/TCnt/NumCb），`DIAG_VERSION=3.1-stage2-iter3.40`。
+   - **下一动作**：真机 fastboot boot run#78 的 DEBUG `.img`，拍 `[5c]` 新增行 → 定位真正承载 UFS 流的 bank → iter3.41 打 >4GB identity 1GB-block 补丁。
    - 备选路线（若 S2 表不可得）：回到低段连续块方案（当前上限 704MB，需挪走 PIL/TZApps/Display 之一才能拼出 ≥1.3GB）。
 4. **【历史】1C 诊断固件真机迭代（2026-12-19 → 12-20）**：全链活体已通（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游）；迭代 3.1–3.6 修复链见 §7（内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码）。run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417` 已推，run#22 `50468583659` DEBUG 构建中）起窗口表执行**双证纪律**（DT 逐字 AND DXE 活体解码）。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
 5. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
@@ -200,4 +201,5 @@
     - **run#70–#74 + iter3.35–3.39**：见证据文档 §AP（bootmgr 加载、Check Condition 消失、ramdisk 连续性门槛、SMMU CB0 L1 探针与 `ChProbeRead32` 容错探针）。run#77（`a331fea`，DEBUG）已出产物，待真机。
     - 阶段 2/3 文档：`docs/stage2-prep.md`、`docs/stage2b-acpi-batch1.md`（MADT/FADT/GTDT 批 1 已 staged + 补丁脚本 + 审计工具）、`docs/stage3-uefi-options.md`、`docs/stage3-windows-plan.md`（giulia/rm9/SharkyWoA/uefi-caihong 参考地图、ACPI 批 2 DSDT 骨架、批 3 计划含 `HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=0` 绑定修正）；真机新证据 `docs/device-adb-20261220/`、`docs/device-fastboot-getvar-20261220.txt`、`docs/fdt/`、`tools/dtb/caihong.dtb`。
     - 接手时同步：更新本文件 §0/§4/§7 与证据文档 §AP（仅本地提交，按 §2.9 不推）。
+  - **2026-12-20 夜 · iter3.40（`c3fddd9`，run#78 DEBUG 绿，待真机）**：Sec 探针 v4（SMR/S2CR 原值、CB 头块、全 bank 扫描、L1 跳过清零）+ [5c] 12 行新打印；见 §4.3。过程注：本轮 git 推送遇代理 502，改走 GitHub Git Data API 提交（远端 `c3fddd9` 与本地 `7c3fb49` 同树 `d9a98b5`，网络恢复后 fetch+reset 即可对齐）。
   - **2026-12-20 夜 · run#77（`a331fea`，iter3.39）真机（11 张截图，见 §AQ）**：iter3.39 全程无 Sec 异常、巡游到 END；[5c] 给出 `ID1=0x60000047`、`CB0off=0x80000`（MAP=0x90 双证）、`1stFAULT=0xFF`、`CB0 CR=0x0A5F00E0 TCR=0 TTBR0=0 FLAGS=0x0F`；L1 行是残留内存（非描述符）；`0xc0000017` 消失、`ScsiDiskRead10 Check Condition` + Recovery `0xc0000185` 回归 ⇒ 连续性理论坐实。下一轮探针方向见 §4.3。
