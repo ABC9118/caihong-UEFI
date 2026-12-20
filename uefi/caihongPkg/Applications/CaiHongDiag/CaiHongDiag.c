@@ -61,8 +61,10 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
 #include <Library/HobLib.h>
+#include <Guid/Acpi.h>
+#include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "2.9-stage2-iter3.19"
+#define DIAG_VERSION  "3.0-stage2-iter3.20"
 
 //
 // 导出区（证据 dt-live）：
@@ -672,6 +674,64 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       if (AcpiHandles != NULL) { gBS->FreePool(AcpiHandles); }
     }
     (VOID)AcpiSt;
+  }
+
+  // ---------- 3c. RSDP/XSDT 直查（迭代 3.20：表安装地面真值） ----------
+  //   3b 只证明 AcpiTable 协议存在（AcpiTableDxe 在跑）；run#46 实证
+  //   AcpiPlatform 可 Aborted 而 3b 仍 PRESENT。本页直查 EFI 系统配置表
+  //   Acpi20(XSDT)/Acpi10(RSDT)：条目数 + 逐条签名 = 四表是否真装入。
+  {
+    VOID  *Cfg = NULL;
+    EFI_STATUS CSt = EfiGetSystemConfigurationTable(&gEfiAcpi20TableGuid, &Cfg);
+    if (!EFI_ERROR(CSt) && Cfg != NULL) {
+      EFI_ACPI_DESCRIPTION_HEADER *Hdr = (EFI_ACPI_DESCRIPTION_HEADER *)Cfg;
+      UINTN Entries = 0;
+      if (Hdr->Length > sizeof(EFI_ACPI_DESCRIPTION_HEADER)) {
+        Entries = (Hdr->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / 8;
+      }
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [3c] XSDT PRESENT entries=");
+      FmtHex32(Hex, (UINT32)Entries);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("[3c] XSDT PRESENT entries=");
+      LogHex32((UINT32)Entries);
+      for (i = 0; i < Entries && i < 16; i++) {
+        UINT64 Ptr = *(volatile UINT64 *)((UINT8 *)Hdr + sizeof(EFI_ACPI_DESCRIPTION_HEADER) + (i * 8));
+        CHAR8 *Sig = (CHAR8 *)(UINTN)Ptr;
+        CHAR8 SigZ[5];
+        if (Ptr == 0) { continue; }
+        for (j = 0; j < 4; j++) {
+          SigZ[j] = (Sig[j] >= 0x20 && Sig[j] < 0x7F) ? Sig[j] : '?';
+        }
+        SigZ[4] = '\0';
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [");
+        FmtHex32(Hex, (UINT32)i);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 8);  // 低 1 hex 位
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"] ");
+        for (j = 0; j < 4; j++) {
+          Tmp[StrLen(Tmp)] = (CHAR16)SigZ[j];
+          Tmp[StrLen(Tmp) + 1] = L'\0';
+        }
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        LogAscii("  entry ");
+        LogAscii(SigZ);
+        LogAscii("\n");
+      }
+    } else {
+      Cfg = NULL;
+      CSt = EfiGetSystemConfigurationTable(&gEfiAcpi10TableGuid, &Cfg);
+      if (!EFI_ERROR(CSt) && Cfg != NULL) {
+        Line(L"  [3c] RSDT (ACPI1.0) PRESENT — XSDT absent\n");
+        LogAscii("[3c] RSDT only\n");
+      } else {
+        Line(L"  [3c] RSDP: ABSENT (AcpiPlatform did not install tables)\n");
+        LogAscii("[3c] RSDP ABSENT\n");
+      }
+    }
   }
 
   // ---------- 4. 定位导出区 ----------

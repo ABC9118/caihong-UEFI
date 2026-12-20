@@ -298,6 +298,13 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **分区后首启**：GPT 重写（userdata 缩 + esp/msr/windows）后固件全链无回归（sda 前 13 分区未动，符合预期）。
 - 批 1 原料同轮归档 `docs/fdt/`（5115 节点全量事实 + ABL DTB 头 size 字段互换 quirk——固件侧未来解析 DT 必守）。
 
+## §AC 活体轮 11（run#46 / fab37fb，2026-12-20，10 照）——批 1 门控解除首验
+
+- ✅ **`[3b] ACPI table protocol: PRESENT (batch-1 embedding path OK)` + handles=1**——AcpiTables.efi/AcpiTableDxe 打包加载全通（iter3.9 staged → iter3.19 启用的验证器首次翻转）。
+- ❌ **`AcpiPlatform.efi start failed: Aborted`**——根因源码级锁定：mu_basecore `AcpiPlatform.c` L189-191 入口按 **`PcdAcpiTableStorageFile`** 的 GUID 在 FV 定位存储文件，未设置（默认 GUID 无匹配文件）→ EFI_ABORTED，**四表未安装**（3b 的 PRESENT 只证明协议存在——教训：验证器要查配置表而非协议）。链上 vayu/giulia 均无该 PCD 设置记录（giulia 走自研 AcpiTablesDxe 嵌入数据路线，非本路线）。
+- **iter3.20 修复**：① DSC `PcdAcpiTableStorageFile = {C8,A2,E4,B7,…}`（= AcpiTables FILE_GUID packed 字节序；ACPITABLE Rule 产物 = FREEFORM+RAW|ASL 分节，Intel 样例入口按 GUID 找文件→逐 RAW 分节 InstallAcpiTable，AcpiTableDxe 自动分配 FACS、补丁 FADT.Dsdt/XDsdt 并重校验——源码逐行确认）；② 新增 **[3c] 页：XSDT/RSDT 配置表直查 + 条目数 + 逐条签名**（表安装地面真值）；③ 生成表头 off-by-one 修正（iasl 实证：OemId@10/TableId@16/OemRev@24/Creator@28/32，初版全 -1 且 checksum 早算被覆盖——重生成三表头字段全对、checksum 过）。
+- 其余全回归：start Success (handle 0x1C15998)、FAT×6+、[2b] 无 halt、巡游闭合、终态如设计。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

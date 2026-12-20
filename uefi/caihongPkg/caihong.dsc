@@ -42,6 +42,14 @@
 
 [PcdsFixedAtBuild]
   #
+  # ACPI 静态表存储文件 = caihongPkg/AcpiTables FILE_GUID（iter3.20）：
+  # run#46 裁决——上游 AcpiPlatform.c L189 按本 PCD 的 GUID 在 FV 中定位
+  # FREEFORM 文件（ACPITABLE Rule 产物），未设置时默认 GUID 找不到文件 →
+  # 入口 EFI_ABORTED（表未安装）。字节序 = EFI_GUID packed（Data1 LE）。
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiTableStorageFile|{ 0xC8, 0xA2, 0xE4, 0xB7, 0x15, 0x9F, 0x6B, 0x4E, 0x8A, 0x2D, 0x3C, 0x9F, 0x0E, 0x51, 0xD4, 0x7C }
+
+  #
   # DDR Memory — dt-live（evidence/04 /memory reg；约 16GB）
   #
   gArmTokenSpaceGuid.PcdSystemMemoryBase|0x80000000

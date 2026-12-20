@@ -46,3 +46,7 @@
 [Protocols]
   gEfiGraphicsOutputProtocolGuid
   gEfiAcpiTableProtocolGuid
+
+[Guids]
+  gEfiAcpi20TableGuid
+  gEfiAcpi10TableGuid
