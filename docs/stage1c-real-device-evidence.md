@@ -354,6 +354,16 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.27（本批）**：① [5b] 行直读 UFS HC CAP（0x01D84000+0x00，UFS_HC_CAP_64ADDR=BIT24）——**下一张照片直接裁决高段 DMA 可行性**（窗口安全：驱动全程活体 MMIO 该基址）；② iomem-live 回收低段：`Kernel→Kernel_Slot(Conv,+256MB)`、`TZApps 收缩至 0xE1BB0000 尾+TZ_Tail(Conv,+284MB)`——低段合并出 **698MB+476MB** 两大块（conv 总 14.96GB，重叠自检=0）。
 - **策略预案**：As64=1 → 查 SMMU 窗口（iter3.28 做 UFS 流 bypass 重配）；As64=0 → 高段 Conv 改 Unusable + 换小 wim 的 PE（届时"换镜像"才成立）。花屏＝蓝屏前页实拍确认非反光（用户目视），归 bootmgr 首绘/双写通道观察项。
 
+## §AJ 活体轮 18-20（run#59-61）——iter3.27/3.28 上线、run#60 链接失败、**run#61 崩至 900E DLOAD＋假设证伪回退（iter3.29）**
+
+- run#59（45ac33b，iter3.27）：Kernel_Slot/TZ_Tail 回收上线；x0 64KB 全量转储刷屏副作用（用户长按重启无损）。
+- run#60（da1c8df）构建失败：`lld-link: undefined symbol: PlatformAssemblyInitialize`——Sec/AArch64/ModuleEntryPoint.S L31 `bl` 该符号，原由 Lanai PlatformSecLib 的**汇编空桩**提供；重绑删了它。**教训：重绑库需审计原实例全部符号面（C＋asm）**。修复 6161766（补空桩）。
+- **run#61（6161766，iter3.28）活体即崩**：用户报告启动后直接进 900E（Windows PnP 记录 `VID_05C6&PID_900E` QDSS Diagnostics＝DLOAD 现场；另有历史 9008 QDLoader 记录）→ 长按后回 fastboot。**boot 分区从未写入，无砖风险**。
+- **嫌疑定位（差分法）**：run#61 相对 run#59 的功能差异仅三处——①Sec 段 PlatformSecLib 重绑（唯一 Sec-stage 变化，头疑）；②x0 封顶（只减输出，安全）；③[5b]/[5c]（DXE 只读、窗口活体已证）。
+- **主线 DTS 证伪重绑前提（2026-12-20 torvalds/linux sm8650.dtsi 实证）**：SM8650 apps_smmu 全谱系 SID＝`0x40(usb@a600000)/0x60(ufshc@1d84000, dma-coherent)/0x540(sdhc_2)/0x1c00(mdp, mask 0x2, MDSS_GDSC)/0x800(camss)/0x0c00系/0x1000系/0x14xx/0x18xx/0x19xx`——**根本不存在 0x28xx**。Waipio 表 0x28xx 在 pineapple 上全部不命中→MDP(0x1c00)失去豁免→被写 S2CR=FAULT＋SMR 失效→ABL 显示管线总线错误→看门狗→DLOAD。**Lanai 原表 {0x1C00,...} 在 SM8650 上首项即命中——原绑定本来就对**；run#59 花屏另有因（双写通道/摩尔纹候选，外观项，缓查）。
+- **iter3.29（c5255d0，run#62）**：DSC 注释禁用重绑（板级实例留档未删）；[5c] 加 ID0=0xFFFFFFFF 守卫（时钟异常读全 F 时跳过扫描）。**run#62 恢复 iter3.27 行为＋x0 封顶＋[5b]/[5c] 裁决行**。
+- 设备信息归档：`docs/device-fastboot-getvar-20261220.txt`（142 分区表、unlocked=yes、variant=SMP UFS、battery 4281mV、hw-revision 20000、parallel-download-flash=yes、snapshot-update=none）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
