@@ -277,6 +277,13 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - `[Bds]Booting HsTemp`×5（uefivarstore 残留引导项，良性）；`[Bds]Booting USB Storage` → `MsBootPolicy start failed: Not Found`（无 USB 主机，设计内）；终态 `Failed to Find an Operating System!` 如设计。
 - 巡游 [1]-[8] 再闭合（GICR rd1/3b ABSENT/CHDD/CHLG 复核）；run#41 镜像内 diag 版本串仍 iter3.12 属正常（iter3.16 未构建）。
 
+## §Z 活体轮 8（run#43 / 33e4047，2026-12-20，9 照）——[2b] 页上线，x0=FDT 约定终结
+
+- **全程复验干净**：`CaiHongUfsHc: start Success (handle 0x1B80690)`（句柄值跨轮一致=分配确定性）、`Installed Fat filesystem`×8、`CaiHongSpmiKeys: PON APID=533 GPIO6 APID=559` 后无报错、巡游 [1]-[8] 闭合、终态 `Failed to Find an Operating System!` 如设计。新增行 `HOBLIST address in DXE = …`（上游 DxeCore 调试打印，良性）。
+- **[2b] 页首次活体**：HOB 携带成功、寄存器打印到手——**x0=0xB5840000 跨轮稳定**（run#41/43 同值），**x1（0x70 vs 0x0B000070）与 x2（0x7FFFFFFFFFFFFF vs 0xFFFFFFFFFFFFFFFF）跨轮变化** → x1/x2 非 handoff 参数（残留寄存器值）；**pad2-os 的 x0=FDT/x1=base/x2=span 约定对本机 ABL 终结**（x0 处无魔数，Sec 守卫正确拒绝）。
+- **守卫过严缺陷（本轮暴露）**：要求单描述符完整覆盖 x0+64KB——x0 恰落分配边界 → `x0 not in mapped RAM: dump skipped`，未取到任何字节。**iter3.17 修复**：改为取包含 x0 的描述符、窗口截断到描述符末尾、打印 desc type；新增 **XBL_DT 0x81C00000/0x100000 后备魔数扫描**（dt-live 区，真实 RAM 设备映射读安全）——run#44 裁决 FDT 是否在 XBL 原位。
+- 内存表新行复核：PERIPH_SS/USB 行在列（既有注记）；`[3b] ABSENT`、GICR rd1、ConfigurationMap 值全复验一致。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
