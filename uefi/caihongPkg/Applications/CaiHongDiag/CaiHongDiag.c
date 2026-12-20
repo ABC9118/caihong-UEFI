@@ -62,7 +62,7 @@
 #include <Library/ConfigurationMapLib.h>
 #include <Library/HobLib.h>
 
-#define DIAG_VERSION  "2.6-stage1c-iter3.16"
+#define DIAG_VERSION  "2.7-stage1c-iter3.17"
 
 //
 // 导出区（证据 dt-live）：
@@ -488,7 +488,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     UINTN                  DescSize;
     UINT32                 MapHandle;
     UINT32                 Left;
-    BOOLEAN                Mapped;
+    UINTN                  Window;
     UINT8                  *Win;
     UINTN                  Hit;
 
@@ -521,21 +521,40 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       Line(Tmp);
       LogAscii("abl-regs HOB PRESENT\n");
 
-      // 运行时映射核验：x0..x0+64KB 须完整落于单个非 MMIO/非保留描述符。
-      Mapped  = FALSE;
+      // 运行时映射核验（iter3.17）：取包含 x0 的描述符，窗口截断到描述符
+      // 末尾（run#43 实证：整窗 64KB 要求过严——x0 恰落分配边界 →
+      // dump skipped，未取到字节）；MMIO/保留/不可用类型跳过并打印类型。
       Map     = NULL;
       MapSize = 0;
+      Win     = NULL;
+      Window  = 0;
       (VOID)gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &MapHandle);
       if (!EFI_ERROR(gBS->AllocatePool(EfiBootServicesData, MapSize + (4 * DescSize), (VOID **)&Map))) {
         MapSize += 4 * DescSize;
         if (!EFI_ERROR(gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &MapHandle))) {
           Walk = Map;
           for (Left = (UINT32)(MapSize / DescSize); Left > 0; Left--) {
-            if ((Walk->Type != EfiMemoryMappedIO) && (Walk->Type != EfiReservedMemoryType) &&
-                (Walk->PhysicalStart <= (EFI_PHYSICAL_ADDRESS)Regs[0]) &&
-                ((Walk->PhysicalStart + EFI_PAGES_TO_SIZE((UINTN)Walk->NumberOfPages)) >=
-                 ((EFI_PHYSICAL_ADDRESS)Regs[0] + 0x10000ULL))) {
-              Mapped = TRUE;
+            UINTN  DStart = (UINTN)Walk->PhysicalStart;
+            UINTN  DEnd   = DStart + (UINTN)EFI_PAGES_TO_SIZE((UINTN)Walk->NumberOfPages);
+            if ((DStart <= (UINTN)Regs[0]) && ((UINTN)Regs[0] < DEnd)) {
+              Tmp[0] = L'\0';
+              StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  desc type=");
+              FmtHex32(Hex, (UINT32)Walk->Type);
+              StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+              StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" win=");
+              FmtHex64(Hex, (UINT64)(DEnd - (UINTN)Regs[0]));
+              StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+              StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+              Line(Tmp);
+              if ((Walk->Type != EfiMemoryMappedIO) &&
+                  (Walk->Type != EfiReservedMemoryType) &&
+                  (Walk->Type != EfiUnusableMemory)) {
+                Window = DEnd - (UINTN)Regs[0];
+                if (Window > 0x10000ULL) {
+                  Window = 0x10000ULL;
+                }
+                Win = (UINT8 *)(UINTN)Regs[0];
+              }
               break;
             }
             Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
@@ -543,12 +562,11 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
         }
         gBS->FreePool(Map);
       }
-      if (!Mapped) {
-        Line(L"  x0 not in mapped RAM: dump skipped\n");
-        LogAscii("x0 unmapped skip\n");
+      if ((Win == NULL) || (Window < 64)) {
+        Line(L"  x0 desc unusable: x0 dump skipped\n");
+        LogAscii("x0 unusable\n");
       } else {
-        Win = (UINT8 *)(UINTN)Regs[0];
-        for (i = 0; i < 4; i++) {
+        for (i = 0; (i * 16) + 16 <= Window; i++) {
           Tmp[0] = L'\0';
           FmtHex64(Hex, Regs[0] + (i * 16));
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
@@ -562,7 +580,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
           Line(Tmp);
         }
         Hit = MAX_UINTN;
-        for (i = 0; (i + 8) <= 0x10000; i += 4) {
+        for (i = 0; (i + 8) <= Window; i += 4) {
           if (((((UINT32)Win[i] << 24) | ((UINT32)Win[i + 1] << 16) |
                 ((UINT32)Win[i + 2] << 8) | (UINT32)Win[i + 3])) == 0xD00DFEEDU) {
             Hit = i;
@@ -571,8 +589,8 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
         }
         Tmp[0] = L'\0';
         if (Hit == MAX_UINTN) {
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  FDT magic: not found in 64KB\n");
-          LogAscii("fdt magic NOT FOUND in 64K\n");
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  x0 win FDT magic: none\n");
+          LogAscii("x0 win magic none\n");
         } else {
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  FDT magic at x0+");
           FmtHex32(Hex, (UINT32)Hit);
@@ -582,7 +600,38 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
                          ((UINT32)Win[Hit + 6] << 8) | (UINT32)Win[Hit + 7]));
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-          LogAscii("fdt magic FOUND\n");
+          LogAscii("x0 FDT magic FOUND\n");
+        }
+        Line(Tmp);
+      }
+
+      // Fallback（iter3.17）：XBL_DT 区 0x81C00000/0x100000（dt-live，
+      // 本表已有行；真实 RAM，设备映射读不产生解码异常）扫魔数——
+      // 若 ABL 未移动 DTB，此处即本体。
+      {
+        UINT8  *Fb = (UINT8 *)(UINTN)0x81C00000ULL;
+        UINTN   FbHit = MAX_UINTN;
+        for (i = 0; i + 8 <= 0x100000; i += 4) {
+          if (((((UINT32)Fb[i] << 24) | ((UINT32)Fb[i + 1] << 16) |
+                ((UINT32)Fb[i + 2] << 8) | (UINT32)Fb[i + 3])) == 0xD00DFEEDU) {
+            FbHit = i;
+            break;
+          }
+        }
+        Tmp[0] = L'\0';
+        if (FbHit == MAX_UINTN) {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  XBL_DT 0x81C00000: no magic\n");
+          LogAscii("xbl_dt no magic\n");
+        } else {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  XBL_DT magic +");
+          FmtHex32(Hex, (UINT32)FbHit);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" size=");
+          FmtHex32(Hex, (((UINT32)Fb[FbHit + 4] << 24) | ((UINT32)Fb[FbHit + 5] << 16) |
+                         ((UINT32)Fb[FbHit + 6] << 8) | (UINT32)Fb[FbHit + 7]));
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+          LogAscii("xbl_dt magic FOUND\n");
         }
         Line(Tmp);
       }
