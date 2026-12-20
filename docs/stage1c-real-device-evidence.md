@@ -474,6 +474,18 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **鲁棒性**：无论真因是 EDK2 `UfsInitUtpPrdt` 截断 PRDT 高 32 位，还是 UFS→NoC 32 位限制，bounce-to-<4GB 都成立。
 - **预期 run#79**：`0xc0000185` 消失 → wim 读入 >4GB ramdisk（经 bounce）→ winload → **进 WinPE**。若仍败，日志会给出新错误码（非 Check Condition 即推进）。
 
+## §AS 活体轮 32（run#79 / `d63f7af`，2026-12-20 深夜，12 张照 + ESP 二次取证）——**bounce 修复成功：Check Condition 彻底消失、bootmgr 载入 906MB wim、进入 winload**；新卡点 = winload 末条 "Lock Capsule Interface" 挂死；iter3.42 ACTLR errata=0
+
+- **里程碑**：run#79 屏幕**不再是 Recovery 0xc0000185 蓝屏**，最终停在 "**Lock Capsule Interface**"（用户确认一直卡此）。→ **iter3.41 的 <4GB DMA bounce 奏效**：bootmgr 成功把 906MB wim 读入 >4GB ramdisk（多轮 Check Condition/0xc0000017/0xc0000185 存储 DMA 阻塞彻底解除），启动链推进到 **winload 阶段**——本项目迄今最远。
+- **ESP 二次取证**：`\caihong-log.txt` 更新至 iter3.41（[5c] CB0 CR=0x0A9F00E0、As64=1、PRE/POST validSMRs 6→1 正常，巡游到 END）。bootmgr/winload 输出在 RTB 之后，我们的 tee 抓不到，故阶段判定靠屏幕 + giulia 参照。
+- **"Lock Capsule Interface" 定位**：winload 早期消息（winload 已启动、锁定固件 capsule 接口，随后 ExitBootServices → 内核起多核）。能到这条 ⇒ winload 已过 MADT/GIC 解析（⇒ §AR 担心的 MADT GICC 结构其实可用，我按 80 字节 GICC 手算 flags=0 属偏移误读，非真缺陷）。
+- **根因（giulia 同 SoC 实证）**：`giulia-src-changes.patch` 把 `LanaiPkg.dsc.inc` 的 **`HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA` 1→0**。该 errata 把 winload/kernel 每条 `mrs x?, actlr_el1` 改写成 `mov x?, #0`，ACTLR_EL1 bit6 是 Cortex-A720/X4 的 SMP 使能位 → 次级核无 SMP 启动 → **一开多核就挂**。SM8650 无此 errata（值系从 SM8635/Lahaina 表集继承），本树所有新平台（Kaanapali/SM8650-EE/SM8750/Moorea/Napali）皆 0。我们 pinned Mu 3aa95a7 亦为错的 1；我方文档曾误判"PE 阶段无影响"，giulia 证据推翻（WinPE 同样起多核）。
+- **iter3.42 修复（`0b4cd92`，run#80）双保险**：
+  1. build.sh 在 `Silicon/Qualcomm/LanaiPkg/LanaiPkg.dsc.inc` 上 `sed` 该值 1→0（源头置 0，规避 DSC `!if` 解析顺序问题；与 LzmaDecompress.c 的 cp 补丁同机制），并 grep 自校验打印 "ACTLR errata -> 0 OK"。
+  2. caihong.dsc 在 `!include LanaiPkg.dsc.inc` 之后追加 `[Defines] HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA = 0` 兜底。
+- **待 build 日志核验**：run#80 构建日志须出现 "ACTLR errata -> 0 OK"（否则 sed 路径失配，修复未生效）。
+- **预期 run#80**：越过 "Lock Capsule Interface" → 内核起多核 → WinPE 桌面/cmd（giulia 同款终点）。若仍卡 winload，下一候选 = **KEP/KernelErrataPatcher**（本机 winload 10.0.28000.1450 / Bromine semester `.text+0x4D0`，异于 giulia 26300；`NULL|KernelErrataPatcherLib` 绑 BdsDxe 若 semester 表缺 Bromine 会改错 winload）——届时按 patch_kep.py 思路补 ShellCodeOffset。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
