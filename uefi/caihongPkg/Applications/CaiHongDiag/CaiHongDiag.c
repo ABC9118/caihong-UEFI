@@ -1093,24 +1093,26 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
         LogHex32((UINT32)LiveCount);
         LogAscii("\n");
         for (k = 0; k < LiveCount && Shown < 16; k++) {
+          UINT64 RowLen;
           Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)LiveMap + k * LiveDescSize);
-          if (Walk->Length < 0x100000) { continue; }
+          if (Walk->NumberOfPages < 0x100) { continue; }   // >= 1MB (256 pages)
+          RowLen = Walk->NumberOfPages << 12;
           Tmp[0] = L'\0';
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  T=");
           FmtHex32(Hex, Walk->Type);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" A=");
-          FmtHex64(Hex64, Walk->Address);
+          FmtHex64(Hex64, Walk->PhysicalStart);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" L=");
-          FmtHex64(Hex64, Walk->Length);
+          FmtHex64(Hex64, RowLen);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
           Line(Tmp);
           LogAscii("  row T=");
           LogHex32(Walk->Type);
           LogAscii(" A=");
-          LogHex32((UINT32)Walk->Address);
+          LogHex32((UINT32)Walk->PhysicalStart);
           LogAscii("\n");
           Shown++;
         }
