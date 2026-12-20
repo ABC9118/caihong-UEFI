@@ -364,6 +364,18 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.29（c5255d0，run#62）**：DSC 注释禁用重绑（板级实例留档未删）；[5c] 加 ID0=0xFFFFFFFF 守卫（时钟异常读全 F 时跳过扫描）。**run#62 恢复 iter3.27 行为＋x0 封顶＋[5b]/[5c] 裁决行**。
 - 设备信息归档：`docs/device-fastboot-getvar-20261220.txt`（142 分区表、unlocked=yes、variant=SMP UFS、battery 4281mV、hw-revision 20000、parallel-download-flash=yes、snapshot-update=none）。
 
+## §AK 活体轮 21（run#62 / c5255d0，2026-12-20 晚）——**[5b] 裁决 As64=1**；[5c] DXE 读 SMMU 总线异常（run#62 巡游断在 [5b] 之后）；iter3.30 证据重构
+
+- **[5b] 裁决（run#62 照片）**：`CAP=0xF5C7031F As64=1 (>4GB DMA capable)`——**UFS 控制器硬件支持 64 位 DMA，0xc0000085 的"控制器无 As64"候选排除**。
+- **run#62 新事故**：巡游打印 [5b] 后立刻同步外部异常（ESR EC=0x25/ISS DFSC=0x10＝同步外部异常非表遍历，ELR=CaiHongDiag 内，FAR=0x10500890）——**DXE 阶段读 apps_smmu（0x15000000）总线异常**：Sec 之后 SMMU 时钟被门控，DXE MMIO 不可读（Sec 阶段 Lanai detach 读同基址正常＝双证）。iter3.29 加的 ID0 守卫救不了——故障发生在第一次读本身。
+- **iter3.30（9f0c779，run#63）证据重构**：
+  1. [5c] 改为 **Sec 阶段快照**：板级 PlatformSecLib 重启用（跳过表＝Lanai 原表 {0x1C00,0x1C01,0x1C04,0x1C06}——主线 sm8650.dtsi 实证 `mdss_mdp iommus <&apps_smmu 0x1c00 0x2>`，Waipio 0x28xx 在 SM8650 不存在任何条目＝iter3.28 移植错误/run#61 900E 根因；上游 giuliaPkg 原样绑定 Lanai 共享实例），detach 前后快照（ID0/ID1/ID2、validSMRs 数、S2CR[0] 未命中默认项、UFS SID 0x60 与 MDP 0x1c00 的 S2CR 类型、valid SID 表）写 CHDD 导出区顶部（magic CHSM，DXE 只读 RAM）。
+  2. 新增 **[5d] UFS HC 寄存器窗口转储**——sticky UECDL/UECDME/UECDB/UECRD 错误码保留 bootmgr 时代 Check Condition 现场。
+  3. **日志 tee**（giulia LogToFileDxe 同款适配）：巡游日志 2s 定时器+EoD+RTB+EBS 增量写入 ESP `\caihong-log.txt`——后续阶段（bootmgr/蓝屏后）不再依赖拍照。
+  4. 巡游其余不变（x0 封顶 256B、[5b] 保留）。
+- **战略备注**（giulia 归档 + rm9 README 交叉印证）：giulia（同 SoC，同 BYDJ PE）内存图**全部压在 4GB 以下**，PE 正常到 cmd；我们暴露 14GB 高段 Conv → bootmgr ramdisk 落 >4GB → Check Condition。若 run#63 快照显示 SMMU 已干净 bypass（post validSMRs=0、S2CR0=BYPASS），则 >4GB 故障指向 NoC/控制器路径，**iter3.31 候选＝照 giulia 配方把高段 Conv 撤出（bootmgr 缓冲被迫落 <4GB）**。
+- run#61 900E 事件定性补充：900E＝高通 DLOAD/diag 模式（Windows PnP VID_05C6&PID_900E QDSS Diagnostics；9008=QDLoader 同族）；giulia 归档亦有"未修正 MADT → 900E"先例。我们 boot 分区从未写入，EDL 可长按电源恢复，无砖风险。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
