@@ -171,7 +171,6 @@ STATIC UINTN   mLine;
 STATIC EFI_EVENT mEodEvent;
 STATIC EFI_EVENT mRtbEvent;
 STATIC EFI_EVENT mTimerEvent;
-STATIC EFI_EVENT mEbsEvent;
 STATIC BOOLEAN   mFlushing;
 STATIC UINTN     ExportBase;    // iter3.30 提升至文件级（tee/回调/巡游共用）
 
@@ -669,15 +668,6 @@ OnTimerFlush (IN EFI_EVENT Event, IN VOID *Context)
 STATIC
 VOID
 EFIAPI
-OnEbsFlush (IN EFI_EVENT Event, IN VOID *Context)
-{
-  (VOID)Event; (VOID)Context;
-  FlushLogToFile ();
-}
-
-STATIC
-VOID
-EFIAPI
 EodAcpiCheck (
   IN EFI_EVENT  Event,
   IN VOID       *Context
@@ -1062,9 +1052,9 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   (VOID)gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
                           OnTimerFlush, NULL, &mTimerEvent);
   (VOID)gBS->SetTimer (mTimerEvent, TimerPeriodic, 20000000ULL);
-  (VOID)gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
-                            OnEbsFlush, NULL,
-                            &gEfiEventExitBootServicesGuid, &mEbsEvent);
+  // EBS flush 省略：Mu 裁剪的 UefiEventGroupLib 未定义
+  // gEfiEventExitBootServicesGuid（run#64 链接错误），且 RTB flush + 2s
+  // 定时器已覆盖全部日志——RTB→EBS 之间本模块无新输出，冗余。
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");
