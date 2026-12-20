@@ -173,6 +173,7 @@ STATIC EFI_EVENT mRtbEvent;
 STATIC EFI_EVENT mTimerEvent;
 STATIC EFI_EVENT mEbsEvent;
 STATIC BOOLEAN   mFlushing;
+STATIC UINTN     ExportBase;    // iter3.30 提升至文件级（tee/回调/巡游共用）
 
 //
 // 32 位十六进制格式化（不依赖 Print 的 %x 位宽行为，AARCH64 上 %x 为 UINTN）。
@@ -578,6 +579,102 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
   }
 }
 
+//
+// iter3.30：巡游日志 tee 到 ESP（giulia LogToFileDxe 同款思路，适配本模块
+//   CHDD 缓冲）。此后巡游地面真值可脱机读取（\caihong-log.txt），不再依赖
+//   拍照；蓝屏/黑屏后的 bootmgr 时代文本也保留在屏幕上最后一次 flush 为止。
+//   触发点：2s 定时器（BDS 连盘后增量落盘）+ EoD + RTB + EBS + 巡游结束。
+//   定义置于 EodAcpiCheck/RtbMatCheck 之前（run#63 构建教训：回调先引用，
+//   C99 禁止隐式函数声明）。
+//
+STATIC
+EFI_STATUS
+FindEspVolume (OUT EFI_FILE_PROTOCOL **Root)
+{
+  EFI_STATUS                        Status;
+  UINTN                             HandleCount, i, m;
+  EFI_HANDLE                        *Handles = NULL;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL   *Fs;
+  EFI_FILE_PROTOCOL                 *RootDir, *File;
+  CONST CHAR16                      *Markers[2] = {
+    L"\\EFI\\BOOT\\BOOTAA64.EFI",
+    L"\\EFI\\Microsoft\\Boot\\BCD"
+  };
+
+  *Root = NULL;
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
+                                    NULL, &HandleCount, &Handles);
+  if (EFI_ERROR (Status)) { return Status; }
+
+  for (i = 0; i < HandleCount; i++) {
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiSimpleFileSystemProtocolGuid,
+                                        (VOID **)&Fs))) {
+      continue;
+    }
+    Status = Fs->OpenVolume (Fs, &RootDir);
+    if (EFI_ERROR (Status)) { continue; }
+    for (m = 0; m < 2; m++) {
+      Status = RootDir->Open (RootDir, &File, (CHAR16 *)Markers[m], EFI_FILE_MODE_READ, 0);
+      if (!EFI_ERROR (Status)) {
+        File->Close (File);
+        *Root = RootDir;
+        gBS->FreePool (Handles);
+        return EFI_SUCCESS;
+      }
+    }
+    RootDir->Close (RootDir);
+  }
+  gBS->FreePool (Handles);
+  return EFI_NOT_FOUND;
+}
+
+STATIC
+VOID
+FlushLogToFile (VOID)
+{
+  EFI_STATUS         Status;
+  EFI_FILE_PROTOCOL  *Root, *File;
+  UINTN              Length;
+
+  if (mFlushing || ExportBase == 0 || mLogCursor == NULL || mLogTotal == 0) {
+    return;
+  }
+  mFlushing = TRUE;
+  Status = FindEspVolume (&Root);
+  if (!EFI_ERROR (Status)) {
+    Status = Root->Open (Root, &File, L"\\caihong-log.txt",
+                         EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
+    if (!EFI_ERROR (Status)) {
+      File->SetPosition (File, 0);
+      Length = mLogTotal;
+      Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
+      File->Flush (File);
+      File->Close (File);
+      LogAscii("log tee: flushed to ESP \\caihong-log.txt\n");
+    }
+    Root->Close (Root);
+  }
+  mFlushing = FALSE;
+}
+
+STATIC
+VOID
+EFIAPI
+OnTimerFlush (IN EFI_EVENT Event, IN VOID *Context)
+{
+  (VOID)Event; (VOID)Context;
+  FlushLogToFile ();
+}
+
+STATIC
+VOID
+EFIAPI
+OnEbsFlush (IN EFI_EVENT Event, IN VOID *Context)
+{
+  (VOID)Event; (VOID)Context;
+  FlushLogToFile ();
+}
+
 STATIC
 VOID
 EFIAPI
@@ -625,100 +722,6 @@ RtbMatCheck (
   FlushLogToFile ();
 }
 
-//
-// iter3.30：巡游日志 tee 到 ESP（giulia LogToFileDxe 同款思路，适配本模块
-//   CHDD 缓冲）。此后巡游地面真值可脱机读取（\caihong-log.txt），不再依赖
-//   拍照；蓝屏/黑屏后的 bootmgr 时代文本也保留在屏幕上最后一次 flush 为止。
-//   触发点：2s 定时器（BDS 连盘后增量落盘）+ EoD + RTB + EBS + 巡游结束。
-//
-STATIC
-EFI_STATUS
-FindEspVolume (OUT EFI_FILE_PROTOCOL **Root)
-{
-  EFI_STATUS                   Status;
-  UINTN                        HandleCount, i, m;
-  EFI_HANDLE                   *Handles = NULL;
-  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
-  EFI_FILE_PROTOCOL            *RootDir, *File;
-  CONST CHAR16                 *Markers[2] = {
-    L"\\EFI\\BOOT\\BOOTAA64.EFI",
-    L"\\EFI\\Microsoft\\Boot\\BCD"
-  };
-
-  *Root = NULL;
-  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
-                                    NULL, &HandleCount, &Handles);
-  if (EFI_ERROR (Status)) { return Status; }
-
-  for (i = 0; i < HandleCount; i++) {
-    if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiSimpleFileSystemProtocolGuid,
-                                        (VOID **)&Fs))) {
-      continue;
-    }
-    Status = Fs->OpenVolume (Fs, &RootDir);
-    if (EFI_ERROR (Status)) { continue; }
-    for (m = 0; m < 2; m++) {
-      Status = RootDir->Open (RootDir, &File, Markers[m], EFI_FILE_MODE_READ, 0);
-      if (!EFI_ERROR (Status)) {
-        File->Close (File);
-        *Root = RootDir;
-        FreePool (Handles);
-        return EFI_SUCCESS;
-      }
-    }
-    RootDir->Close (RootDir);
-  }
-  FreePool (Handles);
-  return EFI_NOT_FOUND;
-}
-
-STATIC
-VOID
-FlushLogToFile (VOID)
-{
-  EFI_STATUS        Status;
-  EFI_FILE_PROTOCOL *Root, *File;
-  UINTN             Length;
-
-  if (mFlushing || ExportBase == 0 || mLogCursor == NULL || mLogTotal == 0) {
-    return;
-  }
-  mFlushing = TRUE;
-  Status = FindEspVolume (&Root);
-  if (!EFI_ERROR (Status)) {
-    Status = Root->Open (Root, &File, L"\\caihong-log.txt",
-                         EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
-    if (!EFI_ERROR (Status)) {
-      File->SetPosition (File, 0);
-      Length = mLogTotal;
-      Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
-      File->Flush (File);
-      File->Close (File);
-      LogAscii("log tee: flushed to ESP \\caihong-log.txt\n");
-    }
-    Root->Close (Root);
-  }
-  mFlushing = FALSE;
-}
-
-STATIC
-VOID
-EFIAPI
-OnTimerFlush (IN EFI_EVENT Event, IN VOID *Context)
-{
-  (VOID)Event; (VOID)Context;
-  FlushLogToFile ();
-}
-
-STATIC
-VOID
-EFIAPI
-OnEbsFlush (IN EFI_EVENT Event, IN VOID *Context)
-{
-  (VOID)Event; (VOID)Context;
-  FlushLogToFile ();
-}
-
 EFI_STATUS
 EFIAPI
 CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
@@ -730,7 +733,6 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   EFI_MEMORY_REGION_DESCRIPTOR         *Desc;
   EFI_CONFIGURATION_ENTRY_DESCRIPTOR   *Cfg;
   UINT8                                Count, CfgCount, i;
-  UINTN                                ExportBase;
   UINTN                                j;
   CHAR16                               Tmp[96];
   CHAR16                               Hex[24];
