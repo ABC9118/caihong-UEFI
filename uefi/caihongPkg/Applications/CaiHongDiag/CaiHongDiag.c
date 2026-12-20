@@ -62,7 +62,7 @@
 #include <Library/ConfigurationMapLib.h>
 #include <Library/HobLib.h>
 
-#define DIAG_VERSION  "2.7-stage1c-iter3.17"
+#define DIAG_VERSION  "2.8-stage1c-iter3.18"
 
 //
 // 导出区（证据 dt-live）：
@@ -492,7 +492,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     UINT8                  *Win;
     UINTN                  Hit;
 
-    Line(L"[2b] Sec ABL regs (iter3.16)\n");
+    Line(L"[2b] Sec ABL regs (iter3.18)\n");
     LogAscii("[2b] ABL regs\n");
     GuidHob = GetFirstGuidHob(&mAblRegsGuid);
     if ((GuidHob == NULL) ||
@@ -605,36 +605,14 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
         Line(Tmp);
       }
 
-      // Fallback（iter3.17）：XBL_DT 区 0x81C00000/0x100000（dt-live，
-      // 本表已有行；真实 RAM，设备映射读不产生解码异常）扫魔数——
-      // 若 ABL 未移动 DTB，此处即本体。
-      {
-        UINT8  *Fb = (UINT8 *)(UINTN)0x81C00000ULL;
-        UINTN   FbHit = MAX_UINTN;
-        for (i = 0; i + 8 <= 0x100000; i += 4) {
-          if (((((UINT32)Fb[i] << 24) | ((UINT32)Fb[i + 1] << 16) |
-                ((UINT32)Fb[i + 2] << 8) | (UINT32)Fb[i + 3])) == 0xD00DFEEDU) {
-            FbHit = i;
-            break;
-          }
-        }
-        Tmp[0] = L'\0';
-        if (FbHit == MAX_UINTN) {
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  XBL_DT 0x81C00000: no magic\n");
-          LogAscii("xbl_dt no magic\n");
-        } else {
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  XBL_DT magic +");
-          FmtHex32(Hex, (UINT32)FbHit);
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" size=");
-          FmtHex32(Hex, (((UINT32)Fb[FbHit + 4] << 24) | ((UINT32)Fb[FbHit + 5] << 16) |
-                         ((UINT32)Fb[FbHit + 6] << 8) | (UINT32)Fb[FbHit + 7]));
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-          LogAscii("xbl_dt magic FOUND\n");
-        }
-        Line(Tmp);
-      }
+      // iter3.17 后备扫描已删（run#44 活体 halt 裁决）：硬编码 0x81C00000
+      // 实为 AOP 区（XPU 保护；读=同步外部异常 FAR=0x81C00000/
+      // ESR=0x96000010，PC=CaiHongDiag+0x28E8，X19=0x81C00000）。
+      // XBL_DT 真实值 0x81A00000/0x40000 且本表标 uefi-gate——未活体验证
+      // 禁扫（双证纪律，违例已裁决）。x0=FDT 假设终结：x0 跨轮漂移
+      // （0xB5840000→0xB584A000）且落 EfiReservedMemoryType（desc type=0）。
+      // DT 输入源改走 Android 侧 /sys/firmware/fdt（1131738B 活体已取，
+      // 证据 §AA）——本页保留仅作寄存器事实存档。
     }
     PageMaybe();
   }

@@ -284,6 +284,13 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **守卫过严缺陷（本轮暴露）**：要求单描述符完整覆盖 x0+64KB——x0 恰落分配边界 → `x0 not in mapped RAM: dump skipped`，未取到任何字节。**iter3.17 修复**：改为取包含 x0 的描述符、窗口截断到描述符末尾、打印 desc type；新增 **XBL_DT 0x81C00000/0x100000 后备魔数扫描**（dt-live 区，真实 RAM 设备映射读安全）——run#44 裁决 FDT 是否在 XBL 原位。
 - 内存表新行复核：PERIPH_SS/USB 行在列（既有注记）；`[3b] ABSENT`、GICR rd1、ConfigurationMap 值全复验一致。
 
+## §AA 活体轮 9（run#44 / d8cac94，2026-12-20，6 照）——x0 假设终结 + 后备扫描违例 halt + **Android 侧活体 DTB 到手**
+
+- **[2b] 首份数据（守卫修复生效）**：`x0=0xB584A000`（run#43 为 0xB5840000——**跨轮漂移 0xA000**）、`x1=0xA8080070`（亦漂移）、`desc type=0x0`（**EfiReservedMemoryType**）`win=0x17B6000`——x0 落在 ABL 保留堆内漂移，**x0=FDT 假设终结**（pad2 约定对本机 ABL 完全不成立）。
+- **halt 裁决（违例在我）**：`Data abort: Synchronous external abort`，FAR=0x81C00000、ESR=0x96000010（EC=0x25 ISS=0x10）、PC=CaiHongDiag+0x28E8、X19=0x81C00000、X23=0xD00DFEED——iter3.17 后备扫描硬编码 0x81C00000，**实为 AOP 区**（表内 XBL_DT=0x81A00000/0x40000、AOP=0x81C00000/0xA0000，两行均标 uefi-gate）；表侧一直正确，diag 侧把地址抄错且扫了未活体验证的 uefi-gate 区——**双证纪律违例**。Mu 死停为设计内。iter3.18 删除后备扫描（墓碑注释留证）；副产品：**AOP 读=外部异常转正为活体证据**（AOP 行注释已回填）。
+- **其余全绿**：`CaiHongUfsHc: start Success (handle 0x1D02098)`、UfsPassThru/ScsiBus 正常派发、`FdtRamManagerLib: invalid saved FDT→Compromised Data` 优雅降级、版本串 2.7-stage1c-iter3.17 ✓。
+- **DT 输入源换道（决定性）**：设备 root 下 `cat /sys/firmware/fdt` → **1,131,738B、魔数 D0 0D FE ED 有效**、sha256 `b4cc451e0ec4cf20e5a3204518ac77faf6d4d7f38b23bb02e97bba08691eea9a`，存 PC `fdt-20261220\live.fdt`——Android 内核实际使用的合并后全量 DTB（fixups 齐全），**批 1 ACPI 内容原料就绪**。复盘注记：该 DTB 1.13MB > Sec 保存区容量 1MB（CH_FDT_CAPACITY）——即便当年 x0 是 FDT 也会被尺寸守卫拒绝；Sec 保存路径若日后启用需扩容量或换区。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。

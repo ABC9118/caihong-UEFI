@@ -94,6 +94,8 @@
 - **F14 [真机闭合] iter3.12 run#32（d311451）**：巡游 [1]-[8] 完整闭合（ECAM 门控页不 halt、rd1 转正窗口再验证、CHDD/CHLG 导出宣布、read-only 声明页）；Bds 链干净运行至 v1 设计终态屏 `Failed to Find an Operating System!`——良性 Not Found 链全可解释：RamManager（无 handoff HOB，F12 修复）、BGRT（AcpiTable 协议 ABSENT=3b 门控必然镜像）、SetupKeypad（无 STI 输入通道）、MsBootPolicy（无 USB 主机初始化）。**1C 诊断固件 v1 功能完整闭合**；下一阶段 = 批 2（stage2-prep §10：自写 BSD UFS HC 适配器 + SPMI 按键 + Sec FDT 保存）。
 - **F16 [构建裁决·纪律] iter3.13（run#38 真机→run#39 修复）**：**链上 DSC 的模块级库强制链接（`NULL|lib.inf`）按 INF 路径键控**——板级复制/分叉上游模块（Sec）后，键控绑定不随新路径迁移，模块 inf 未列的库（其构造器负责注册 guided-section handler）静默丢失。静态定位手段：BUILD_REPORT 库列表 diff（d311451 Sec 段有 `LzmaCustomDecompressLib + LzmaDecompressLibConstructor`、38844f5 CaiHongSec 段无）+ TE 尺寸差（整 0x2000=8KB=LzmaDec 代码量）+ FD 字节级验证排除 GenFds 产物问题（guided section 合法：EE4E5898/dataOff 0x18/attr 1/alone 头 props 0x5d dict 16MB）。**纪律：板级复制上游模块路径时，必须同步复制链 DSC 中所有键控到该路径的 `<LibraryClasses>` 块**（本次 = `SiliciumPkg/Sec/Sec.inf { NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf }` → `caihongPkg/Sec/Sec.inf` 同形块）。
 
+- **F17 [纪律违例·自审] iter3.17（run#44 真机 halt → iter3.18 修复）**：[2b] 后备扫描把 XBL_DT 地址**抄自照片误读**硬编码 0x81C00000——表内真实值 XBL_DT=0x81A00000/0x40000、0x81C00000=AOP（且两行均标 `uefi-gate` 未活体验证）。读 AOP → 同步外部异常 halt（FAR=0x81C00000/ESR=0x96000010/PC=CaiHongDiag+0x28E8）。**双重违例**：① 未对照 MemoryMapLib 源码核对地址（源码即权威，照片只是显示）；② 扫描了标 uefi-gate 的窗口（§N 纪律：未活体验证禁扫）。修复=删除扫描留墓碑；副产品=AOP XPU 保护转正活体证据。**纪律重申：diag 代码里任何硬编码地址必须从表源码 grep 取值，新增窗口扫描必须先过 uefi-gate 检查——违例即 halt 一轮。**
+
 ## 6. 建议批次计划（设备恢复后执行；每批一次构建 + 一次真机，巡游不回归）
 
 - **批 0（开源零依赖）**：RealTimeClockRuntimeDxe、CapsuleRuntimeDxe（**iter3.8 已落实这两项**；FvSimpleFileSystemDxe 核实不在裁剪树，剔除）；预置 AcpiTableDxe+AcpiPlatformDxe（无 AML 时惰性）；创建 `caihongPkg/AcpiTables.inf` 骨架（shawude 模板）。

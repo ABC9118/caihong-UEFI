@@ -55,7 +55,7 @@ gMemoryDescriptor[] = {
   {"RSRV0",               0x816E0000, 0x00320000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // dt-live（acpi/memory-map.csv）
   {"XBL_DT",              0x81A00000, 0x00040000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},          // uefi-gate
   {"XBL_Ramdump",         0x81A40000, 0x001C0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
-  {"AOP",                 0x81C00000, 0x000A0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
+  {"AOP",                 0x81C00000, 0x000A0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate: run#44 live — read @0x81C00000 = synchronous external abort (XPU-protected, FAR/ESR evidence §AA); never scan
   {"UEFI_Log",            0x81CE4000, 0x00010000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live botloader_mem（memory-map.csv）
   {"SMEM",                0x81D00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live smem_region
   {"Adsp_Mhi",            0x81F00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-live reserved-memory/adsp_mhi_region@81f00000 no-map（evidence/25 L423；reg=81f00000/200000；pad2-os 表缺本行）
