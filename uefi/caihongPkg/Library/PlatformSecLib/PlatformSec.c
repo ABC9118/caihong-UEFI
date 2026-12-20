@@ -30,6 +30,14 @@
     OS_HighMem_* rows Conv -> Reserv so bootmgr's ramdisk lands below 4GB
     where the UFS NoC path can reach it.
 
+  iter3.40: probe-only round (no behaviour change to the detach). run#77
+    proved the ID1-derived CB base 0x15080000 readable (MAP=0x90, 1stFAULT=0xFF)
+    but CB0 CR=0x0A5F00E0 (M=0), TCR=0, TTBR0=0 -> no table pointer there, L1
+    walk skipped (the L1 rows printed in run#77 were stale RAM, now zeroed).
+    This round dumps SMR[0..15]/S2CR[0..15] raw, the first four 0x1000 blocks
+    of the CB region, and scans every bank (CR.M and TTBR0) to locate the bank
+    that really backs the UFS stream before any S2 table patch is attempted.
+
   Stash: DXE cannot read SMMU MMIO (clocks gated post-Sec, run#62 proved
   synchronous external abort), so all ground truth is captured here and
   written to the UEFI_Log row (0x81CE4000 + 0x8000 = 0x81CEC000, Reserv,
@@ -151,6 +159,16 @@ PlatformInitialize (VOID)
   //   0xFFFFFFFF 并置位，不再拖死 Sec）；+0xF0 实际使用的 CB0 基址 /
   //   +0xF4 首个故障寄存器（0=CR 1=TCR 2=TTBR0lo 3=TTBR0hi 0xFF=无）/
   //   +0xF8 候选偏移可响应位图（bit i = 候选 i 的 CR 可读）。
+  //   iter3.40（run#77 裁决：CB0off=0x80000 双证可读，但 CR=0x0A5F00E0 的 M=0、
+  //   TCR=0、TTBR0=0 → 该 bank 无页表指针，L1 走查被跳过，打印的 L1 行只是
+  //   stash 残留内存）。新增 stash v4（+0x300 起）：
+  //   +0x300 SMR[0..15] 原值 / +0x340 S2CR[0..15] 原值（确认 UFS 真正挂在哪个
+  //   SMR/CB）；+0x380 前 4 个 0x1000 块各 {CR,TCR,TTBR0lo,TTBR0hi}（判断
+  //   0x80000 是否 CB0 还是 TCU/PMU 之类的头块）；+0x3C0 扫 NumCB 个 bank 的
+  //   M=1 位图（3 字）/ +0x3CC TTBR0≠0 位图（3 字）/ +0x3D8 首个 M=1 且
+  //   TTBR0≠0 的活跃 bank 索引（无则 FFFFFFFF）/ +0x3DC CR / +0x3E0 TTBR0lo /
+  //   +0x3E4 TTBR0hi / +0x3E8 M=1 计数 / +0x3EC TTBR0≠0 计数 / +0x3F0 NumCB。
+  //   L1 走查跳过时把 +0x100..+0x2FF 清零，杜绝残留内存被误读为页表项。
   {
     STATIC CONST UINT32 Candidates[6] = { 0x8000, 0x10000, 0x20000, 0x40000, 0x80000, 0x100000 };
     UINT32 Id1 = MmioRead32 ((UINTN)CH_SMMU_ID1);
@@ -219,11 +237,70 @@ PlatformInitialize (VOID)
           ChStashPut (0x100 + E * 8 + 4, (UINT32)(Entry >> 32));
         }
         Flags |= 32;
+      } else {
+        // iter3.40: walk skipped - zero the L1 stash slots so stale RAM
+        // (run#77 printed leftover ASCII log text) cannot be misread as
+        // page-table entries.
+        for (E = 0; E < 128; E++) {
+          ChStashPut (0x100 + E * 4, 0);
+        }
       }
     }
 DoneProbe:
     ChStashPut (0xF4, FirstFault);
     ChStashPut (0xDC, Flags);
+
+    // ---- iter3.40: SMR/S2CR raw + CB block dump + bank scan ----
+    for (I = 0; I < 16; I++) {
+      ChStashPut (0x300 + I * 4, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x800 + (I << 2))));
+      ChStashPut (0x340 + I * 4, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00 + (I << 2))));
+    }
+    {
+      // first four 0x1000 blocks at the CB region base: CR/TCR/TTBR0lo/hi
+      UINT32 B, R;
+      STATIC CONST UINT32 Regs[4] = { 0x00, 0x30, 0x20, 0x24 };
+      for (B = 0; B < 4; B++) {
+        for (R = 0; R < 4; R++) {
+          ChStashPut (0x380 + B * 16 + R * 4,
+                      ChProbeRead32 ((UINTN)(CH_SMMU_BASE + 0x80000ULL + ((UINT64)B << 12) + Regs[R])));
+        }
+      }
+    }
+    {
+      UINT32 NumCb = Id1 & 0xFF;
+      UINT32 N, Cr, Tlo, MB[3] = { 0, 0, 0 }, TB[3] = { 0, 0, 0 };
+      UINT32 MCnt = 0, TCnt = 0, ActIdx = 0xFFFFFFFF, ActCr = 0, ActTlo = 0, ActThi = 0;
+      if (NumCb == 0 || NumCb > 96) { NumCb = 71; }
+      for (N = 0; N < NumCb; N++) {
+        UINT64 Bank = CH_SMMU_BASE + 0x80000ULL + ((UINT64)N << 12);
+        Cr = ChProbeRead32 ((UINTN)(Bank + 0x00));
+        Tlo = ChProbeRead32 ((UINTN)(Bank + 0x20));
+        if (Cr != 0xFFFFFFFFU && (Cr & 1U) != 0) {
+          MB[N >> 5] |= 1U << (N & 31);
+          MCnt++;
+        }
+        if (Tlo != 0xFFFFFFFFU && Tlo != 0) {
+          TB[N >> 5] |= 1U << (N & 31);
+          TCnt++;
+        }
+        if (ActIdx == 0xFFFFFFFFU && Cr != 0xFFFFFFFFU && (Cr & 1U) != 0 &&
+            Tlo != 0xFFFFFFFFU && Tlo != 0) {
+          ActIdx = N;
+          ActCr = Cr;
+          ActTlo = Tlo;
+          ActThi = ChProbeRead32 ((UINTN)(Bank + 0x24));
+        }
+      }
+      ChStashPut (0x3C0, MB[0]); ChStashPut (0x3C4, MB[1]); ChStashPut (0x3C8, MB[2]);
+      ChStashPut (0x3CC, TB[0]); ChStashPut (0x3D0, TB[1]); ChStashPut (0x3D4, TB[2]);
+      ChStashPut (0x3D8, ActIdx);
+      ChStashPut (0x3DC, ActCr);
+      ChStashPut (0x3E0, ActTlo);
+      ChStashPut (0x3E4, ActThi);
+      ChStashPut (0x3E8, MCnt);
+      ChStashPut (0x3EC, TCnt);
+      ChStashPut (0x3F0, NumCb);
+    }
   }
 
   // ---- detach (identical to run#67: FAULT + invalidate non-display,

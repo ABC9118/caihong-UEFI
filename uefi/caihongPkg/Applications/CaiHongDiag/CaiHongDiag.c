@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.39"
+#define DIAG_VERSION  "3.1-stage2-iter3.40"
 
 //
 // 导出区（证据 dt-live）：
@@ -1390,7 +1390,13 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
         }
         StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-        Line(Tmp);
+        if ((St[55] & 0x20) != 0) {
+          Line(Tmp);
+        } else {
+          // iter3.40: walk skipped -> stash slots zeroed; do not print them
+          // as if they were page-table entries (run#77 printed stale text).
+          Line(L"  L1 walk SKIPPED (FLAGS bit4/5=0; L1 stash zeroed)\n");
+        }
         Tmp[0] = L'\0';
         StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  L1[32..35]");
         for (e = 32; e < 36; e++) {
@@ -1399,10 +1405,94 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
           StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
         }
         StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-        Line(Tmp);
+        if ((St[55] & 0x20) != 0) {
+          Line(Tmp);
+        }
         LogAscii("  CB0 CR="); LogHex32(St[56]);
         LogAscii(" TCR="); LogHex32(St[57]); LogAscii("\n");
         LogAscii("  L1 dumped (64 entries)\n");
+      }
+      // ---- iter3.40 新增：SMR/S2CR 原值 + CB 头块 + 全 bank 扫描 ----
+      //   St[192..207]=SMR[0..15]，St[208..223]=S2CR[0..15]，
+      //   St[224..239]=前 4 个 0x1000 块 {CR,TCR,TTBR0lo,TTBR0hi}，
+      //   St[240..242]=M=1 位图，St[243..245]=TTBR0≠0 位图，
+      //   St[246]=活跃 bank 索引，St[247..249]=其 CR/TTBR0lo/hi，
+      //   St[250]=M=1 计数，St[251]=TTBR0≠0 计数，St[252]=NumCB。
+      {
+        CHAR16 Hex64[24];
+        CHAR16 Dig[2];
+        UINTN  k, b;
+        for (k = 0; k < 4; k++) {
+          Tmp[0] = L'\0';
+          if (k == 0) {
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  SMR[0..3]=");
+          } else if (k == 1) {
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  SMR[4..7]=");
+          } else if (k == 2) {
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  S2CR[0..3]=");
+          } else {
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  S2CR[4..7]=");
+          }
+          for (b = 0; b < 4; b++) {
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+            FmtHex32(Hex, St[192 + k * 4 + b]);
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          }
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+          Line(Tmp);
+        }
+        for (b = 0; b < 4; b++) {
+          Dig[0] = (CHAR16)(L'0' + b);
+          Dig[1] = L'\0';
+          Tmp[0] = L'\0';
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  BLK");
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Dig);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" CR=");
+          FmtHex32(Hex, St[224 + b * 4 + 0]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" TCR=");
+          FmtHex32(Hex, St[224 + b * 4 + 1]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" TTBR0=");
+          FmtHex64(Hex64, ((UINT64)St[224 + b * 4 + 3] << 32) | St[224 + b * 4 + 2]);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+          Line(Tmp);
+        }
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  MBANKS=");
+        for (b = 0; b < 3; b++) {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+          FmtHex32(Hex, St[240 + b]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        }
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  TBANKS=");
+        for (b = 0; b < 3; b++) {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+          FmtHex32(Hex, St[243 + b]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        }
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  ACTIVE bank=");
+        FmtHex32(Hex, St[246]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" CR=");
+        FmtHex32(Hex, St[247]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" TTBR0=");
+        FmtHex64(Hex64, ((UINT64)St[249] << 32) | St[248]);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  MCnt=");
+        FmtHex32(Hex, St[250]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" TCnt=");
+        FmtHex32(Hex, St[251]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" NumCb=");
+        FmtHex32(Hex, St[252]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        LogAscii("  [v4] SMR/S2CR/BLK/banks dumped (see log)\n");
       }
     } else {
       Line(L"  stash ABSENT (CHSM magic not found - Sec stash not written)\n");
