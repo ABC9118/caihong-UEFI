@@ -65,7 +65,7 @@
 #include <Guid/EventGroup.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.21"
+#define DIAG_VERSION  "3.1-stage2-iter3.22"
 
 //
 // 导出区（证据 dt-live）：
@@ -765,9 +765,10 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   //   真值看 EndOfDxe 回调复查（下方注册）。
   ReportAcpiConfigTable(L"[3c]");
   // mu_basecore UefiLib 无 EfiCreateEventEx（Mu 裁剪）——用原生 CreateEventEx。
-  (VOID)gBS->CreateEventEx(&gEfiEndOfDxeEventGroupGuid, EVT_NOTIFY_SIGNAL,
-                           TPL_CALLBACK, EodAcpiCheck, NULL,
-                           L"CaiHongDiagEoD", &mEodEvent);
+  // gBS->CreateEventEx per UefiSpec.h: (Type, NotifyTpl, NotifyFunction, NotifyContext, EventGroup, Event) - 6 args, no event name.
+  (VOID)gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
+                           EodAcpiCheck, NULL,
+                           &gEfiEndOfDxeEventGroupGuid, &mEodEvent);
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");

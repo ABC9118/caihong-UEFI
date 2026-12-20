@@ -311,6 +311,14 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - ⚠️ **`[3c] RSDP: ABSENT` = 时序假象**：巡游运行于派发阶段，AcpiPlatform 在巡游之后才派发（照片顺序实证：BdsDxe 加载行之后才是 AcpiPlatform 加载行）。iter3.21 修复：3c 抽为共享函数 + **EndOfDxe 回调复查**（全部派发完成后打印 `[3c@EoD] XSDT PRESENT entries=N + 逐条签名` = 地面真值）。
 - 其余全回归：start Success (handle 0x1C15998 同值)、FAT×7、GICD/GICR 复核、[2b] 无 halt、巡游闭合、终态如设计；配置表页新增 EnableACPIFallback=0、DRAM_CLK_PERIOD_ADDR=0x240BA050 行（既有注记）。
 
+## §AE 构建红轮（run#49 / 994f214、run#50 / f1b0df1，2026-12-20）——两次构建失败的根因与 iter3.22 修复
+
+- ❌ **run#49（994f214，iter3.21 首版）**：`call to undeclared function 'EfiCreateEventEx'`——mu_basecore 的 UefiLib 已裁剪该 helper（上游 edk2 有；Mu 树 UefiLib.h 实证只剩 LegacyBoot/ReadyToBoot 系列）。`f1b0df1` 修复＝改用原生 `gBS->CreateEventEx`。
+- ❌ **run#50（f1b0df1）**：`CaiHongDiag.c too many arguments to function call, expected 6, have 7`——把 UefiLib 包装 `EfiCreateEventEx` 的 7 参形状（Type,Tpl,Guid,Fn,Ctx,**Name**,Event）套到了原生成员函数上。**mu_basecore UefiSpec.h 实证原型**：`EFI_CREATE_EVENT_EX(IN UINT32 Type, IN EFI_TPL NotifyTpl, IN EFI_EVENT_NOTIFY NotifyFunction, IN CONST VOID *NotifyContext, IN CONST EFI_GUID *EventGroup, OUT EFI_EVENT *Event)`——**6 参、Type 在首、GUID 为第 5 参、无 TriggerType、无事件名参数**。
+- **iter3.22 修复**（本提交）：`gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK, EodAcpiCheck, NULL, &gEfiEndOfDxeEventGroupGuid, &mEodEvent)`；回调 `EodAcpiCheck(EFI_EVENT, VOID*)` 签名本来就对。
+- **教训入规（Mu API 面纪律补充）**：不仅被裁剪的 helper 要查 Mu 树头文件，**成员函数原型同样必须实证**——UEFI 规范成员签名（CreateEventEx 6 参）≠ UefiLib 包装签名（EfiCreateEventEx 7 参含 Name）。
+- 版本串 3.1-stage2-iter3.22。run#51 预期：构建绿 → 刷入 → `[3c@EoD] XSDT PRESENT entries=3 [APIC][FACP][GTDT]` + Bds 枚举 ESP（不再 Failed-to-Find-OS）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
