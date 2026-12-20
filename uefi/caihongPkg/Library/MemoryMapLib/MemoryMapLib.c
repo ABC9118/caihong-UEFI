@@ -81,11 +81,25 @@ gMemoryDescriptor[] = {
   {"Display_Reserved",    0xD5100000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},       // dt-live splash_region（SimpleFbDxe 按名定位）
   {"TZApps_Reserved",     0xD8800000, 0x1B000000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate
 
-  // 高 DDR 调试区（>4GB）：DT 仅给 size（无固定地址节点），地址为内核放置
-  // （qcom ramoops/memdump 固定基址），dt-candidate；pad2-os 同值，阶段 2
-  // RamManager/FDT 路径暴露高区前先保留，防止 EFI 分配覆盖 ramoops 环。
-  {"Ramoops",             0xAFE5C0000ULL, 0x00240000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-candidate 地址（size dt-live evidence/25 L259=0x240000）
-  {"MemDump",             0xAFE800000ULL, 0x01800000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // dt-candidate 地址（size dt-live evidence/25 L448=0x1800000；alloc-ranges≥4GB）
+  // ---- iter3.26：暴露设备真实 RAM（run#57 BSOD 0xc0000017 定案修复）----
+  // 依据 2026-12-20 /proc/iomem "System RAM" 实测：SM8650 双段布局
+  //   低段 0x80000000-0xFFFFFFFF、高段 0x880000000-0xBFFFFFFFF（16GB 机器）。
+  // 此前仅 DXE_Heap 440MB 可用——FdtRamManagerLib invalid saved FDT（saved=0x0，
+  // 1C 无 Sec handoff 态）使上游"DTB 解析高段"路线失效，高段 14GB 从未进内存图
+  // → bootmgr ramdisk 必然 0xc0000017。j706f 参考表无高段行（其平台走 DTB 路线），
+  // 本表按本机 iomem 直接声明。分段避开 iomem 非 RAM 空洞：
+  //   0xFF800000-0xFFDFFFFF、0x8AF700000-0x8AFFFFFFF、0x8B5F00000-0x8BFFFFFFF。
+  {"OS_LowMem",           0xF3800000, 0x0C000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live e1bb0000-ff7fffff（保守自 TZApps 表尾起）
+  {"OS_LowMem_Top",       0xFFE00000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live ffe00000-ffffffff
+  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
+  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
+  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
+
+  // 高 DDR 调试区（>4GB）：iter3.26 修正地址笔误 A→B（iomem-live 实测
+  // bfe5c0000/bfe800000；原 0xAFE5C0000 系 pad2-os 表转录错位，位于高段中部，
+  // 与 OS_HighMem_Hi 重叠会触发 PEI 校验器 halt——修正后与高段尾恰好邻接）。
+  {"Ramoops",             0xBFE5C0000ULL, 0x00240000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // iomem-live 地址+size dt-live evidence/25 L259
+  {"MemDump",             0xBFE800000ULL, 0x01800000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // iomem-live 地址+size dt-live evidence/25 L448
 };
 
 VOID

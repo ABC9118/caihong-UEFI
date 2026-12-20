@@ -338,6 +338,14 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.24 新增 [3d] 内存视图探针页**（派发期 + EoD 共用）：配置表全量 GUID 清单（MAT=DCFA911D/ACPI20=8868E871/ACPI10=EB9D2D30/SMBIOS=EB9D2D31 具名）+ `MAT: PRESENT/ABSENT` 显式判定 + `RAM conv/bs/rt/maxfree` MB 统计。run#54（DEBUG）验收点：**`[3d@EoD]` 页与 `[3c@EoD]` 页务必拍到**（在 SetupBrowser 之后、Bds 之前出现）。
 - x0 漂移复证：本轮 0xB684A000（上轮 0xB584A000）desc type=0 → dump skipped ✓。
 
+## §AH 活体轮 15/16（run#56 eda43b5 + run#57 1875480，2026-12-20）——[3d] 探针上线 + **BSOD 定案：内存图缺高段 14GB（UEFI 侧）**
+
+- run#57（iter3.25）活体：巡游全绿无崩溃；`AcpiPlatform start failed: 00000001` 成功自卸载复现；`[Bds]Booting Internal Storage` → FAT×7 → `[Bds]Booting MsTemp` → `Loading driver ... bootmgfw.efi`（0xCD2DE000）→ `ConvertPages: failed to find range 10000000-102C5FFF` + `102000-102FFF`（bootmgfw 加载前后各一次）→ `[Bds] Connect ConIn failed - Not Found!!!` → 蓝屏 0xc0000017 复现。
+- **[3d] 派发期读数**：CONFIG TABLES=6（含 SMBIOS 0xEB9D2D31 等）；MAT 行照片反光不可读全。**派发期 MAT ABSENT 无裁决力**（Mu 表在 ReadyToBoot 才建，L318-326）；[3c@EoD]/[3d@RTB] 两页滚出画面未拍到——已给用户"定格拍照法"。
+- **定案证据链（不依赖照片）**：① /proc/iomem 实测 System RAM 双段：低段 0x80000000-0xFFFFFFFF + **高段 0x880000000-0xBFFFFFFFF**（16GB 机）；② MemoryMapLib 全部 Conv 只有 DXE_Heap 0x1BA00000=**440MB**（HOB dump 0xB8000000-0xD39FFFFF 吻合）；③ FdtRamManagerLib `invalid saved FDT`（saved=0x0）→ 高段从未进内存图；④ j706f 参考表无高段行（其平台走 DTB 路线，我们 handoff 缺失）→ 我们照抄即漏。**结论＝UEFI 内存图问题，PE 介质无罪**（官方 ISO 版 sdi/BCD 与已部署逐字节一致）。
+- **iter3.26 修复**：5 条 iomem-live Conv 区 + Ramoops/MemDump 地址笔误 0xAFE→0xBFE（否则与 OS_HighMem_Hi 重叠 → PEI halt）。
+- 花屏记录：本轮照片右侧出现对角点状条纹（用户目视确认轻微）——候选＝bootmgr 首绘与帧缓冲双写通道（ConOut/GOP vs FrameBufferSerialPortLib 直写）交叠，或相机摩尔纹；PE 若直通则降级观察项。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
