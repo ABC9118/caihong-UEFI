@@ -60,8 +60,9 @@
 //
 #include <Library/MemoryMapLib.h>
 #include <Library/ConfigurationMapLib.h>
+#include <Library/HobLib.h>
 
-#define DIAG_VERSION  "2.5-stage1c-iter3.12"
+#define DIAG_VERSION  "2.6-stage1c-iter3.16"
 
 //
 // 导出区（证据 dt-live）：
@@ -172,6 +173,23 @@ FmtHex32 (OUT CHAR16 *Out, IN UINT32 Value)
     Out[2 + i] = Hex[(Value >> ((7 - i) * 4)) & 0xF];
   }
   Out[10] = L'\0';
+}
+
+//
+// 64 位十六进制格式化（iter3.16，Sec 寄存器携带页用）。
+//
+STATIC
+VOID
+FmtHex64 (OUT CHAR16 *Out, IN UINT64 Value)
+{
+  CONST CHAR16 Hex[] = L"0123456789ABCDEF";
+  UINTN i;
+  Out[0] = L'0';
+  Out[1] = L'x';
+  for (i = 0; i < 16; i++) {
+    Out[2 + i] = Hex[(Value >> ((15 - i) * 4)) & 0xF];
+  }
+  Out[18] = L'\0';
 }
 
 STATIC
@@ -348,7 +366,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   UINTN                                ExportBase;
   UINTN                                j;
   CHAR16                               Tmp[96];
-  CHAR16                               Hex[16];
+  CHAR16                               Hex[24];
 
   (VOID)ImageHandle;
   (VOID)SystemTable;
@@ -450,6 +468,127 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   }
   Line(L"\n");
   PageMaybe();
+
+  // ---------- 2b. Sec ABL 寄存器携带 + x0 窗口转储（迭代 3.16，run#41 裁决） ----------
+  //   run#41 活体：x0=0xB5840000 x1=0x70 x2=0x7FFFFFFFFFFFFF saved=0x0——x0 被
+  //   魔数守卫拒绝（pad2-os 的 x0=FDT 约定对本机 ABL 不成立，或存在偏移）。
+  //   本页读 Sec 携带 HOB，运行时映射核验后转储 x0 原始字，并扫描 64KB 窗口
+  //   找 FDT 魔数（0xD00DFEED，BE）——裁决 ABL 是否传了 FDT 与真实位置。
+  //   只读；x0 不在常规内存描述符内则跳过转储（双证纪律）。
+  {
+    STATIC CONST EFI_GUID  mAblRegsGuid = {
+      0x4d9b7e52, 0x8a31, 0x4f6c, { 0x9d, 0x2e, 0x5b, 0xc8, 0xa4, 0x17, 0x6f, 0x39 }
+    };
+    EFI_HOB_GUID_TYPE      *GuidHob;
+    UINT64                 *Regs;
+    EFI_MEMORY_DESCRIPTOR  *Map;
+    EFI_MEMORY_DESCRIPTOR  *Walk;
+    UINTN                  MapSize;
+    UINTN                  MapKey;
+    UINTN                  DescSize;
+    UINT32                 MapHandle;
+    UINT32                 Left;
+    BOOLEAN                Mapped;
+    UINT8                  *Win;
+    UINTN                  Hit;
+
+    Line(L"[2b] Sec ABL regs (iter3.16)\n");
+    LogAscii("[2b] ABL regs\n");
+    GuidHob = GetFirstGuidHob(&mAblRegsGuid);
+    if ((GuidHob == NULL) ||
+        (GuidHob->Header.Length < (sizeof(EFI_HOB_GUID_TYPE) + (5 * sizeof(UINT64))))) {
+      Line(L"  abl-regs HOB: ABSENT\n");
+      LogAscii("abl-regs HOB ABSENT\n");
+    } else {
+      Regs = (UINT64 *)(GuidHob + 1);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  x0=");
+      FmtHex64(Hex, Regs[0]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" x1=");
+      FmtHex64(Hex, Regs[1]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  x2=");
+      FmtHex64(Hex, Regs[2]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" saved=");
+      FmtHex64(Hex, Regs[3]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("abl-regs HOB PRESENT\n");
+
+      // 运行时映射核验：x0..x0+64KB 须完整落于单个非 MMIO/非保留描述符。
+      Mapped  = FALSE;
+      Map     = NULL;
+      MapSize = 0;
+      (VOID)gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &MapHandle);
+      if (!EFI_ERROR(gBS->AllocatePool(EfiBootServicesData, MapSize + (4 * DescSize), (VOID **)&Map))) {
+        MapSize += 4 * DescSize;
+        if (!EFI_ERROR(gBS->GetMemoryMap(&MapSize, Map, &MapKey, &DescSize, &MapHandle))) {
+          Walk = Map;
+          for (Left = (UINT32)(MapSize / DescSize); Left > 0; Left--) {
+            if ((Walk->Type != EfiMemoryMappedIO) && (Walk->Type != EfiReservedMemoryType) &&
+                (Walk->PhysicalStart <= (EFI_PHYSICAL_ADDRESS)Regs[0]) &&
+                ((Walk->PhysicalStart + EFI_PAGES_TO_SIZE((UINTN)Walk->NumberOfPages)) >=
+                 ((EFI_PHYSICAL_ADDRESS)Regs[0] + 0x10000ULL))) {
+              Mapped = TRUE;
+              break;
+            }
+            Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
+          }
+        }
+        gBS->FreePool(Map);
+      }
+      if (!Mapped) {
+        Line(L"  x0 not in mapped RAM: dump skipped\n");
+        LogAscii("x0 unmapped skip\n");
+      } else {
+        Win = (UINT8 *)(UINTN)Regs[0];
+        for (i = 0; i < 4; i++) {
+          Tmp[0] = L'\0';
+          FmtHex64(Hex, Regs[0] + (i * 16));
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L": ");
+          for (j = 0; j < 4; j++) {
+            FmtHex32(Hex, *(volatile UINT32 *)(Win + (i * 16) + (j * 4)));
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+            StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+          }
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+          Line(Tmp);
+        }
+        Hit = MAX_UINTN;
+        for (i = 0; (i + 8) <= 0x10000; i += 4) {
+          if (((((UINT32)Win[i] << 24) | ((UINT32)Win[i + 1] << 16) |
+                ((UINT32)Win[i + 2] << 8) | (UINT32)Win[i + 3])) == 0xD00DFEEDU) {
+            Hit = i;
+            break;
+          }
+        }
+        Tmp[0] = L'\0';
+        if (Hit == MAX_UINTN) {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  FDT magic: not found in 64KB\n");
+          LogAscii("fdt magic NOT FOUND in 64K\n");
+        } else {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  FDT magic at x0+");
+          FmtHex32(Hex, (UINT32)Hit);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" size=");
+          FmtHex32(Hex, (((UINT32)Win[Hit + 4] << 24) | ((UINT32)Win[Hit + 5] << 16) |
+                         ((UINT32)Win[Hit + 6] << 8) | (UINT32)Win[Hit + 7]));
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+          LogAscii("fdt magic FOUND\n");
+        }
+        Line(Tmp);
+      }
+    }
+    PageMaybe();
+  }
 
   // ---------- 3. 配置映射表全量 ----------
   Banner("CONFIGURATION MAP (our ConfigurationMapLib)");

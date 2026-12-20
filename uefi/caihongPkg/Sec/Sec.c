@@ -35,6 +35,14 @@ STATIC CONST EFI_GUID mCaihongHandoffGuid = {
   0x639ed802, 0xc120, 0x4af7, { 0xb1, 0xfa, 0x1a, 0x8c, 0x83, 0xdc, 0xf6, 0x52 }
 };
 
+// 迭代 3.16（run#41 裁决）：x0=0xB5840000 被魔数守卫拒绝——pad2-os 的
+// x0=FDT 约定对本机 ABL 不成立。独立 HOB（项目本地 GUID，不动 pad2
+// handoff 布局）携带原始寄存器值，CaiHongDiag [2b] 页转储 x0 窗口，
+// 裁决 FDT 真实位置（或 ABL 根本未传 FDT）。
+STATIC CONST EFI_GUID mCaihongAblRegsGuid = {
+  0x4d9b7e52, 0x8a31, 0x4f6c, { 0x9d, 0x2e, 0x5b, 0xc8, 0xa4, 0x17, 0x6f, 0x39 }
+};
+
 #define CH_FDT_DEST      0xA8000000ULL   // Kernel Reserv region start
 #define CH_FDT_CAPACITY  0x00100000ULL   // 1MB
 
@@ -200,6 +208,14 @@ SecMain (VOID)
     UINT64 Handoff[4] = { gCaihongBootBase, gCaihongBootSpan, mCaihongSavedFdt, mCaihongSavedFdtBytes };
     if (BuildGuidDataHob (&mCaihongHandoffGuid, Handoff, sizeof (Handoff)) == NULL) {
       DEBUG ((DEBUG_ERROR, "CaiHongSec: handoff HOB build failed\n"));
+    }
+  }
+
+  // 迭代 3.16：原始寄存器携带（x0/x1/x2/saved/savedBytes）。
+  {
+    UINT64 AblRegs[5] = { gCaihongAblFdt, gCaihongBootBase, gCaihongBootSpan, mCaihongSavedFdt, mCaihongSavedFdtBytes };
+    if (BuildGuidDataHob (&mCaihongAblRegsGuid, AblRegs, sizeof (AblRegs)) == NULL) {
+      DEBUG ((DEBUG_ERROR, "CaiHongSec: abl-regs HOB build failed\n"));
     }
   }
 

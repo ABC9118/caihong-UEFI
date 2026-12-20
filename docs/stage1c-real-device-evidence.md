@@ -266,7 +266,16 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **`CaiHongUfsHc: start Not Found (handle 0x0)`**——ChUfsStart 唯一 NOT_FOUND 来源=第 8 步 ConnectController（其余失败点均 NOT_READY/UNSUPPORTED/TIMEOUT/DEVICE_ERROR），即**唤醒链活体全通**：GDSC BIT31 ✓、AHB ✓、HCE/HCS ✓、SMMU GR0 bypass（空闲 slot 搜索+S2CR 回读验证）✓、NOP OUT ✓、bCurrentPowerMode 查询 ✓、SSU WLUN 0xD0 ✓、复核 0x11 ✓、协议安装 ✓。根因：APRIORI 顺序适配器先于 UfsPassThruDxe 派发，ConnectController 必返 NOT_FOUND；旧实现 quiesce 拆除 SMMU/AHB 但协议留在句柄 → 后续绑定将拿拆毁态。**iter3.15 修复**：NOT_FOUND 良性化，控制器在线，绑定延至 CoreAllDriversConnected/Bds ConnectAll。
 - **`CaiHongSpmiKeys: PON APID=533 GPIO6 APID=559` → `start Invalid Parameter`**——ARB_CORE version/count、PPID 映射、owner 判定全部活体通过（**SPMI 仲裁器 DXE 阶段可读、无 XPU fault**，shawude S3910 前例风险解除）；INVALID_PARAMETER 唯一来源=`CreateEvent(EVT_NOTIFY_WAIT, NotifyFunction=NULL)` 违反 UEFI 规范。**iter3.15 修复**：no-op 通知桩（真实唤醒由 ChKeysPush SignalEvent）。
 - **板 Sec 活体全程**：LZMA 力链（5a6d5c7）生效、DecompressFirstFv 过；`FdtRamManagerLib: invalid saved FDT`→`Compromised Data` 优雅降级再实证（x0 仍非 FDT 魔数）；**x0/x1/x2 原始值打印在更早屏未拍到**——下轮需最早启动画面（若拍不到则改 HOB 携带+巡游页打印）。
-- **观察项（未裁决，低优先）**：内存表 hob 计数列本轮全行一致为 2（IPC_ROUTER_TOP/SECURITY_CONTROL/QUP/SPMI_* 等），此前轮次为 1——疑与板 Sec HOB 链相关；ConfigurationMap 页值复核（EnableUfsIOC=1、UfsSmmuConfigForOtherBootDev=1、NumCpus=8）；diag 版本串 `iter3.12` 未变属正常（iter3.13-3.15 未触碰 CaiHongDiag.c）。
+- **更正**：内存表 `hob=` 列是 MemoryMapLib 表的**静态注记**（HobOption 字段），非运行时 HOB 证据——"1→2 观察"系误读（表注记随迭代变化的正常结果）；ConfigurationMap 页值复核（EnableUfsIOC=1、UfsSmmuConfigForOtherBootDev=1、NumCpus=8）；diag 版本串 `iter3.12` 未变属正常（iter3.13-3.15 未触碰 CaiHongDiag.c）。
+
+## §Y 活体轮 7（run#41 / 5dfd2c6，2026-12-20，8 照）——存储链活体闭合（读路径）
+
+- **`CaiHongUfsHc: start Success (handle 0x1B80690)`**——iter3.15 修复活体实证；随后 **UfsPassThru→ScsiBus→ScsiDisk→BlockIo→DiskIo→PartitionDxe 全链绑定 + `Installed Fat filesystem on …`×8**——BSD 开源链端到端读通（Windows 轨道最大门清除）。
+- `UfsExecScsiCmds() fails with Target Failure` + `ScsiDisk: IsWriteProtected() fails, Status = Device Error`（周期重复）——设备侧拒绝 MODE SENSE 类命令（UFS 设备常见行为，pad2-os 同设备先例文档亦将 ScsiDisk 设计为 born read-only + 硬件门铃写守卫）；读不受影响；**写路径尚未活体测试**（Windows 安装期需要，留待分区后探针轮）。
+- **`CaiHongSpmiKeys: PON APID=533 GPIO6 APID=559` 后无报错行**——通知桩修复活体实证，驱动干净启动进入 100ms 采样；`SetupKeypad STI Not Found` 仅时序（SetupKeypad 先于 keys 派发）。键事件物理响应待用户按键实测。
+- **Sec 早期屏裁决（iter3.14 打印生效）**：`CaiHongSec: abl x0=0xB5840000 x1=0x70 x2=0x7FFFFFFFFFFFFF saved=0x0`——x0 在 DDR 内（活体映射常规内存）但魔数守卫拒绝；x1/x2 明显非 load base/span → **pad2-os 的 x0=FDT 约定对本机 ABL 不成立**（或存在结构偏移）。`NULL FDT address in Dxe` 为下游模块一致打印。**iter3.16**：Sec 以独立 HOB（项目本地 GUID 4d9b7e52）携带原始寄存器 + CaiHongDiag [2b] 页转储 x0 窗口 64B 并扫 64KB 找 0xD00DFEED 魔数——裁决 FDT 真实位置（run#42）。
+- `[Bds]Booting HsTemp`×5（uefivarstore 残留引导项，良性）；`[Bds]Booting USB Storage` → `MsBootPolicy start failed: Not Found`（无 USB 主机，设计内）；终态 `Failed to Find an Operating System!` 如设计。
+- 巡游 [1]-[8] 再闭合（GICR rd1/3b ABSENT/CHDD/CHLG 复核）；run#41 镜像内 diag 版本串仍 iter3.12 属正常（iter3.16 未构建）。
 
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
