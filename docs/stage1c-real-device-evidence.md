@@ -495,6 +495,27 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.43 修复（`b78aeef`，run#82 构建中）**：caihong.dsc [Components] 补 `caihongPkg/Drivers/FdtDxe/FdtDxe.inf`（紧邻其余 caihongPkg 驱动）。
 - **run#82 待核验**：(1) 构建通过（尤其 FdtDxe 的 gFdtTableGuid/gFdtHobGuid 解析）；(2) 日志 `live FDT found @... -> OS home 0x81A00000` + `FdtDxe: gFdtTableGuid @... (Success)`；(3) 黑屏是否解除进 PE。若日志 `no live FDT` → DTB 不在该带，扩大扫描范围或转内核调试。
 
+- **run#82 构建失败（`b78aeef`）**：Sec.c `CaiHongLocateFdtForOs` 调用 `CaiHongBe32` 但后者定义在其后 → implicit-declaration。加前向声明修（`0620e19`，run#83 构建成功）。**且证实 `gFdtTableGuid`/`gFdtHobGuid` 从 MdePkg 正常解析**（无 undefined 报错）。
+
+## §AU 活体轮 34（run#83 / `0620e19`，2026-12-20 深夜）——**iter3.43 FDT 已发布但卡点不变；KEP Bromine 偏移 0x4D0 正确且已 patch；卡点在 winload→内核边界，屏幕文字已耗尽**
+
+- **run#83 屏幕（用户"花屏其实是文字"的观察修正了此前"黑屏"误判）**：清晰显示 winload 阶段链：
+  - `[Bds]Booting` → `Loading driver ... bootmgfw.efi` → `ConvertPages: failed to find range 10000000-102C5FFF`（每轮都有的良性告警）
+  - **`[KEP] Winload .text Memory Range = 0x85388000 - 0x8566E000`**
+  - **`[WINLOAD] Detected Codebase Semester = Bromine`** → `Injected Shell Code at 0x85388120` → `Patched Branch Instruction at 0x8538D9B4`（**KEP winload 补丁器成功运行**）
+  - `SecurityLock::LockType: SOFTWARE_LOCK, Module: 42857F0A-13F2-4B21-8A23-53D3F714B840, Function: LockCapsuleInterface`
+  - **`Lock Capsule Interface`**（末行，卡死；用户手动重启）
+- **iter3.43 FDT 发布确认**：屏幕 `[3d] CONFIG TABLES: 0x00000007 entries`（此前各轮 = 0x00000006）→ **+1 = gFdtTableGuid 已发布**（FdtDxe 生效）。**但卡点仍是 "Lock Capsule Interface"，与 run#80 同** ⇒ **FDT/Gunyah-RM 假设被证伪为根因**（发布成功却没让 winload 越过卡点）。
+- **KEP 核查（源码实证）**：Mu-Silicium `KernelErrataPatcherLib/Winload.h` 的 `CodebaseSemester[]` 含 **Bromine: TransferToKernelOffset=0x4D0, TargetInstruction=0x52800014**。屏幕显示已按此 patch 成功。0x4D0 足够大（shellcode 落 .text 内，不像 giulia 26300 的 0x80 会落到 .text 前）→ **KEP 偏移本身合理**。
+- **关键新事实：winload 版本不同**——本机 = **Bromine (10.0.28000.1450)**；giulia 文档 = **Giulia26300 (26300)**。二者 semester 名不同 ⇒ **PE 介质并非真正同一份**（用户以为相同）。giulia 的 PE 到 cmd 是在 26300 winload 上；我们的 Bromine winload 在 Mu 原生表里，但 28000.1450 是否恰合 0x4D0 未逐指令验证。
+- **卡点定位**：winload 打完 KEP 补丁、走到 "Lock Capsule Interface"（其 TransferToKernel→内核 前后），随后**无任何新输出**。屏幕文字到此耗尽——**再往下是内核阶段，帧缓冲无法给出更多信息**。此即 giulia 也卡着的同一前沿（他们整机内核早挂：无 ntbtlog/无 dump/黑屏）。
+- **已排除**（本机固件侧）：存储 DMA（bounce ✓）、内存图/连续性（✓ 越过 0xc0000017/185）、ACTLR errata（✓=0）、MAT（✓ PRESENT）、ACPI（✓ FACP/GTDT/APIC+DSDT）、FDT/RM capid（✓ 已发布 gFdtTableGuid，卡点不变）、KEP 表项存在（✓ Bromine 0x4D0 已 patch）。
+- **下一步候选**（需用户定夺，因内核阶段无法再靠屏幕盲调）：
+  1. **换 giulia 那份确切 PE 介质（26300/Giulia26300）**——若在我们固件上能到 cmd → 锁定 Bromine winload/Mu 表偏移差异；若仍卡 → 锁定固件缺 giulia 的其它项（更丰富 DSDT / PsciDiag / 平台 bring-up）。
+  2. **验证/校正 KEP Bromine 偏移**：反汇编我们的 winload.efi 找真实 TransferToKernel，核对 0x4D0；必要时按 giulia patch_kep.py 加 ShellCodeOffset。
+  3. **Windows 内核调试（KD over USB/net，WOA-Project NTDBG）**——唯一能看清 "Lock Capsule Interface" 之后内核行为的手段，但平板 PE 无驱动、传输搭建重。
+  4. **rm9 式平台 bring-up**（Gunyah 看门狗跨 EBS 续命、PCIe/WLAN 上电、ADSP glink）——giulia 判定内核早挂最可能缺这些。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
