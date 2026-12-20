@@ -291,6 +291,13 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **其余全绿**：`CaiHongUfsHc: start Success (handle 0x1D02098)`、UfsPassThru/ScsiBus 正常派发、`FdtRamManagerLib: invalid saved FDT→Compromised Data` 优雅降级、版本串 2.7-stage1c-iter3.17 ✓。
 - **DT 输入源换道（决定性）**：设备 root 下 `cat /sys/firmware/fdt` → **1,131,738B、魔数 D0 0D FE ED 有效**、sha256 `b4cc451e0ec4cf20e5a3204518ac77faf6d4d7f38b23bb02e97bba08691eea9a`，存 PC `fdt-20261220\live.fdt`——Android 内核实际使用的合并后全量 DTB（fixups 齐全），**批 1 ACPI 内容原料就绪**。复盘注记：该 DTB 1.13MB > Sec 保存区容量 1MB（CH_FDT_CAPACITY）——即便当年 x0 是 FDT 也会被尺寸守卫拒绝；Sec 保存路径若日后启用需扩容量或换区。
 
+## §AB 活体轮 10（run#45 / f50641f，2026-12-20，10 照）——iter3.18 回归闭合 + 分区后首启
+
+- **[2b] 无 halt 确认**：`desc type=0x0 win=0x17B6000` + `no desc usable: x0 dump skipped` 后巡游继续——iter3.18 删除后备扫描修复活体生效；[1]-[8] 全闭合、`start Success (handle 0x1D02098)`、FAT 挂载、Bds 终态 `Failed to Find an Operating System!` 如设计。版本串 2.8-stage1c-iter3.18 ✓。
+- x0=0xB584A000 与 run#44 同值（同充电会话内 ABL 堆稳定；跨冷启动漂移——不影响"非 FDT"结论）。
+- **分区后首启**：GPT 重写（userdata 缩 + esp/msr/windows）后固件全链无回归（sda 前 13 分区未动，符合预期）。
+- 批 1 原料同轮归档 `docs/fdt/`（5115 节点全量事实 + ABL DTB 头 size 字段互换 quirk——固件侧未来解析 DT 必守）。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
