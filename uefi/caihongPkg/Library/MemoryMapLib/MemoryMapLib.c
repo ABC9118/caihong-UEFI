@@ -72,7 +72,13 @@ gMemoryDescriptor[] = {
   {"LowGap_QLink_PIL",    0x84A00000, 0x07200000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live 84a00000-8bc00000（114MB，qlink尾-PIL头）
   {"LowGap_PIL_DBI",      0xA3180000, 0x02F80000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live a3180000-a6100000（48MB，PIL尾-DBI头）
   {"LowGap_Heap_Display", 0xD3A00000, 0x01423000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iomem-live d3a00000-d4e23000（20MB；d4e23000-d5100000 内核非 RAM 留空）
-  {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN}, // uefi-gate（ABL 时代粗粒度区；gpu_microcode/spss/q6_mpss_dtb/ipa 等 0x9Bxxxxxx 细区是内核 DT 在其内部的 HLOS 时代 carving——活体轮 1 实证 PEI 校验器拒绝任何重叠，细区不得单列）
+  // iter3.36：PIL 回收探针——run#71 conv≈1.36GB 仍 0xc0000017（wim≤1.3GB 用户
+  //   实测）。理论分叉：bootmgr 需"总量"还是"单块连续≥wim"。本行把总量抬到
+  //   1.74GB，最大连续块不动（仍 704MB）：修好=总量理论（且全 sub-4GB，UFS
+  //   identity 通吃）；仍败=连续性理论→转 >4GB S2 identity 方案。PIL 区是 ABL
+  //   装的 remoteproc 固件（modem/adsp）；fastboot boot 路径上 modem 不运行，
+  //   即便 remotedma 破坏 wim 也只是完整性校验失败，无硬件损害——诊断性回收。
+  {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iter3.36 探针回收（ABL 粗粒度区 8bc00000-a3180000）
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN}, // uefi-gate
   {"FD_Reserved",         0xA7000000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate
   {"UEFI_FD",             0xA7100000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate（4 MiB，与 caihong.toml 一致；giulia 为 3 MiB）
