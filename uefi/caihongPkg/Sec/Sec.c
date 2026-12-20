@@ -67,6 +67,8 @@ STATIC UINT64 mCaihongSavedFdtBytes = 0;
 #define CH_FDT_OS_CAP       0x00040000ULL
 STATIC UINT64 mCaihongFdtLive = 0;
 
+STATIC UINT32 CaiHongBe32 (IN CONST UINT8 *P);   // fwd decl (defined below)
+
 STATIC VOID
 CaiHongLocateFdtForOs (
   VOID
