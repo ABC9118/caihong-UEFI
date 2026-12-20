@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.32"
+#define DIAG_VERSION  "3.1-stage2-iter3.33"
 
 //
 // 导出区（证据 dt-live）：
@@ -1204,6 +1204,8 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     //   iter3.31：stash 迁至 UEFI_Log 区 0x81CE4000+0x8000（run#65 根因：
     //   原址在 Display_Reserved 内，被 Sec 的 ClearFrameBuffer ZeroMem 抹
     //   掉——照片报 "stash ABSENT"）。ShotTag 拍照标记同批上线。
+    //   iter3.33：stash v2（+0xC0 块：SD/USB/CAM/X480 post S2CR +
+    //   BYPASSED/KEPT 计数）；Sec 端策略改外科 per-stream BYPASS。
     UINTN   Stash = (LogReg != NULL) ? (UINTN)LogReg->Address + 0x8000 : 0;
     UINT32 *St;
     ShotTag("[5c] SMMU Sec stash");
@@ -1269,6 +1271,31 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       Line(Tmp);
       LogAscii("  PRE SIDs:");
       for (i = 0; i < 8; i++) { LogAscii(" "); LogHex32(St[10 + i]); }
+      LogAscii("\n");
+      // iter3.33 verdict: per-stream surgical bypass - non-display streams
+      // keep their SMR (valid) with their OWN S2CR rewritten to BYPASS(1);
+      // display entry untouched. validSMRs stays 6; the S2CR types tell it.
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  POST BYPASSED=");
+      FmtHex32(Hex, St[52]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" KEPT=");
+      FmtHex32(Hex, St[53]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" SD=");
+      FmtHex32(Hex, St[48]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" USB=");
+      FmtHex32(Hex, St[49]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" CAM=");
+      FmtHex32(Hex, St[50]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" X480=");
+      FmtHex32(Hex, St[51]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  POST BYPASSED="); LogHex32(St[52]);
+      LogAscii(" KEPT="); LogHex32(St[53]);
+      LogAscii(" SD="); LogHex32(St[48]);
+      LogAscii(" USB="); LogHex32(St[49]);
+      LogAscii(" CAM="); LogHex32(St[50]);
+      LogAscii(" X480="); LogHex32(St[51]);
       LogAscii("\n");
     } else {
       Line(L"  stash ABSENT (CHSM magic not found - Sec stash not written)\n");

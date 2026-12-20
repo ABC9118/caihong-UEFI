@@ -29,6 +29,5 @@
   QcomPkg/QcomPkg.dec
 
 [LibraryClasses]
-  ArmSmmuDetachLib
   IoLib
   BaseMemoryLib
