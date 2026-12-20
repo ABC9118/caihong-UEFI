@@ -25,4 +25,5 @@
   ASL|MADT.aml
   ASL|FADT.aml
   ASL|GTDT.aml
-  ASL|MCFG.aml
+  # MCFG 暂不打包：PCIe0 交接时未上电（run#30 活体 ECAM 读=同步外部异常），
+  # Windows 枚举未上电 ECAM 会触发异常——随 MuChain PCIe0 上电序列一并启用。

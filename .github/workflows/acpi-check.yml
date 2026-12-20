@@ -69,6 +69,10 @@ jobs:
             base="$(basename "$f" .aml)"
             iasl -p "build/acpi-ref/$base" -d "$f" || echo "DISASM FAILED: $base"
           done
+          for f in uefi/caihongPkg/AcpiTables/*.aml; do
+            base="gen-$(basename "$f" .aml)"
+            iasl -p "build/acpi-ref/$base" -d "$f" || echo "DISASM FAILED (generated): $f"
+          done
           find build/acpi-ref -type f -name '*.dsl' -print
 
       - name: Upload AML artifacts
