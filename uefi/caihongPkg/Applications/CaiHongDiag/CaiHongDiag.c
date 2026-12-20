@@ -764,8 +764,10 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   //   内联时点 = 派发阶段（AcpiPlatform 尚未启动，ABSENT 属时序）；
   //   真值看 EndOfDxe 回调复查（下方注册）。
   ReportAcpiConfigTable(L"[3c]");
-  (VOID)EfiCreateEventEx(&gEfiEndOfDxeEventGroupGuid, TPL_CALLBACK, EodAcpiCheck,
-                         NULL, L"CaiHongDiagEodAcpi", &mEodEvent);
+  // mu_basecore UefiLib 无 EfiCreateEventEx（Mu 裁剪）——用原生 CreateEventEx。
+  (VOID)gBS->CreateEventEx(&gEfiEndOfDxeEventGroupGuid, EVT_NOTIFY_SIGNAL,
+                           TPL_CALLBACK, EodAcpiCheck, NULL,
+                           L"CaiHongDiagEoD", &mEodEvent);
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");
