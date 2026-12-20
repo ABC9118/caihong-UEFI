@@ -157,6 +157,10 @@
   caihongPkg/Sec/Sec.inf {
     <LibraryClasses>
       NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
+      # iter3.28：PlatformSecLib 重绑板级实例——链上 Lanai 版 MDP 跳过表是
+      # SM8350 的 0x1Cxx（对 SM8650 无效＝连显示流也被 detach，run#59 花屏
+      # 候选根因）；板级实例用 Waipio/Palima 同代 SM8650 流表。
+      PlatformSecLib|caihongPkg/Library/PlatformSecLib/PlatformSecLib.inf
   }
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：

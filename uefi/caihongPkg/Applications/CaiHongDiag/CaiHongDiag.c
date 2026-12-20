@@ -66,7 +66,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.27"
+#define DIAG_VERSION  "3.1-stage2-iter3.28"
 
 //
 // 导出区（证据 dt-live）：
@@ -811,8 +811,10 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
                   (Walk->Type != EfiReservedMemoryType) &&
                   (Walk->Type != EfiUnusableMemory)) {
                 Window = DEnd - (UINTN)Regs[0];
-                if (Window > 0x10000ULL) {
-                  Window = 0x10000ULL;
+                // iter3.28：64KB 全量转储在 saved=0x0 现状下无信息量且刷屏
+                // ~6-10 分钟（Kernel_Slot 回收后守卫放行所致），封顶 256B。
+                if (Window > 0x100ULL) {
+                  Window = 0x100ULL;
                 }
                 Win = (UINT8 *)(UINTN)Regs[0];
               }
@@ -1003,6 +1005,29 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
             (UfsCap & BIT24) != 0 ? L"  As64=1 (>4GB DMA capable)\n" : L"  As64=0 (>4GB DMA FORBIDDEN!)\n");
     Line(Tmp);
     LogAscii((UfsCap & BIT24) != 0 ? "  As64=1\n" : "  As64=0 FORBIDDEN\n");
+  }
+  {
+    // [5c] apps_smmu 状态（iter3.28）：裁决 Sec 的 ArmSmmuDetach 是否执行且
+    // 存续——valid SMR>0 且残留 attach 即 >4GB DMA fault（Check Condition）
+    // 根因。窗口安全：Sec PlatformInitialize 已对同一基址成功 MMIO。
+    UINTN  SmmuBase = 0x15000000;
+    UINT32 Id0 = Rd32 (SmmuBase + 0x20);
+    UINTN  NumSmrg = Id0 & 0xFF;
+    UINTN  Valid = 0, s;
+    if (NumSmrg > 64) { NumSmrg = 64; }
+    for (s = 0; s < NumSmrg; s++) {
+      if ((Rd32 (SmmuBase + 0x800 + (s << 2)) & BIT31) != 0) { Valid++; }
+    }
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"[5c] SMMU@0x15000000 ID0=");
+    FmtHex32(Hex, Id0);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" validSMRs=");
+    FmtHex32(Hex, (UINT32)Valid);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 6);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" (0=detached)\n");
+    Line(Tmp);
+    LogAscii("[5c] SMMU state\n");
   }
   PageMaybe();
 
