@@ -400,6 +400,20 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **未拍页**：[3d] conv 行与 [3e] 活体图页本轮未入镜（conv=3MB 之谜待续——下轮请拍 `PHOTO: [3e] LIVE MAP` 页；ESP `\caihong-log.txt` 亦有全文但 Android 无 root 不可直接拉取）。
 - **iter3.32（run#68）**：Sec 终态改**无条件全 bypass**——S2CR[0]=BYPASS(0x10000) + 清全部 SMR valid 位（含跳过的 MDP；display 随之 identity，splash 已在 Sec 前结束且帧缓冲物理即 identity，安全）。UFS→未命中→BYPASS→identity DMA，配合 As64=1，bootmgr 的 >4GB wim 读应清除 Check Condition。
 
+## §AN 活体轮 24（run#68 / 1fd6208，2026-12-20 夜）——**全 bypass 终态破坏显示 → 900E**；iter3.33 外科 per-stream BYPASS
+
+- **run#68 裁决**：iter3.32 的无条件全 bypass（S2CR[0]=BYPASS + 清全部 SMR valid）启动后进 900E DLOAD。**机制**：清 SMR valid 使正在扫描的 MDP 显示流（SMR[4]，SID 0x1C00 mask 0x2）未命中 → display DMA fault → 致命总线错误 → 看门狗 → dload。**900E 停车（而非回 fastboot）的机制**：Android 内核武装了 qcom_dload_mode（rm9 safety-lessons 同款记录）——看门狗咬死后设备停进转储模式，等 PC 端 Sahara 复位或长按电源。
+- **run#67 → run#68 对照**（差分证据链闭合）：
+  - run#67（iter3.31，Lanai 跳过表 detach + 条件 BYPASS 守卫未触发）：bootmgr 起、Check Condition 复现、巡游全程完成——**显示存活**（MPD SMR 保留）。
+  - run#68（iter3.32，MPD SMR 被清）：直接 900E——**证实显示流不可碰**。
+- **iter3.33（68bba94，run#69）外科设计**：
+  1. **不调 ArmSmmuDetach**（其 FAULT+SMR-invalidate+CB-free 三件套全弃）；
+  2. 遍历有效 SMR：**非显示流 → 仅改写其自身 S2CR 为 BYPASS(type 1)，SMR 保持 valid**——流仍命中自己的条目 → identity DMA，**完全不依赖未命中默认路径语义**（run#67 暴露的 S2CR[0] 写入未生效/被覆盖之谜不再相关）；
+  3. 显示条目（SID 0x1C00 mask 0x2）逐字节不动——splash 续译；
+  4. 遗弃 CB 保留 ABL 页表（无流引用，BYPASS 无 TLB 参与）；
+  5. stash v2（+0xC0 块：SD/USB/CAM/X480 post S2CR + BYPASSED/KEPT 计数 + S2CR[0] 重读）；[5c] 打印扩展 `POST BYPASSED=.. KEPT=.. SD=.. USB=.. CAM=.. X480=..`。
+- **预期 run#69 [5c]**：`PRE validSMRs=6`、`POST validSMRs=6`（全保留）、`POST S2CR0(UFS)=0x00010000`（type 1 BYPASS）、`MDP=原值`（S2 翻译保留）、`BYPASSED=5 KEPT=1`。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
