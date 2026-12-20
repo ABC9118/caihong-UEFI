@@ -65,7 +65,7 @@
 #include <Guid/EventGroup.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.22"
+#define DIAG_VERSION  "3.1-stage2-iter3.23"
 
 //
 // 导出区（证据 dt-live）：
@@ -370,57 +370,98 @@ ReportAcpiConfigTable (IN CONST CHAR16 *Tag)
   CHAR16  Tmp[96];
   CHAR16  Hex[24];
   VOID    *Cfg = NULL;
-  EFI_STATUS CSt = EfiGetSystemConfigurationTable(&gEfiAcpi20TableGuid, &Cfg);
+  EFI_ACPI_3_0_ROOT_SYSTEM_DESCRIPTION_POINTER  *Rsdp;
+  EFI_ACPI_DESCRIPTION_HEADER  *Sdt;
+  EFI_STATUS CSt;
+  UINTN i, j, Entries;
+  BOOLEAN IsXsdt;
 
-  if (!EFI_ERROR(CSt) && Cfg != NULL) {
-    EFI_ACPI_DESCRIPTION_HEADER *Hdr = (EFI_ACPI_DESCRIPTION_HEADER *)Cfg;
-    UINTN i, j, Entries = 0;
-    if (Hdr->Length > sizeof(EFI_ACPI_DESCRIPTION_HEADER)) {
-      Entries = (Hdr->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / 8;
-    }
-    Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Tag);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" XSDT PRESENT entries=");
-    FmtHex32(Hex, (UINT32)Entries);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-    Line(Tmp);
-    LogAscii("XSDT PRESENT entries=");
-    LogHex32((UINT32)Entries);
-    for (i = 0; i < Entries && i < 16; i++) {
-      UINT64 Ptr = *(volatile UINT64 *)((UINT8 *)Hdr + sizeof(EFI_ACPI_DESCRIPTION_HEADER) + (i * 8));
-      CHAR8 *Sig = (CHAR8 *)(UINTN)Ptr;
-      CHAR8 SigZ[5];
-      if (Ptr == 0) { continue; }
-      for (j = 0; j < 4; j++) {
-        SigZ[j] = (Sig[j] >= 0x20 && Sig[j] < 0x7F) ? Sig[j] : '?';
-      }
-      SigZ[4] = '\0';
-      Tmp[0] = L'\0';
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [");
-      FmtHex32(Hex, (UINT32)i);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 8);
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"] ");
-      for (j = 0; j < 4; j++) {
-        Tmp[StrLen(Tmp)] = (CHAR16)SigZ[j];
-        Tmp[StrLen(Tmp) + 1] = L'\0';
-      }
-      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
-      Line(Tmp);
-      LogAscii("  entry ");
-      LogAscii(SigZ);
-      LogAscii("\n");
-    }
-  } else {
+  // run#52 root cause: mu_basecore AcpiTableProtocol.c L168/L175 publish
+  // CONFIG TABLE entries as RSDP pointers (gEfiAcpi10TableGuid->Rsdp1,
+  // gEfiAcpiTableGuid->Rsdp3) and Guid/Acpi.h aliases EFI_ACPI_20_TABLE_GUID
+  // to EFI_ACPI_TABLE_GUID -- the entry is never a bare XSDT. Walking the
+  // RSDP as XSDT read " PTR " bytes 4-7 as Length -> garbage pointers ->
+  // Translation Fault deref at [3c@EoD]. shortcut: entries trusted after the
+  // SDT signature/length gate; add memory-map containment only if a real
+  // corrupt XSDT ever shows up.
+  CSt = EfiGetSystemConfigurationTable(&gEfiAcpi20TableGuid, &Cfg);
+  if (EFI_ERROR(CSt) || (Cfg == NULL)) {
     Cfg = NULL;
     CSt = EfiGetSystemConfigurationTable(&gEfiAcpi10TableGuid, &Cfg);
-    if (!EFI_ERROR(CSt) && Cfg != NULL) {
-      Line(L"  RSDT (ACPI1.0) PRESENT - XSDT absent\n");
-      LogAscii("RSDT only\n");
-    } else {
-      Line(L"  RSDP: ABSENT (tables not installed at this time)\n");
-      LogAscii("RSDP ABSENT\n");
+  }
+  if (EFI_ERROR(CSt) || (Cfg == NULL)) {
+    Line(L"  RSDP: ABSENT (tables not installed at this time)\n");
+    LogAscii("RSDP ABSENT\n");
+    return;
+  }
+
+  Rsdp = (EFI_ACPI_3_0_ROOT_SYSTEM_DESCRIPTION_POINTER *)Cfg;
+  Sdt = NULL;
+  IsXsdt = FALSE;
+  if (Rsdp->Signature == SIGNATURE_64('R','S','D',' ','P','T','R',' ')) {
+    if ((Rsdp->Revision >= 2) && (Rsdp->XsdtAddress != 0)) {
+      Sdt = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)Rsdp->XsdtAddress;
+      IsXsdt = TRUE;
+    } else if (Rsdp->RsdtAddress != 0) {
+      Sdt = (EFI_ACPI_DESCRIPTION_HEADER *)(UINTN)Rsdp->RsdtAddress;
     }
+  } else if (CompareMem(Cfg, "XSDT", 4) == 0) {
+    Sdt = (EFI_ACPI_DESCRIPTION_HEADER *)Cfg;
+    IsXsdt = TRUE;
+  } else {
+    Line(L"  ACPI config entry: unrecognized (not RSDP/XSDT)\n");
+    LogAscii("ACPI entry unrecognized\n");
+    return;
+  }
+
+  if ((Sdt == NULL) ||
+      (Sdt->Length < sizeof(EFI_ACPI_DESCRIPTION_HEADER)) ||
+      (Sdt->Length > 0x1000) ||
+      (Sdt->Signature != (IsXsdt ? SIGNATURE_32('X','S','D','T') : SIGNATURE_32('R','S','D','T')))) {
+    Line(L"  XSDT/RSDT invalid (signature or length check failed)\n");
+    LogAscii("SDT invalid\n");
+    return;
+  }
+
+  Entries = (Sdt->Length - sizeof(EFI_ACPI_DESCRIPTION_HEADER)) / (IsXsdt ? 8 : 4);
+  Tmp[0] = L'\0';
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Tag);
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), IsXsdt ? L" XSDT PRESENT entries=" : L" RSDT PRESENT entries=");
+  FmtHex32(Hex, (UINT32)Entries);
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" (via RSDP)\n");
+  Line(Tmp);
+  LogAscii(IsXsdt ? "XSDT PRESENT entries=" : "RSDT PRESENT entries=");
+  LogHex32((UINT32)Entries);
+  for (i = 0; i < Entries && i < 16; i++) {
+    UINTN Ptr;
+    CHAR8 *Sig;
+    CHAR8 SigZ[5];
+    if (IsXsdt) {
+      Ptr = (UINTN)(*(volatile UINT64 *)((UINT8 *)Sdt + sizeof(EFI_ACPI_DESCRIPTION_HEADER) + (i * 8)));
+    } else {
+      Ptr = (UINTN)(*(volatile UINT32 *)((UINT8 *)Sdt + sizeof(EFI_ACPI_DESCRIPTION_HEADER) + (i * 4)));
+    }
+    if ((Ptr == 0) || ((Ptr & 3) != 0)) { continue; }
+    Sig = (CHAR8 *)Ptr;
+    for (j = 0; j < 4; j++) {
+      SigZ[j] = (Sig[j] >= 0x20 && Sig[j] < 0x7F) ? Sig[j] : '?';
+    }
+    SigZ[4] = '\0';
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [");
+    FmtHex32(Hex, (UINT32)i);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 8);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"] ");
+    for (j = 0; j < 4; j++) {
+      Tmp[StrLen(Tmp)] = (CHAR16)SigZ[j];
+      Tmp[StrLen(Tmp) + 1] = L'\0';
+    }
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+    Line(Tmp);
+    LogAscii("  entry ");
+    LogAscii(SigZ);
+    LogAscii("\n");
   }
 }
 

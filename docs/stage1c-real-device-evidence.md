@@ -321,6 +321,14 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **run#51（b49323e，RELEASE）构建绿**＝release 路径编译验证；**run#52（b49323e，DEBUG）派发中**＝活体轮 13 产物（派发纪律：workflow `target` 输入默认 RELEASE，活体轮必须显式 `inputs.target=DEBUG`）。
 - **RELEASE 无面板输出＝已知行为（非回归），Mu 树源码级实证**：Mu-Silicium pin `3aa95a7` `Silicon/Silicium/SiliciumPkg/SiliciumPkg.dsc.inc`：`!if $(TARGET) == DEBUG → SerialPortLib=FrameBufferSerialPortLib + DebugLib=BaseDebugLibSerialPort；!else → SerialPortLib=BaseSerialPortLibNull + DebugLib=BaseDebugLibNull`。RELEASE 下巡游全部 DEBUG 输出编译为空、FD 链静默执行（run#10 轮次 2 实证 USB 接管），面板保持 ABL fastboot UI——与本次报告"已进入fastboot 卡住、debug 正常 release 卡"完全一致。**活体验收只能用 DEBUG .img**；RELEASE 面板通道（GOP/ConOut/SimpleFb）属阶段 2 课题。
 
+## §AF 活体轮 13（run#52 / b49323e，2026-12-20，8 照）——iter3.22 全链绿 + [3c@EoD] 崩溃（我方 RSDP 误当 XSDT 行走，iter3.23 修复）
+
+- ✅ **iter3.22 全部生效**：版本串 `3.1-stage2-iter3.22` 屏显确认；`[3b] ACPI table protocol: PRESENT (handles 1)`；`[3c]` 派发期 RSDP ABSENT（时序如 iter3.21 裁决）；**`AcpiPlatform start failed: 00000001`＝EFI_REQUEST_UNLOAD_IMAGE 成功自卸载（安装循环走完）**；BdsDxe/SetupBrowser/SmmControl/Smbios 等晚派发正常；巡游 [1]-[8]+END 全闭合；GOP ALIVE MATCH。ACPI 安装链本身已健康。
+- ❌ **新崩溃（iter3.21 EoD 回调首次活体即触发）**：`Synchronous Exception at 0xD1BE1FC8`，backtrace 帧 `[0]/[1] CaiHongDiag.pdb`、上层全 `DxeCore.pdb`；`ESR 0x96000004`（解码 EC=0x25、ISS=4＝**Data abort: Translation Fault, Zeroth Level**＝地址完全未映射）；`FAR`/`X8`＝ASCII 样垃圾值（"plat/ptal" 残留）；随后 `ASSERT [ArmCpuDxe] CpuExceptionHandlerLib.c(438)` → halt。boot A 巡游后被崩（P3/P4 照片），boot B 照片未拍及 EoD 之后。
+- **根因（mu_basecore 源码级，同源文件实拉实证）**：`Universal/Acpi/AcpiTableDxe/AcpiTableProtocol.c` L168/L175——AcpiTableDxe 向配置表发布的是 **RSDP 指针**（`gEfiAcpi10TableGuid→Rsdp1`、`gEfiAcpiTableGuid→Rsdp3`），且 `Guid/Acpi.h` 中 `EFI_ACPI_20_TABLE_GUID ＝ EFI_ACPI_TABLE_GUID`（同值 0x8868E871）——**配置表目次永远不会是裸 XSDT**。旧 [3c@EoD] 把目次指针当 XSDT 遍历：`Hdr->Length` 读到 RSDP 字节 4-7＝`" PTR "`＝0x20525450 → Entries≈6700 万（循环上限 16 条照样越界）→ 读 36 字节 RSDP 之外的池残留当"表指针" → `Sig[j]` 解引用 → Translation Fault，FAR=池垃圾值——与 dump 逐项吻合。时序吻合：发布只在 AcpiPlatform 首次 InstallAcpiTable（晚于本驱动派发）→ 内联 [3c] 永远走 ABSENT 安全支路，**只有 [3c@EoD] 触发＝确定性崩溃**。教训：上游"按 GUID 查配置表＝拿裸 SDT"是 x86/EDK2 惯例，**Mu 发布 RSDP**——行走前先验签名。
+- ✅ 顺带定性：`FdtRamManagerLib: invalid saved FDT` + `RamManagerDxe start failed: Compromised Data`＝FdtRamManagerLib.c L150-151 既有返回（1C 无 Sec HOB 态，历轮皆有，良性）。
+- **iter3.23 修复（本提交）**：`ReportAcpiConfigTable` 重写——目次先验 `RSD PTR `（**mu 该字段是 UINT64**，用 `SIGNATURE_64` 比较，非数组）→ Revision≥2 走 `XsdtAddress`（XSDT，8 字节目次）否则 `RsdtAddress`（RSDT，4 字节）；同时兼容"裸 XSDT 目次"固件；SDT 本体过 `Signature(SIGNATURE_32)+Length∈[36,0x1000]` 闸门后才行走；每条目次指针验非零+4 字节对齐才解引用；异常打印 `unrecognized/SDT invalid` 不再 deref。shortcut 已注：SDT 闸门后信任表指针，内存图包含校验推迟到真出现坏 XSDT 再加。版本串 3.1-stage2-iter3.23。run#53（DEBUG）验收点：巡游不崩 + **`[3c@EoD] XSDT PRESENT entries=N (via RSDP)` + 逐条 `[APIC][FACP][GTDT]`** + Bds 枚举 ESP → BOOTAA64 → bootmgr → WinPE。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
