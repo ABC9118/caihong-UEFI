@@ -51,3 +51,5 @@
   gEfiAcpi20TableGuid
   gEfiAcpi10TableGuid
   gEfiEndOfDxeEventGroupGuid
+  gEfiEventReadyToBootGuid
+  gEfiMemoryAttributesTableGuid

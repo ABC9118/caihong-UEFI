@@ -63,9 +63,10 @@
 #include <Library/HobLib.h>
 #include <Guid/Acpi.h>
 #include <Guid/EventGroup.h>
+#include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.24"
+#define DIAG_VERSION  "3.1-stage2-iter3.25"
 
 //
 // 导出区（证据 dt-live）：
@@ -161,6 +162,7 @@ STATIC UINT8  *mLogEnd;
 STATIC UINTN   mLogTotal;
 STATIC UINTN   mLine;
 STATIC EFI_EVENT mEodEvent;
+STATIC EFI_EVENT mRtbEvent;
 
 //
 // 32 位十六进制格式化（不依赖 Print 的 %x 位宽行为，AARCH64 上 %x 为 UINTN）。
@@ -581,6 +583,36 @@ EodAcpiCheck (
   ReportMemoryView(L"[3d@EoD]");
 }
 
+//
+// ReadyToBoot 时点＝Mu 构建 MAT 的正确时刻（CoreInitializeMemoryAttributesTable
+// 注册的就是 RTB 回调）。此时判定 MAT 最终状态；若发现 MAX_ADDRESS 占位指针
+// （MemoryAttributesTable.c L134 先装占位再建实表，中途弃建即成假指针）
+// 直接删除，Windows 回退无 MAT 路径。
+//
+STATIC
+VOID
+EFIAPI
+RtbMatCheck (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  UINTN i;
+  (VOID)Event; (VOID)Context;
+  Line(L"\n== ReadyToBoot: MAT final state ==\n");
+  LogAscii("== RTB MAT final ==\n");
+  ReportMemoryView(L"[3d@RTB]");
+  for (i = 0; i < gST->NumberOfTableEntries; i++) {
+    if ((gST->ConfigurationTable[i].VendorGuid.Data1 == 0xDCFA911DU) &&
+        (gST->ConfigurationTable[i].VendorTable == (VOID *)(UINTN)MAX_ADDRESS)) {
+      Line(L"  MAT placeholder=MAX_ADDRESS -> removing\n");
+      LogAscii("MAT placeholder removed\n");
+      (VOID)gBS->InstallConfigurationTable(&gEfiMemoryAttributesTableGuid, NULL);
+      break;
+    }
+  }
+}
+
 EFI_STATUS
 EFIAPI
 CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
@@ -913,6 +945,9 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   (VOID)gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
                            EodAcpiCheck, NULL,
                            &gEfiEndOfDxeEventGroupGuid, &mEodEvent);
+  (VOID)gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
+                           RtbMatCheck, NULL,
+                           &gEfiEventReadyToBootGuid, &mRtbEvent);
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");
