@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.36"
+#define DIAG_VERSION  "3.1-stage2-iter3.37"
 
 //
 // 导出区（证据 dt-live）：
@@ -1340,6 +1340,48 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       LogAscii(" CAM="); LogHex32(St[50]);
       LogAscii(" X480="); LogHex32(St[51]);
       LogAscii("\n");
+      // iter3.37 探针：ABL CB0（UFS bank）配置 + L1 表走查（stash v3）。
+      //   +0xE0 CR=St[56] TCR=St[57] TTBR0=St[58](lo)/St[59](hi)；
+      //   +0x100 L1[i]：lo=St[64+i*2] hi=St[65+i*2]，i=0..63。
+      //   打印 L1[0..3] 与 L1[32..35]——判 ABL 粒度（1GB block vs L2 表）
+      //   与 >4GB 是否已有 identity 项，iter3.38 据此打补丁。
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  CB0 CR=");
+      FmtHex32(Hex, St[56]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" TCR=");
+      FmtHex32(Hex, St[57]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      {
+        CHAR16 Hex64[24];
+        UINTN  e;
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  CB0 TTBR0=");
+        FmtHex64(Hex64, ((UINT64)St[59] << 32) | St[58]);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  L1[0..3]");
+        for (e = 0; e < 4; e++) {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+          FmtHex64(Hex64, ((UINT64)St[65 + e * 2] << 32) | St[64 + e * 2]);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+        }
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  L1[32..35]");
+        for (e = 32; e < 36; e++) {
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+          FmtHex64(Hex64, ((UINT64)St[65 + e * 2] << 32) | St[64 + e * 2]);
+          StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex64);
+        }
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        LogAscii("  CB0 CR="); LogHex32(St[56]);
+        LogAscii(" TCR="); LogHex32(St[57]); LogAscii("\n");
+        LogAscii("  L1 dumped (64 entries)\n");
+      }
     } else {
       Line(L"  stash ABSENT (CHSM magic not found - Sec stash not written)\n");
       LogAscii("  stash ABSENT\n");
