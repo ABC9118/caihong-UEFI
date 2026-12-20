@@ -65,7 +65,7 @@
 #include <Guid/EventGroup.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.23"
+#define DIAG_VERSION  "3.1-stage2-iter3.24"
 
 //
 // 导出区（证据 dt-live）：
@@ -465,6 +465,114 @@ ReportAcpiConfigTable (IN CONST CHAR16 *Tag)
   }
 }
 
+//
+// [3d] Windows 内存视图预检（run#53 BSOD 0xc0000017 排查，证据 §AG 修正）：
+// 配置表清单（MAT/SMBIOS/ACPI 在否）+ 可用 RAM 总量 + 最大空闲块。
+// 官方 ISO 版 boot.sdi/BCD 与已部署桩逐字节一致（SHA256 实证）——BYDJ 介质
+// 即场验正品，ramdisk 报错定案在固件侧内存视图：MAT 缺失（Mu 运行时镜像
+// 64K 对齐闸门，MemoryAttributesTable.c L613-631）或连续分配失败。
+//
+STATIC
+VOID
+ReportMemoryView (IN CONST CHAR16 *Tag)
+{
+  CHAR16  Tmp[96];
+  CHAR16  Hex[24];
+  UINTN   i, k;
+  EFI_MEMORY_DESCRIPTOR *Map, *Walk;
+  UINTN   Size = 0, Key = 0, DescSize = 0, Handle = 0, Count;
+  UINTN   Conv = 0, Bs = 0, Rt = 0, MaxFree = 0;
+  BOOLEAN Mat = FALSE;
+
+  Tmp[0] = L'\0';
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Tag);
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" CONFIG TABLES: ");
+  FmtHex32(Hex, (UINT32)gST->NumberOfTableEntries);
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" entries\n");
+  Line(Tmp);
+  LogAscii("cfg tables=");
+  LogHex32((UINT32)gST->NumberOfTableEntries);
+  for (i = 0; i < gST->NumberOfTableEntries && i < 32; i++) {
+    UINT32 D1 = gST->ConfigurationTable[i].VendorGuid.Data1;
+    CONST CHAR8 *Name = "other";
+    if (D1 == 0xDCFA911DU) { Name = "MAT"; Mat = TRUE; }
+    else if (D1 == 0x8868E871U) { Name = "ACPI20"; }
+    else if (D1 == 0xEB9D2D30U) { Name = "ACPI10"; }
+    else if (D1 == 0xEB9D2D31U) { Name = "SMBIOS"; }
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [");
+    FmtHex32(Hex, (UINT32)i);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 8);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"] ");
+    FmtHex32(Hex, D1);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+    for (k = 0; Name[k] != '\0'; k++) {
+      Tmp[StrLen(Tmp)] = (CHAR16)Name[k];
+      Tmp[StrLen(Tmp) + 1] = L'\0';
+    }
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+    Line(Tmp);
+    LogAscii("  cfg ");
+    LogAscii(Name);
+    LogAscii("\n");
+  }
+  Line(Mat ? L"  MAT: PRESENT\n" : L"  MAT: ABSENT (Win 24H2+ bootmgr/winload needs it!)\n");
+  LogAscii(Mat ? "MAT PRESENT\n" : "MAT ABSENT\n");
+
+  Size = 0;
+  Map  = NULL;
+  (VOID)gBS->GetMemoryMap(&Size, Map, &Key, &DescSize, &Handle);
+  if ((Size != 0) && (DescSize != 0) &&
+      !EFI_ERROR(gBS->AllocatePool(EfiBootServicesData, Size + (4 * DescSize), (VOID **)&Map))) {
+    Size += 4 * DescSize;
+    if (!EFI_ERROR(gBS->GetMemoryMap(&Size, Map, &Key, &DescSize, &Handle))) {
+      Count = Size / DescSize;
+      Walk  = Map;
+      for (i = 0; i < Count; i++) {
+        UINTN Pages = (UINTN)Walk->NumberOfPages;
+        switch (Walk->Type) {
+          case EfiConventionalMemory:
+            Conv += Pages;
+            if (Pages > MaxFree) { MaxFree = Pages; }
+            break;
+          case EfiLoaderCode:
+          case EfiLoaderData:
+          case EfiBootServicesCode:
+          case EfiBootServicesData:
+            Bs += Pages;
+            break;
+          case EfiRuntimeServicesCode:
+          case EfiRuntimeServicesData:
+            Rt += Pages;
+            break;
+          default:
+            break;
+        }
+        Walk = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)Walk + DescSize);
+      }
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  RAM conv=");
+      FmtHex32(Hex, (UINT32)(Conv / 256));
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB bs=");
+      FmtHex32(Hex, (UINT32)(Bs / 256));
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB rt=");
+      FmtHex32(Hex, (UINT32)(Rt / 256));
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB maxfree=");
+      FmtHex32(Hex, (UINT32)(MaxFree / 256));
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB\n");
+      Line(Tmp);
+      LogAscii("  RAM totals in CHDD line\n");
+    }
+    gBS->FreePool(Map);
+  }
+}
+
 STATIC
 VOID
 EFIAPI
@@ -477,6 +585,7 @@ EodAcpiCheck (
   Line(L"\n== EndOfDxe ACPI re-check (post-dispatch ground truth) ==\n");
   LogAscii("== EoD ACPI recheck ==\n");
   ReportAcpiConfigTable(L"[3c@EoD]");
+  ReportMemoryView(L"[3d@EoD]");
 }
 
 EFI_STATUS
@@ -805,6 +914,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   //   内联时点 = 派发阶段（AcpiPlatform 尚未启动，ABSENT 属时序）；
   //   真值看 EndOfDxe 回调复查（下方注册）。
   ReportAcpiConfigTable(L"[3c]");
+  ReportMemoryView(L"[3d]");
   // mu_basecore UefiLib 无 EfiCreateEventEx（Mu 裁剪）——用原生 CreateEventEx。
   // gBS->CreateEventEx per UefiSpec.h: (Type, NotifyTpl, NotifyFunction, NotifyContext, EventGroup, Event) - 6 args, no event name.
   (VOID)gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK,

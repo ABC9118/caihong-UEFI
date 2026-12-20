@@ -333,9 +333,10 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 
 - ✅ **iter3.23 修复生效**：版本串 `3.1-stage2-iter3.23` 屏显；巡游 [1]-[8]+END 全程**无崩溃**（[3b] PRESENT handles=1、[3c] 派发期 ABSENT 时序正常、AcpiPlatform 00000001 成功自卸载、RamManagerDxe Compromised Data 良性复现）→ EoD 回调安全通过（[3c@EoD] 页在 SetupBrowser→Bds 之间，本轮未拍到该屏，设备未崩即证）。
 - 🎉 **重大里程碑（阶段 2 门首开）**：`[Bds]Booting Internal Storage`（多卷 FAT 挂载）→ **`[Bds]Booting Windows` → `Loading driver ... bootmgfw.efi`** → **bootmgr 运行并渲染 Windows 蓝色 Recovery 屏（横屏正常）**——UEFI→Bds→bootmgr→winload 链**首次全通**，显示/存储/ACPI 协同工作。
-- ❌ **BSOD `0xc0000017` "There isn't enough memory available to create a ramdisk device."**——根因**不在固件**，字节级实证：BYDJ zip（=EXE 安装版，960MB）两处 boot.sdi 均为占位桩：ISO 桩版 3,170,304B 的 NTFS 引导扇区 TotalSectors=**0x181d（3MB 卷）**、包版 983,040B TotalSectors=**0x768（970KB 卷）**（PART blob@0x2000 直读 NTFS BS，MFT FILE0@0x4000 佐证）；真 ADK boot.sdi 是**1GB 卷**稀疏镜像（TotalSectors=0x200000）。3MB ramdisk 装 950MB boot.wim 数学上不可能 → bootmgr 报"内存不足"。EXE 安装版走系统 BCD 双启、不经 ramdisk，故其桩 sdi 无害——**我们误用了它的 ISO 桩**。
-- **修复（设备线，无需重刷 UEFI）**：取官方 **ISO 版** BYDJ PE V4.0.3（bydjpe.winos.me / 123 盘 s/92gJjv-Ee16d），解出 `\boot\boot.sdi`（验收：NTFS TotalSectors=0x200000），替换 ESP `\boot\boot.sdi`；run#53 镜像继续有效。
-- 顺带记录：`ConvertPages: failed to find range 102000-1025FF`（bootmgfw 加载期 ×2）＝Mu MemoryProtection/CpuDxe 对 GCC MMIO 行（iter3.14 加）SetMemoryAttributes 失败——非致命；若换 sdi 后仍异常再查 MAT 面。x0 漂移复证：本轮 0xB684A000（上轮 0xB584A000）desc type=0 → dump skipped ✓。
+- ❌ **BSOD `0xc0000017` "There isn't enough memory available to create a ramdisk device."**（bootmgr 建 ramdisk 失败）。**初判"桩 sdi 太小"已证伪**：用户补供官方 ISO 版（BYDJ-PE-v4.0.3.iso，967,311,360B）后逐字节比对——其 `boot\boot.sdi` 与已部署桩版**完全一致**（node equals=true；两者 NTFS TotalSectors 均为 6173），BCD SHA256 一致（91B58DA5…486F），efi 目录结构一致——**已部署介质即场验正品**（华为 MateBook E Go/Surface Pro X/树莓派 4B 可启动同一文件）。ramdisk 大小并非取自 NTFS 引导扇区（SDI 自有声明区，勿再以 BS TotalSectors 推断）。
+- **定案方向＝固件侧内存视图**：头号嫌疑 **MAT 缺失**——Mu `MemoryAttributesTable.c` L613-631：任一运行时镜像 section alignment ≠ 64K 则 `mMemoryAttributesTableEnable=FALSE`，整表不安装；Win 28000 bootmgr/winload 强依赖 MAT 构建内存视图 → 可解释"内存不足"。次嫌疑＝ramdisk 连续分配失败。bootmgfw 加载期 `ConvertPages: failed to find range 102000-1025FF`（×2）＝MemoryProtection 对非页对齐小区间（0x600B，疑似 DT reserved 小区）SetMemoryAttributes 失败，记录在案。
+- **iter3.24 新增 [3d] 内存视图探针页**（派发期 + EoD 共用）：配置表全量 GUID 清单（MAT=DCFA911D/ACPI20=8868E871/ACPI10=EB9D2D30/SMBIOS=EB9D2D31 具名）+ `MAT: PRESENT/ABSENT` 显式判定 + `RAM conv/bs/rt/maxfree` MB 统计。run#54（DEBUG）验收点：**`[3d@EoD]` 页与 `[3c@EoD]` 页务必拍到**（在 SetupBrowser 之后、Bds 之前出现）。
+- x0 漂移复证：本轮 0xB684A000（上轮 0xB584A000）desc type=0 → dump skipped ✓。
 
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
