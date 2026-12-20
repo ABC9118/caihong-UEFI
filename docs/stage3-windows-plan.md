@@ -40,6 +40,7 @@
   - FADT 需 HW_REDUCED_ACPI(bit16)+PSCI(bit1)=0x00030000/0x0002（fix_fadt.py）；
   - winload 26300+ 的 KEP semester 补丁：ShellCodeOffset 用 `.text+0x208`（patch_kep.py）；
   - ITS 表项可删（strip_its.py）；CPU 数可裁剪（trim_apic.py）。
+  - **`LanaiPkg.dsc.inc HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA` 必须=0**（我们 pinned Mu 3aa95a7 现为 1＝从 SM8635 继承的错误值——KernelErrataPatcher 会把内核里所有 `mrs actlr_el1` 改成 `mov #0`，ACTLR bit6 SMP 位被强制 0 → 次级核不启用 → 多核转圈死；giulia 多核成功 3 次后不稳定即此因）。阶段 3 必改（PE 阶段无影响）；同族另两个 inherited errata（AMCNTENSET0_EL0、GIC_V3_WITHOUT_IRM）一并审计。
 - **我们的 MADT/FADT 审计**：待办——本地查 Lanai 嵌入表的 GICC UID/FADT 位（不依赖真机）。
 - IORT/SMMU 描述：rm9 mk_iort_msi.py；giulia 记录过未处理的 SMMU context fault（SID 0x1c00）——iter3.30 的 [5c] Sec 快照给地面真值。
 
