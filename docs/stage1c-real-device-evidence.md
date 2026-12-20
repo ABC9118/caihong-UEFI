@@ -486,6 +486,15 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **待 build 日志核验**：run#80 构建日志须出现 "ACTLR errata -> 0 OK"（否则 sed 路径失配，修复未生效）。
 - **预期 run#80**：越过 "Lock Capsule Interface" → 内核起多核 → WinPE 桌面/cmd（giulia 同款终点）。若仍卡 winload，下一候选 = **KEP/KernelErrataPatcher**（本机 winload 10.0.28000.1450 / Bromine semester `.text+0x4D0`，异于 giulia 26300；`NULL|KernelErrataPatcherLib` 绑 BdsDxe 若 semester 表缺 Bromine 会改错 winload）——届时按 patch_kep.py 思路补 ShellCodeOffset。
 
+## §AT 活体轮 33（run#80 / `0b4cd92`，2026-12-20 深夜）——**ACTLR=0 生效（build 日志双证）：winload 越过 "Lock Capsule Interface" 变黑屏 = 进入内核阶段**；giulia 用同款 PE 介质 → 排除 winload/KEP/介质，差异纯在固件；iter3.43 发布 gFdtTableGuid
+
+- **run#80 裁决**：屏幕从 run#79 的 "Lock Capsule Interface" **文本** 变为 **黑屏**（背光亮无字，用户手动重启，非自动）。→ winload 越过该消息、清屏、进入内核阶段。**ACTLR=0 确已生效**：build 日志 `=== ACTLR errata -> 0 OK` + 编译参数 `-D HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=0`（非虚报，实测核验）。
+- **giulia 用同款 PE 介质（用户核实）**：giulia 的 PE（已到 cmd）与我们是**同一个 BYDJ PE**。⇒ **winload 版本 / KEP semester / Bromine 偏移 / 介质差异全部排除**——黑屏的成因只可能在**固件侧**。这把 iter3.43 的 FDT 发布假设抬成头号候选（giulia 固件发布 gFdtTableGuid 供 Gunyah RM，我们此前没有）。
+- **iter3.43 实现（`ef15f54`→`b78aeef`）**：见 §AS 末尾方向；补充——本机 ABL 不在 x0 传 DTB（run#41/80 `saved=0x0`，x0=0xB684A000 是文本），故 Sec 端改**扫描安全 RAM 带 0xB0000000-0xD3A00000**（避开 XPU 保护的 AOP@0x81C00000）找 `0xd00dfeed`，命中复制到保留区 XBL_DT(0x81A00000) 发布 `gFdtHobGuid`；新增板级 `FdtDxe`（移植 giulia，MdePkg）→ `gFdtTableGuid` 配置表。
+- **run#81 构建失败（`ef15f54`）**：`error F001: FdtDxe.inf NOT found in DSC file`——FDF（DXE.inc）引用了但 caihong.dsc [Components] 未声明。EDK2 铁律：FDF 每个 INF 必须在 DSC [Components] 出现。**尚未到编译 FdtDxe.c，故 `gFdtTableGuid` 能否从 MdePkg 解析仍未验证**（giulia 同树 MdePkg-only 实证可编，风险低）。
+- **iter3.43 修复（`b78aeef`，run#82 构建中）**：caihong.dsc [Components] 补 `caihongPkg/Drivers/FdtDxe/FdtDxe.inf`（紧邻其余 caihongPkg 驱动）。
+- **run#82 待核验**：(1) 构建通过（尤其 FdtDxe 的 gFdtTableGuid/gFdtHobGuid 解析）；(2) 日志 `live FDT found @... -> OS home 0x81A00000` + `FdtDxe: gFdtTableGuid @... (Success)`；(3) 黑屏是否解除进 PE。若日志 `no live FDT` → DTB 不在该带，扩大扫描范围或转内核调试。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
