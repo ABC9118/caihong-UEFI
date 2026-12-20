@@ -19,6 +19,9 @@
 [Sources]
   PlatformSec.c
 
+[Sources.AArch64]
+  AArch64/PlatformHelper.S
+
 [Packages]
   ArmPkg/ArmPkg.dec
   MdePkg/MdePkg.dec
