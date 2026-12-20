@@ -1,6 +1,11 @@
 /**
   caihong (SM8650/pineapple) PlatformSecLib - Sec-stage SMMU detach + state stash.
 
+  iter3.32 update: the skip list only shapes the detach loop; the ENDSTATE is
+  now full bypass (S2CR[0]=BYPASS + all SMR valid bits cleared) per the
+  run#67 stash verdict (PRE: UFS 0x60 attached; POST: S2CR[0]=FAULT kills
+  every detached stream). Display becomes identity post-splash - safe.
+
   Skip list = Lanai original {0x1C00,0x1C01,0x1C04,0x1C06}. Why this list is
   correct for SM8650 (evidence 2026-12-20):
     - torvalds/linux arch/arm64/boot/dts/qcom/sm8650.dtsi: mdss_mdp node
@@ -126,11 +131,28 @@ PlatformInitialize (VOID)
   // ---- detach (identical semantics to the Lanai instance we replace) ----
   ArmSmmuDetach (MdpStreams, ARRAY_SIZE (MdpStreams));
 
-  // ---- iter3.31: unmatched-stream default must be BYPASS, not FAULT ----
-  if ((MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x800)) & (1U << 31)) == 0) {
-    UINT32 Dflt = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00));
-    if (((Dflt >> 16) & 0x3) != 1) {           // type 1 = BYPASS
-      MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0xC00), 1U << 16);
+  // ---- iter3.32: FULL BYPASS endstate (run#67 stash verdict) ----
+  //   PRE: 6 valid SMRs - UFS 0x60 ATTACHED in ABL (its S2CR entry is
+  //        S2-translation via ABL's page tables, IPA-limited -> >4GB DMA
+  //        faults). POST detach: S2CR[0]=0x00020000 (FAULT) - the
+  //        unmatched-stream default. iter3.31's conditional BYPASS write
+  //        did not fire: SMR[0] is still valid (the skipped MDP entry sits
+  //        at index 0 with mask 0x2, so the SMR[0]-invalid guard was false).
+  //   Unconditional endstate:
+  //     1. S2CR[0] = BYPASS (type 1) - every unmatched stream is identity
+  //     2. clear ALL remaining SMR valid bits (incl. skipped MDP) - no
+  //        stream stays translated; MDP becomes identity too, safe because
+  //        splash is finished at Sec and the framebuffer is physical
+  //        identity (ABL's CB page tables are abandoned by the detach).
+  //   UFS 0x60 -> unmatched -> BYPASS -> identity DMA; with [5b] As64=1 the
+  //   bootmgr wim read above 4GB should clear the Check Condition.
+  MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0xC00), 1U << 16);   // S2CR[0]=BYPASS
+  {
+    UINT32 NumSmrg = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20)) & 0xFF;
+    UINT32 i;
+    if (NumSmrg > 1024) { NumSmrg = 1024; }
+    for (i = 0; i < NumSmrg; i++) {
+      MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0x800 + (i << 2)), 0);  // clear VALID
     }
   }
 
