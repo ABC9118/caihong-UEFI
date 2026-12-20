@@ -496,7 +496,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     LogAscii("[2b] ABL regs\n");
     GuidHob = GetFirstGuidHob(&mAblRegsGuid);
     if ((GuidHob == NULL) ||
-        (GuidHob->Header.Length < (sizeof(EFI_HOB_GUID_TYPE) + (5 * sizeof(UINT64))))) {
+        (GuidHob->Header.HobLength < (sizeof(EFI_HOB_GUID_TYPE) + (5 * sizeof(UINT64))))) {
       Line(L"  abl-regs HOB: ABSENT\n");
       LogAscii("abl-regs HOB ABSENT\n");
     } else {
