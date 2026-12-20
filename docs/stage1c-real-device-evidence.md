@@ -386,6 +386,20 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
 - **iter3.31（58e2b24，run#66）**：①stash 迁 UEFI_Log 区 0x81CEC000（Reserv 永不清零）+ Sec.c 把 PlatformInitialize 移到 ClearFrameBuffer 之后；②S2CR[0] 条件 BYPASS；③[3e] 活体图转储；④[5d] 解码行；⑤**ShotTag 拍照标记**——每个裁决行前打印 `---------- PHOTO: [xx] ... ----------`（用户反馈：照片里找裁决行太费劲）；⑥END 页 tee 文字修正（EBS flush 已于 iter3.30-fix2 移除）。
 - 阶段 3 参考调研归档：`docs/stage3-windows-plan.md`（rm9/giulia/SharkyWoA/uefi-caihong 参考地图、驱动清单、ACPI 批 2 计划、rm9 安全教训 BINDING、部署管线）。
 
+## §AM 活体轮 23（run#67 / 04d78d1，2026-12-20 夜）——**[5c] Sec 快照活体成功，SMMU 嫌疑实锤**；iter3.32 全 bypass 终态
+
+- **ShotTag 拍照标记系统上线生效**（用户照片直接定位到 [5b]/[5c]/[5d] 页）。
+- **[5c] Sec 快照（地面真值，DXE 读 SMMU 会总线异常故只能 Sec 采）**：
+  - `ID0=0x4C017E6B NumSmrg=0x6B NumCB=0x47`
+  - **PRE（ABL 态）：validSMRs=6，SIDs = 0x60(UFS!) 0x540(SD) 0x80(CAM) 0x40(USB) 0x1C00(MDP) 0x480；S2CR[0]=0x00000000（type 0=S2 翻译，CB0）——UFS 流在 ABL 期是 ATTACHED 的（S2 翻译，ABL 页表 IPA 受限 → >4GB fault）**
+  - **POST（detach 后）：validSMRs=1（仅跳过的 MDP 存活 ✓ detach 执行成功），S2CR[0]=0x00020000（type 2=FAULT）——未命中流默认项被 detach 写成 FAULT → UFS(0x60) detach 后未命中 → 任何 DMA fault → ScsiDiskRead10 Check Condition → 0xc0000085/0xc0000185 家族。实锤。**
+  - iter3.31 的条件 BYPASS 未触发：SMR[0] 仍有效（跳过的 MDP 条目恰在 index 0 且 mask=0x2，"SMR[0] 无效才写"守卫为假）。
+- **[5b] 复显**：`CAP=0xF5C7031F As64=1` ✓。
+- **[5d]**：`decode: IS=0x1 IE=0x0 HCS=0x10F HCE=0x1`——**IS=1 sticky 中断至今 pending＝bootmgr 时代 UIC 错误的物证**；窗口转储全 64 字在 CHDD/ESP 日志。
+- 巡游其余：`CaiHongSpmiKeys: PON APID=533 GPIO6 APID=559` ✓ 键驱动活；ConvertPages 低段告警良性；SecurityLock/PrepareRfsProtection 良性；AcpiPlatform 自卸载良性。
+- **未拍页**：[3d] conv 行与 [3e] 活体图页本轮未入镜（conv=3MB 之谜待续——下轮请拍 `PHOTO: [3e] LIVE MAP` 页；ESP `\caihong-log.txt` 亦有全文但 Android 无 root 不可直接拉取）。
+- **iter3.32（run#68）**：Sec 终态改**无条件全 bypass**——S2CR[0]=BYPASS(0x10000) + 清全部 SMR valid 位（含跳过的 MDP；display 随之 identity，splash 已在 Sec 前结束且帧缓冲物理即 identity，安全）。UFS→未命中→BYPASS→identity DMA，配合 As64=1，bootmgr 的 >4GB wim 读应清除 Check Condition。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
