@@ -158,6 +158,7 @@
   MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
   caihongPkg/Drivers/CaiHongUfsHc/CaiHongUfsHc.inf
   caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
+  caihongPkg/Drivers/FdtDxe/FdtDxe.inf
   caihongPkg/Sec/Sec.inf
   # 板级 Sec 的 LZMA 强制链接（上游 SiliciumPkg.dsc.inc [Components] 同机制）：
   #   SiliciumPkg/Sec/Sec.inf { <LibraryClasses>
