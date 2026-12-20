@@ -46,7 +46,13 @@
 #include <Library/BaseMemoryLib.h>
 
 #define CH_SMMU_BASE        0x15000000ULL
-#define CH_SMMU_CB0         (CH_SMMU_BASE + 0x8000)  // SMMUv2 CBn base 0x8000 + n*0x100
+// iter3.38 修正（run#73 裁决：PC 0xA710225C 同步外部异常 = 探针首条
+//   MmioRead32 即 SLVERR）：CB0 旧值 0x1508000 落在 GR0 全局区内。SMMUv2
+//   布局按上游 arm-smmu.c（Linux master 实拉验证）：ARM_SMMU_CB(s,n) =
+//   smmu->numpage + n，numpage = reg[0] size 且须 = 2*numcb*0x1000，即 CB
+//   区从 reg[0] 结尾才开始。本机 DT apps-smmu@15000000 reg[0] =
+//   0x15000000/0x100000 => numcb=128，CB0 = 0x15100000，stride 0x1000。
+#define CH_SMMU_CB0         (CH_SMMU_BASE + 0x100000)  // CBn = base + reg0size + n*0x1000
 #define CH_STASH_BASE       0x81CE4000ULL   // UEFI_Log row (Reserv, never wiped)
 #define CH_STASH_OFF        0x8000          // top half of the 64KB row (CHLG uses base)
 #define CH_STASH            (CH_STASH_BASE + CH_STASH_OFF)
@@ -132,25 +138,45 @@ PlatformInitialize (VOID)
   ChStashSids (0x28);
 
   // iter3.37 探针：ABL 的 UFS context bank（S2CR[0]=0 → CB0）配置 + L1 页表
-  //   走查——为 iter3.38（给 ABL L1 表打 >4GB identity 1GB-block 补丁）取证。
+  //   走查——为 iter3.39（给 ABL L1 表打 >4GB identity 1GB-block 补丁）取证。
   //   stash v3：+0xE0 CR / +0xE4 TCR / +0xE8 TTBR0(64bit lo/hi) /
-  //   +0x100 L1 entries 0..63（各 8B，lo/hi 分存）。
+  //   +0x100 L1 entries 0..63（各 8B，lo/hi 分存）/ +0xDC 标记：
+  //   bit0=CR 读到、bit1=TTBR 读到、bit2=L1 sanity 过、bit3=L1 walk 完成。
+  //   iter3.38 修正：CB0 = 0x15100000（见宏注释）；TTBR0 拆两次 32 位读
+  //   （TTBR0 是 32 位寄存器，64 位读跨进 TTBR1 混入高位）；L1 基址 sanity
+  //   （4KB 对齐 + DRAM 窗口 0x80000000-0xD3A00000 或 >4GB RAM）。
   {
+    UINT32 TtbrLo, TtbrHi;
     UINT64 Ttbr;
     UINT32 E;
+    UINT32 Flags = 0;
     ChStashPut (0xE0, MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x00)));   // CB0_CR
     ChStashPut (0xE4, MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x30)));   // CB0_TCR
-    Ttbr = MmioRead64 ((UINTN)(CH_SMMU_CB0 + 0x20));               // CB0_TTBR0
-    ChStashPut (0xE8, (UINT32)Ttbr);
-    ChStashPut (0xEC, (UINT32)(Ttbr >> 32));
-    if ((Ttbr & ~0xFFFFULL) != 0) {
-      volatile UINT64 *L1 = (volatile UINT64 *)(UINTN)(Ttbr & 0xFFFFFFFFFFFFC000ULL);
-      for (E = 0; E < 64; E++) {
-        UINT64 V = L1[E];
-        ChStashPut (0x100 + E * 8,     (UINT32)V);
-        ChStashPut (0x100 + E * 8 + 4, (UINT32)(V >> 32));
+    Flags |= 1;
+    TtbrLo = MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x20));             // CB0_TTBR0
+    TtbrHi = MmioRead32 ((UINTN)(CH_SMMU_CB0 + 0x24));
+    Ttbr = ((UINT64)TtbrHi << 32) | TtbrLo;
+    ChStashPut (0xE8, TtbrLo);
+    ChStashPut (0xEC, TtbrHi);
+    Flags |= 2;
+    {
+      UINT64 L1Base = Ttbr & 0xFFFFFFFFFFFFC000ULL;
+      BOOLEAN Sane =
+        (TtbrLo & 0x3F) == 0 &&
+        ((L1Base >= 0x80000000ULL && L1Base < 0xD3A00000ULL) ||
+         (L1Base >= 0x880000000ULL && L1Base < 0xBFFFFFFFFFULL));
+      if (Sane) {
+        volatile UINT64 *L1 = (volatile UINT64 *)(UINTN)L1Base;
+        Flags |= 4;
+        for (E = 0; E < 64; E++) {
+          UINT64 V = L1[E];
+          ChStashPut (0x100 + E * 8,     (UINT32)V);
+          ChStashPut (0x100 + E * 8 + 4, (UINT32)(V >> 32));
+        }
+        Flags |= 8;
       }
     }
+    ChStashPut (0xDC, Flags);
   }
 
   // ---- detach (identical to run#67: FAULT + invalidate non-display,

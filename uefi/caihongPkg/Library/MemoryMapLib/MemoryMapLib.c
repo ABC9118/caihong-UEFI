@@ -118,7 +118,7 @@ gMemoryDescriptor[] = {
   //   仍 0xc0000017 → **bootmgr 需单块连续 ≥ wim（~1.3GB）**。sub-4GB 物理布局
   //   （PIL/TZApps/Display 横亘）撑不出 >704MB 连续块 → 高段 12.6GB 连续块是
   //   唯一来源。代价 = bootmgr ramdisk 会落 4GB+ → UFS identity DMA 过不了
-  //   → 预期复发 Check Condition → iter3.38 给 UFS CB0 打 S2 L1 补丁（见
+  //   → 预期复发 Check Condition → iter3.39 给 UFS CB0 打 S2 L1 补丁（见
   //   PlatformSec.c 探针）。MMU 映射不变。
   {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
   {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
