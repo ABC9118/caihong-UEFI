@@ -69,6 +69,26 @@ log "applying the LZMA scratch fix to the pinned Mu_Basecore"
 cp -f "$REPO_ROOT/uefi/scripts/patched/LzmaDecompress.c" \
   "Mu_Basecore/MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaDecompress.c"
 
+log "correcting the SM8650 ACTLR_EL1 errata flag (giulia-proven multicore fix)"
+# LanaiPkg.dsc.inc inherits HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=1 from the
+# SM8635/Lahaina table set. SM8650 has no such errata: the =1 patch rewrites
+# every winload/kernel `mrs x?, actlr_el1` into `mov x?, #0`, clearing the
+# Cortex-A720/X4 SMP bit (ACTLR_EL1 bit6), so secondary cores boot without SMP
+# and the Windows boot hangs the moment more than one CPU starts (run#79 froze
+# right after winload's last "Lock Capsule Interface" message). Every newer
+# platform in this tree (Kaanapali/SM8750/Moorea/Napali) and giulia set 0.
+# Patch the source so the value is 0 at every consumption site regardless of
+# DSC !if parsing order.
+LANAI_DSC=Silicon/Qualcomm/LanaiPkg/LanaiPkg.dsc.inc
+if [ -f "$LANAI_DSC" ]; then
+  sed -i 's/^\([[:space:]]*HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA[[:space:]]*=[[:space:]]*\)1[[:space:]]*$/\10/' "$LANAI_DSC"
+  grep -q 'HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA *= *0' "$LANAI_DSC" \
+    && log "  ACTLR errata -> 0 OK" \
+    || log "  WARN: ACTLR errata line not found/changed"
+else
+  log "  WARN: $LANAI_DSC not present (path changed?)"
+fi
+
 log "installing the caihong diagnostic board package"
 # 先清目标再拷贝，避免本地重复运行时嵌套出 caihongPkg/caihongPkg
 rm -rf Platforms/OnePlus/caihongPkg

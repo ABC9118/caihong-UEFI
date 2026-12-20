@@ -40,6 +40,19 @@
 
 !include LanaiPkg/LanaiPkg.dsc.inc
 
+[Defines]
+  #
+  # iter3.42 (run#79 真机裁决 + giulia 同 SoC 实证)：SM8650 无 ACTLR_EL1 errata。
+  #   LanaiPkg.dsc.inc 从 SM8635/Lahaina 表集继承了 HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=1，
+  #   该 errata 把 winload/kernel 里每条 `mrs x?, actlr_el1` 改写成 `mov x?, #0`。
+  #   ACTLR_EL1 bit6 是 Cortex-A720/X4 的 SMP 使能位——强制读 0 会让次级核在无 SMP
+  #   状态下启动，Windows 一开多核就挂（run#79 正卡在 winload 末条 "Lock Capsule
+  #   Interface" 之后，即内核起第二核处）。giulia（同款 SM8650，PE→cmd）设 0；本树
+  #   所有新平台（Kaanapali/SM8750/Moorea/Napali）均为 0，仅 SM8635 家族为 1。
+  #   必须在 !include 之后覆盖（后声明者生效）。
+  #
+  HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA = 0
+
 [PcdsFixedAtBuild]
   #
   # ACPI 静态表存储文件 = caihongPkg/AcpiTables FILE_GUID（iter3.20）：
