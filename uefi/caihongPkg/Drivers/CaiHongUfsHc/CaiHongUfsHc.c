@@ -80,6 +80,37 @@
 
 #define CH_UFS_MAX_BUFS         64
 
+//
+// iter3.41 —— >4GB UFS DMA 规避（run#77/78 真机裁决）。
+//   事实链：boot.wim=906MB（ESP 实测），sub-4GB 最大连续块仅 704MB，装不下
+//   → bootmgr 必然把 ramdisk 分配到 4GB 以上；UFS 处于 apps_smmu bypass
+//   （identity）态，数据 buffer 走 PRDT 项寻址。低段（<4GB）读写全通（FAT
+//   挂载、命令描述符 UTRLBA/UTRLBAU 64 位正常），唯独 wim 数据落到 >4GB 时
+//   Check Condition（0xc0000185）→ 判定为 PRDT 数据地址高 32 位未被可靠使用
+//   （或该路径 NoC 限制）。
+//   修复：本适配器把所有 DMA 目标强制约束在 4GB 以下——common buffer（UTRD/
+//   命令描述符列表）直接分配 <4GB；数据 buffer 若 ≥4GB 则用 <4GB bounce 中转，
+//   由 CPU 负责 >4GB 段的搬运（CPU 经 MMU 访问高内存无碍）。不依赖 Mu_Basecore
+//   打补丁、不碰 SMMU 页表，对"PRDT 截断"与"NoC 32 位"两种真因都成立。
+//   代价：wim 读取多一次 CPU 拷贝（数百 MB，秒级），boot 阶段可接受。
+//
+#define CH_DMA_4G_LIMIT         0x100000000ULL
+
+STATIC EFI_STATUS
+ChUfsAllocBelow4G (
+  IN  EFI_MEMORY_TYPE       MemoryType,
+  IN  UINTN                 Pages,
+  OUT EFI_PHYSICAL_ADDRESS *Address
+  )
+{
+  EFI_PHYSICAL_ADDRESS  Top = CH_DMA_4G_LIMIT - 1;
+  EFI_STATUS            Status;
+
+  Status = gBS->AllocatePages (AllocateMaxAddress, MemoryType, Pages, &Top);
+  *Address = Top;
+  return Status;
+}
+
 STATIC BOOLEAN mChUfsInitialized  = FALSE;
 STATIC BOOLEAN mChUfsAhbModified  = FALSE;
 STATIC UINT32  mChUfsSavedAhb     = 0;
@@ -172,7 +203,9 @@ ChUfsAllocateBuffer (
   if (HostAddress == NULL) {
     return EFI_INVALID_PARAMETER;
   }
-  Status = gBS->AllocatePages (AllocateAnyPages, MemoryType, Pages, &Addr);
+  // iter3.41: UTRD / command-descriptor common buffers must be <4GB so the
+  //   controller's PRDT/list DMA never needs a >4GB data address.
+  Status = ChUfsAllocBelow4G (MemoryType, Pages, &Addr);
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -236,29 +269,49 @@ ChUfsMap (
   M->Bytes = *NumberOfBytes;
   M->BounceBuf = NULL;
   M->BouncePages = 0;
-  if (Operation == EdkiiUfsHcOperationBusMasterWrite) {
-    if ((((UINTN)HostAddress | *NumberOfBytes) & 63U) != 0) {
+
+  // iter3.41: bounce any DMA buffer that is unaligned OR reaches at/above 4GB.
+  //   The bounce itself is allocated below 4GB so the controller's PRDT data
+  //   address never exceeds 32 bits. CPU moves data to/from the (possibly
+  //   >4GB) caller buffer. CommonBuffer (command descriptors) is already
+  //   <4GB via ChUfsAllocateBuffer and must NOT be bounced (device writes the
+  //   response in place).
+  {
+    BOOLEAN  Unaligned = (((UINTN)HostAddress | *NumberOfBytes) & 63U) != 0;
+    BOOLEAN  Above4G   = ((UINT64)(UINTN)HostAddress + *NumberOfBytes) > CH_DMA_4G_LIMIT;
+    BOOLEAN  NeedBounce = (Operation != EdkiiUfsHcOperationBusMasterCommonBuffer) &&
+                          (Unaligned || Above4G);
+
+    if (NeedBounce) {
       EFI_PHYSICAL_ADDRESS BouncePhys = 0;
       UINTN Pages = EFI_SIZE_TO_PAGES (*NumberOfBytes);
       if (Pages == 0) {
         Pages = 1;
       }
-      if (EFI_ERROR (gBS->AllocatePages (AllocateAnyPages, EfiBootServicesData, Pages, &BouncePhys))) {
+      if (EFI_ERROR (ChUfsAllocBelow4G (EfiBootServicesData, Pages, &BouncePhys))) {
         FreePool (M);
         return EFI_OUT_OF_RESOURCES;
       }
-      M->BounceBuf = (VOID *)(UINTN)BouncePhys;
+      M->BounceBuf   = (VOID *)(UINTN)BouncePhys;
       M->BouncePages = Pages;
-      ZeroMem (M->BounceBuf, EFI_PAGES_TO_SIZE (Pages));
-      WriteBackInvalidateDataCacheRange (M->BounceBuf, EFI_PAGES_TO_SIZE (Pages));
       *DeviceAddress = BouncePhys;
-    } else {
+      if (Operation == EdkiiUfsHcOperationBusMasterRead) {
+        // Device reads FROM memory: stage caller data into the bounce now.
+        CopyMem (M->BounceBuf, HostAddress, *NumberOfBytes);
+        WriteBackDataCacheRange (M->BounceBuf, EFI_PAGES_TO_SIZE (Pages));
+      } else {
+        // Device writes TO memory: clean the bounce, copy back at Unmap.
+        ZeroMem (M->BounceBuf, EFI_PAGES_TO_SIZE (Pages));
+        WriteBackInvalidateDataCacheRange (M->BounceBuf, EFI_PAGES_TO_SIZE (Pages));
+      }
+    } else if (Operation == EdkiiUfsHcOperationBusMasterWrite) {
       WriteBackInvalidateDataCacheRange (HostAddress, *NumberOfBytes);
       *DeviceAddress = (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress;
+    } else {
+      // BusMasterRead / CommonBuffer, already <4GB and aligned: identity.
+      WriteBackDataCacheRange (HostAddress, *NumberOfBytes);
+      *DeviceAddress = (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress;
     }
-  } else {
-    WriteBackDataCacheRange (HostAddress, *NumberOfBytes);
-    *DeviceAddress = (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress;
   }
   __asm__ volatile ("dsb sy" ::: "memory");
   *Mapping = M;
@@ -275,9 +328,13 @@ ChUfsUnmap (
   (VOID)This;
   if (M != NULL) {
     if (M->BounceBuf != NULL) {
-      InvalidateDataCacheRange (M->BounceBuf, EFI_PAGES_TO_SIZE (M->BouncePages));
-      __asm__ volatile ("dsb sy" ::: "memory");
-      CopyMem (M->HostAddress, M->BounceBuf, M->Bytes);
+      if (M->Op == EdkiiUfsHcOperationBusMasterWrite) {
+        // Device wrote into the bounce: invalidate then copy back to caller
+        //   buffer (which may be >4GB; CPU handles it).
+        InvalidateDataCacheRange (M->BounceBuf, EFI_PAGES_TO_SIZE (M->BouncePages));
+        __asm__ volatile ("dsb sy" ::: "memory");
+        CopyMem (M->HostAddress, M->BounceBuf, M->Bytes);
+      }
       gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)M->BounceBuf, M->BouncePages);
     } else if (M->Op == EdkiiUfsHcOperationBusMasterWrite ||
                M->Op == EdkiiUfsHcOperationBusMasterCommonBuffer) {
