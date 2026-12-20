@@ -157,12 +157,16 @@
   caihongPkg/Sec/Sec.inf {
     <LibraryClasses>
       NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
-      # iter3.29（run#61 活体即刻崩至 900E DLOAD 的分摊裁决）：暂时回退
-      # PlatformSecLib 重绑——run#61 相对 run#59 的功能差异只有 Sec 流表
-      # 重绑（x0 封顶与 [5b]/[5c] 都在 DXE 且只读安全窗口），它是头号嫌疑。
-      # 板级实例保留在仓（Waipio 0x28xx 流表），待 SM8650 SMR 实况经 [5c]
-      # 扩展扫描核实后再启用。花屏（显示流被 detach）暂容忍——外观问题。
-      # PlatformSecLib|caihongPkg/Library/PlatformSecLib/PlatformSecLib.inf
+      # iter3.30 重绑板级实例（run#62 后的定案）：
+      #   - 跳过表改回 Lanai 原表 {0x1C00,0x1C01,0x1C04,0x1C06}——主线
+      #     sm8650.dtsi 实证 0x1c00=MDP 显示流（Waipio 0x28xx 在 SM8650
+      #     上一个都不存在，iter3.28 移植错误＝run#61 花屏/900E 根因）；
+      #     上游 giuliaPkg 亦原样绑定 Lanai 共享实例。
+      #   - 新增 Sec 阶段 SMMU 快照（detach 前后 validSMRs/S2CR 类型/
+      #     UFS 0x60 与 MDP 0x1c00 的 S2CR）写入 CHDD 导出区顶部
+      #     （magic CHSM）——run#62 实证 DXE 读 SMMU 寄存器总线异常，
+      #     地面真值只能在 Sec 采集，DXE 只打印快照（[5c]）。
+      PlatformSecLib|caihongPkg/Library/PlatformSecLib/PlatformSecLib.inf
   }
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：

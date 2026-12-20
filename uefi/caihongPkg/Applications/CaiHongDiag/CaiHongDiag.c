@@ -51,6 +51,7 @@
 #include <Library/DebugLib.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/AcpiTable.h>
+#include <Protocol/SimpleFileSystem.h>
 
 //
 // 上游板级库头（Mu-Silicium 树内：SiliciumPkg/Include/Library/MemoryMapLib.h、
@@ -66,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage2-iter3.29"
+#define DIAG_VERSION  "3.1-stage2-iter3.30"
 
 //
 // 导出区（证据 dt-live）：
@@ -157,12 +158,21 @@ STATIC CONST REG_WINDOW mPeriphWindows[] = {
   { "PERIPH WINDOWS DEFERRED (pending live decode verify)", 0, 0, "iter3.6-deferred" },
 };
 
+// [5d] UFS HC 窗口（iter3.30）：sticky 错误码保留 bootmgr Check Condition 现场。
+STATIC CONST REG_WINDOW mUfsHcWindow = {
+  "UFS HC @0x01D84000", 0x01D84000, 0x100,
+  "dt-live + DXE live (CaiHongUfsHc/UfsPassThruDxe active)"
+};
+
 STATIC UINT8  *mLogCursor;
 STATIC UINT8  *mLogEnd;
 STATIC UINTN   mLogTotal;
 STATIC UINTN   mLine;
 STATIC EFI_EVENT mEodEvent;
 STATIC EFI_EVENT mRtbEvent;
+STATIC EFI_EVENT mTimerEvent;
+STATIC EFI_EVENT mEbsEvent;
+STATIC BOOLEAN   mFlushing;
 
 //
 // 32 位十六进制格式化（不依赖 Print 的 %x 位宽行为，AARCH64 上 %x 为 UINTN）。
@@ -581,6 +591,7 @@ EodAcpiCheck (
   LogAscii("== EoD ACPI recheck ==\n");
   ReportAcpiConfigTable(L"[3c@EoD]");
   ReportMemoryView(L"[3d@EoD]");
+  FlushLogToFile ();
 }
 
 //
@@ -611,6 +622,101 @@ RtbMatCheck (
       break;
     }
   }
+  FlushLogToFile ();
+}
+
+//
+// iter3.30：巡游日志 tee 到 ESP（giulia LogToFileDxe 同款思路，适配本模块
+//   CHDD 缓冲）。此后巡游地面真值可脱机读取（\caihong-log.txt），不再依赖
+//   拍照；蓝屏/黑屏后的 bootmgr 时代文本也保留在屏幕上最后一次 flush 为止。
+//   触发点：2s 定时器（BDS 连盘后增量落盘）+ EoD + RTB + EBS + 巡游结束。
+//
+STATIC
+EFI_STATUS
+FindEspVolume (OUT EFI_FILE_PROTOCOL **Root)
+{
+  EFI_STATUS                   Status;
+  UINTN                        HandleCount, i, m;
+  EFI_HANDLE                   *Handles = NULL;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL            *RootDir, *File;
+  CONST CHAR16                 *Markers[2] = {
+    L"\\EFI\\BOOT\\BOOTAA64.EFI",
+    L"\\EFI\\Microsoft\\Boot\\BCD"
+  };
+
+  *Root = NULL;
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid,
+                                    NULL, &HandleCount, &Handles);
+  if (EFI_ERROR (Status)) { return Status; }
+
+  for (i = 0; i < HandleCount; i++) {
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiSimpleFileSystemProtocolGuid,
+                                        (VOID **)&Fs))) {
+      continue;
+    }
+    Status = Fs->OpenVolume (Fs, &RootDir);
+    if (EFI_ERROR (Status)) { continue; }
+    for (m = 0; m < 2; m++) {
+      Status = RootDir->Open (RootDir, &File, Markers[m], EFI_FILE_MODE_READ, 0);
+      if (!EFI_ERROR (Status)) {
+        File->Close (File);
+        *Root = RootDir;
+        FreePool (Handles);
+        return EFI_SUCCESS;
+      }
+    }
+    RootDir->Close (RootDir);
+  }
+  FreePool (Handles);
+  return EFI_NOT_FOUND;
+}
+
+STATIC
+VOID
+FlushLogToFile (VOID)
+{
+  EFI_STATUS        Status;
+  EFI_FILE_PROTOCOL *Root, *File;
+  UINTN             Length;
+
+  if (mFlushing || ExportBase == 0 || mLogCursor == NULL || mLogTotal == 0) {
+    return;
+  }
+  mFlushing = TRUE;
+  Status = FindEspVolume (&Root);
+  if (!EFI_ERROR (Status)) {
+    Status = Root->Open (Root, &File, L"\\caihong-log.txt",
+                         EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
+    if (!EFI_ERROR (Status)) {
+      File->SetPosition (File, 0);
+      Length = mLogTotal;
+      Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
+      File->Flush (File);
+      File->Close (File);
+      LogAscii("log tee: flushed to ESP \\caihong-log.txt\n");
+    }
+    Root->Close (Root);
+  }
+  mFlushing = FALSE;
+}
+
+STATIC
+VOID
+EFIAPI
+OnTimerFlush (IN EFI_EVENT Event, IN VOID *Context)
+{
+  (VOID)Event; (VOID)Context;
+  FlushLogToFile ();
+}
+
+STATIC
+VOID
+EFIAPI
+OnEbsFlush (IN EFI_EVENT Event, IN VOID *Context)
+{
+  (VOID)Event; (VOID)Context;
+  FlushLogToFile ();
 }
 
 EFI_STATUS
@@ -950,6 +1056,13 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   (VOID)gBS->CreateEventEx(EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
                            RtbMatCheck, NULL,
                            &gEfiEventReadyToBootGuid, &mRtbEvent);
+  // iter3.30 日志 tee：2s 定时器增量落盘 + EBS 最后一次落盘。
+  (VOID)gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
+                          OnTimerFlush, NULL, &mTimerEvent);
+  (VOID)gBS->SetTimer (mTimerEvent, TimerPeriodic, 20000000ULL);
+  (VOID)gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK,
+                            OnEbsFlush, NULL,
+                            &gEfiEventExitBootServicesGuid, &mEbsEvent);
 
   // ---------- 4. 定位导出区 ----------
   Disp = FindRegion("Display_Reserved");
@@ -1007,29 +1120,89 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     LogAscii((UfsCap & BIT24) != 0 ? "  As64=1\n" : "  As64=0 FORBIDDEN\n");
   }
   {
-    // [5c] apps_smmu 状态（iter3.28）：裁决 Sec 的 ArmSmmuDetach 是否执行且
-    // 存续——valid SMR>0 且残留 attach 即 >4GB DMA fault（Check Condition）
-    // 根因。窗口安全：Sec PlatformInitialize 已对同一基址成功 MMIO。
-    UINTN  SmmuBase = 0x15000000;
-    UINT32 Id0 = Rd32 (SmmuBase + 0x20);
-    UINTN  NumSmrg = Id0 & 0xFF;
-    UINTN  Valid = 0, s;
-    // iter3.29 守卫：ID0=0xFFFFFFFF＝读回全 F（时钟/上电异常），跳过扫描。
-    if (Id0 == 0xFFFFFFFF) { NumSmrg = 0; }
-    if (NumSmrg > 64) { NumSmrg = 64; }
-    for (s = 0; s < NumSmrg; s++) {
-      if ((Rd32 (SmmuBase + 0x800 + (s << 2)) & BIT31) != 0) { Valid++; }
+    // [5c] SMMU 地面真值＝Sec 阶段快照（iter3.30）。
+    //   run#62 实证：DXE 阶段读 apps_smmu（0x15000000）触发同步外部异常
+    //   （ESR EC=0x25 ISS DFSC=0x10，FAR=0x10500890）——Sec 之后 SMMU 时钟
+    //   被门控，DXE MMIO 不可读。故 detach 前后快照由板级 PlatformSecLib 在
+    //   Sec 写入 CHDD 导出区顶部（magic "CHSM"），此处只打印 RAM 快照：
+    //   pre/post validSMRs、S2CR[0]（未命中流默认项）、UFS(0x60)/MDP(0x1c00)
+    //   各自 S2CR 类型——直接裁决 >4GB DMA 的 SMMU 嫌疑。
+    UINTN   Stash = ExportBase + EXPORT_FB_LIMIT - 0x1000;
+    UINT32 *St;
+    Line(L"[5c] SMMU state (Sec stash; DXE MMIO faults)\n");
+    LogAscii("[5c] SMMU Sec stash\n");
+    if (ExportBase != 0 && *(volatile UINT32 *)(UINTN)Stash == 0x4D534843ULL) {
+      St = (UINT32 *)(UINTN)Stash;
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  ID0=");
+      FmtHex32(Hex, St[2]);   StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" NumSmrg=");
+      FmtHex32(Hex, St[5] & 0xFF); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" NumCB=");
+      FmtHex32(Hex, St[3] & 0xFF); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  ID0="); LogHex32(St[2]);
+      LogAscii(" NumSmrg="); LogHex32(St[5] & 0xFF);
+      LogAscii(" NumCB="); LogHex32(St[3] & 0xFF); LogAscii("\n");
+      // pre: St[6]=valid St[7]=S2CR0 St[8]=UFS St[9]=MDP；post: 26/27/28/29
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  PRE  validSMRs=");
+      FmtHex32(Hex, St[6]);  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" S2CR0=");
+      FmtHex32(Hex, St[7]);  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" UFS=");
+      FmtHex32(Hex, St[8]);  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" MDP=");
+      FmtHex32(Hex, St[9]);  StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  POST validSMRs=");
+      FmtHex32(Hex, St[26]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" S2CR0=");
+      FmtHex32(Hex, St[27]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" UFS=");
+      FmtHex32(Hex, St[28]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" MDP=");
+      FmtHex32(Hex, St[29]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  PRE valid="); LogHex32(St[6]);
+      LogAscii(" S2CR0="); LogHex32(St[7]);
+      LogAscii(" UFS="); LogHex32(St[8]);
+      LogAscii(" MDP="); LogHex32(St[9]); LogAscii("\n");
+      LogAscii("  POST valid="); LogHex32(St[26]);
+      LogAscii(" S2CR0="); LogHex32(St[27]);
+      LogAscii(" UFS="); LogHex32(St[28]);
+      LogAscii(" MDP="); LogHex32(St[29]); LogAscii("\n");
+      // S2CR 类型解码：0=S2 翻译 1=BYPASS 2=FAULT；0xFFFFFFFF＝无该流 SMR
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  S2CR type: 0=S2 1=BYPASS 2=FAULT; UFS/MDP=FFFFFFFF means no SMR\n");
+      Line(Tmp);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  PRE SIDs:");
+      for (i = 0; i < 8; i++) {
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+        FmtHex32(Hex, St[10 + i]);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 2);
+      }
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  PRE SIDs:");
+      for (i = 0; i < 8; i++) { LogAscii(" "); LogHex32(St[10 + i]); }
+      LogAscii("\n");
+    } else {
+      Line(L"  stash ABSENT (CHSM magic not found - Sec stash not written)\n");
+      LogAscii("  stash ABSENT\n");
     }
-    Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"[5c] SMMU@0x15000000 ID0=");
-    FmtHex32(Hex, Id0);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" validSMRs=");
-    FmtHex32(Hex, (UINT32)Valid);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex + 6);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" (0=detached)\n");
-    Line(Tmp);
-    LogAscii("[5c] SMMU state\n");
+  }
+  {
+    // [5d] UFS HC 寄存器窗口（iter3.30）：sticky 错误码（UECDL/UECDME/UECDB/
+    //   UECRD 等）保留 bootmgr 时代 ScsiDiskRead10: Check Condition 的现场。
+    //   窗口双证：dt-live（ufshc@1d84000）+ DXE 活体（CaiHongUfsHc 与
+    //   UfsPassThruDxe 全程 MMIO 该基址，FAT 挂载成功即证）。
+    DumpWindow(&mUfsHcWindow);
   }
   PageMaybe();
 
@@ -1064,12 +1237,14 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     Line(L" bytes)\n");
   }
   Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
+  Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB + EBS flush)\n");
   Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
   Line(L"  this driver is read-only; no register was written.\n");
 
   if (mLogCursor != NULL) {
     LogAscii("END\n");
   }
+  FlushLogToFile ();
 
   return EFI_SUCCESS;
 }

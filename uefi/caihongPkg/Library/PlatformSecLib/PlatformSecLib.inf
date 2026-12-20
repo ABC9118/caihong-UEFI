@@ -30,3 +30,5 @@
 
 [LibraryClasses]
   ArmSmmuDetachLib
+  IoLib
+  BaseMemoryLib
