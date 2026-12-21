@@ -1,35 +1,38 @@
 @echo off
 rem ============================================================================
 rem  chprobe build - minimal KMDF ARM64 kernel driver (mirrors rm9 rm9hid raw cl/link).
-rem  Auto-discovers WDK version, KMDF version, and VS via vswhere (works on GH runner
-rem  VS18 and local VS). Proves the write->sign->load->deploy loop + is the template
-rem  for every real peripheral driver. Needs: WDK (km headers/libs) + VS ARM64 build tools.
+rem  Auto-discovers WDK version, KMDF version, and VS via vswhere. Proves the
+rem  write->sign->load->deploy loop; template for every real peripheral driver.
+rem  Needs: WDK (km headers/libs) + VS ARM64 build tools.
+rem  NOTE: uses C:\PROGRA~2 (8.3 of "Program Files (x86)") so the parentheses do
+rem        not break the cmd `for /f`/`if` parser.
 rem ============================================================================
 setlocal enabledelayedexpansion
-set "W10=C:\Program Files (x86)\Windows Kits\10"
+set "W10=C:\PROGRA~2\Windows Kits\10"
 
 rem --- discover an SDK/WDK version that has km headers ---
 set "WV="
 for /f "delims=" %%v in ('dir /b /ad /o-n "%W10%\Include" 2^>nul') do (
   if not defined WV if exist "%W10%\Include\%%v\km\wdm.h" set "WV=%%v"
 )
-if not defined WV ( echo [ERR] WDK km headers not found under %W10% - install the WDK & exit /b 1 )
+if not defined WV ( echo [ERR] WDK km headers not found under %W10% - install WDK & exit /b 1 )
 
 rem --- discover a KMDF version dir for arm64 ---
 set "KV="
 for /f "delims=" %%k in ('dir /b /ad /o-n "%W10%\Lib\wdf\kmdf\arm64" 2^>nul') do ( if not defined KV set "KV=%%k" )
-if not defined KV ( echo [ERR] KMDF arm64 libs not found - install WDK with KMDF & exit /b 1 )
+if not defined KV ( echo [ERR] KMDF arm64 libs not found & exit /b 1 )
 for /f "tokens=1,2 delims=." %%a in ("%KV%") do ( set "KM=%%a" & set "Km=%%b" )
 echo [cfg] WDK=%WV% KMDF=%KV% (major=%KM% minor=%Km%)
 
-rem --- locate VS via vswhere ---
-set "VS="
-set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+rem --- locate VS via vswhere (path has no parens) ---
+set "VSWHERE=C:\PROGRA~2\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" ( echo [ERR] vswhere missing & exit /b 1 )
-for /f "delims=" %%p in ('"%VSWHERE%" -latest -products * -property installationPath 2^>nul') do ( if not defined VS set "VS=%%p" )
-if not defined VS ( echo [ERR] Visual Studio not found & exit /b 1 )
+"%VSWHERE%" -latest -products * -property installationPath > "%TEMP%\_vs.txt" 2>nul
+set "VS="
+set /p VS=<"%TEMP%\_vs.txt"
+if not defined VS ( echo [ERR] VS not found & exit /b 1 )
 set "VCVARS=%VS%\VC\Auxiliary\Build\vcvarsamd64_arm64.bat"
-if not exist "%VCVARS%" ( echo [ERR] %VCVARS% missing - install "C++ ARM64 build tools" & exit /b 1 )
+if not exist "%VCVARS%" ( echo [ERR] %VCVARS% missing - install VS "C++ ARM64 build tools" & exit /b 1 )
 call "%VCVARS%" >nul
 if errorlevel 1 ( echo [ERR] vcvars failed & exit /b 1 )
 
