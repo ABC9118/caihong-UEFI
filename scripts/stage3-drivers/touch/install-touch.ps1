@@ -27,10 +27,18 @@ Log "=== caihongtouch install (WinPE) $(Get-Date -Format s) ==="
 Log "esp=$esp src=$Src"
 
 # --- trust our test-signing cert (RAM registry -> re-done every boot) ---
+# Import-Certificate first: certutil.exe is not in every WinPE feature set.
 $cer = Join-Path $Src 'caihongtouch-test.cer'
 if (Test-Path $cer) {
-    Out2Log (cmd /c "certutil -addstore -f Root `"$cer`" 2>&1")
-    Out2Log (cmd /c "certutil -addstore -f TrustedPublisher `"$cer`" 2>&1")
+    foreach ($store in 'Root', 'TrustedPublisher') {
+        try {
+            Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" -ErrorAction Stop | Out-Null
+            Log "cert -> $store : ok (Import-Certificate)"
+        } catch {
+            Log "cert -> $store : Import-Certificate failed ($_); trying certutil"
+            Out2Log (cmd /c "certutil -addstore -f $store `"$cer`" 2>&1")
+        }
+    }
 } else { Log "WARN: $cer missing" }
 
 # --- BCD: testsigning / nointegritychecks (needed for the test-signed driver) ---
