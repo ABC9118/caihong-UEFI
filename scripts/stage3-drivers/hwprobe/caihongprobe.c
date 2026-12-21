@@ -99,13 +99,12 @@ static VOID LogReg(ULONG Off, ULONG Val)
   b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
   LogStr(b);
 }
-static VOID ProbeRegion(PREGION R)
+static VOID ProbeRegion(REGION *R)
 {
   PHYSICAL_ADDRESS pa;
   PVOID map = NULL;
   ULONG *offs = NULL;
   ULONG i;
-  char line[80];
 
   switch (R->Name[0]) {
     case 'G': if (R->Base == 0x03D00000ULL) offs = GpuOffs; else if (R->Base == 0x03D6A000ULL) offs = GmuOffs; else offs = NULL; break;
@@ -124,9 +123,7 @@ static VOID ProbeRegion(PREGION R)
     if (!map) { LogStr("  MmMapIoSpace FAILED\r\n"); return; }
     for (i = 0; i < R->Count; i++) {
       volatile ULONG *p = (volatile ULONG *)((PUCHAR)map + offs[i]);
-      ULONG v = *p;
-      sprintf_s(line, sizeof(line), "  +0x%04x = 0x%08x\r\n", offs[i], v);
-      LogStr(line);
+      LogReg(offs[i], *p);
     }
   } __except (EXCEPTION_EXECUTE_HANDLER) {
     LogStr("  FAULTED reading this region (clock domain off?) - continuing\r\n");
