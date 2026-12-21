@@ -1,0 +1,1229 @@
+﻿===== BASIC =====
+Mon Dec 21 22:07:12 CST 2026
+ 22:07:12 up 7 min,  0 users,  load average: 4.38, 4.31, 2.44
+OPD2513
+OPD2513_17.0.2.300(CN01)
+_b
+orange
+===== PARTITIONS by-name =====
+  
+-> /dev/block/sdd1 
+-> /dev/block/sdf1 
+-> /dev/block/sdf9 
+-> /dev/block/sde10 
+-> /dev/block/sde45 
+-> /dev/block/sde2 
+-> /dev/block/sde37 
+-> /dev/block/sde3 
+-> /dev/block/sde38 
+-> /dev/block/sdb5 
+-> /dev/block/sde90 
+-> /dev/block/sdc5 
+-> /dev/block/sde7 
+-> /dev/block/sde42 
+-> /dev/block/sde13 
+-> /dev/block/sde48 
+-> /dev/block/sdd2 
+-> /dev/block/sde83 
+-> /dev/block/sde22 
+-> /dev/block/sde57 
+-> /dev/block/sde33 
+-> /dev/block/sde67 
+-> /dev/block/sdd3 
+-> /dev/block/sde14 
+-> /dev/block/sde49 
+-> /dev/block/sde70 
+-> /dev/block/sdd6 
+-> /dev/block/sde71 
+-> /dev/block/sde89 
+-> /dev/block/sde11 
+-> /dev/block/sde46 
+-> /dev/block/sde17 
+-> /dev/block/sde52 
+-> /dev/block/sdd4 
+-> /dev/block/sdd7 
+-> /dev/block/sda15 
+-> /dev/block/sde23 
+-> /dev/block/sde58 
+-> /dev/block/sda5 
+-> /dev/block/sde5 
+-> /dev/block/sde40 
+-> /dev/block/sde19 
+-> /dev/block/sde54 
+-> /dev/block/sde32 
+-> /dev/block/sde66 
+-> /dev/block/sde12 
+-> /dev/block/sde47 
+-> /dev/block/sda4 
+-> /dev/block/sdc6 
+-> /dev/block/sde72 
+-> /dev/block/sde73 
+-> /dev/block/sde76 
+-> /dev/block/sde75 
+-> /dev/block/sde82 
+-> /dev/block/sde9 
+-> /dev/block/sde44 
+-> /dev/block/sde8 
+-> /dev/block/sde43 
+-> /dev/block/sda10 
+-> /dev/block/sda3 
+-> /dev/block/sde6 
+-> /dev/block/sde41 
+-> /dev/block/sda16 
+-> /dev/block/sdb4 
+-> /dev/block/sdc4 
+-> /dev/block/sdb3 
+-> /dev/block/sdc3 
+-> /dev/block/sdf7 
+-> /dev/block/sdf8 
+-> /dev/block/sdd5 
+-> /dev/block/sde27 
+-> /dev/block/sde61 
+-> /dev/block/sdf2 
+-> /dev/block/sdf3 
+-> /dev/block/sdf4 
+-> /dev/block/sdf5 
+-> /dev/block/sdf6 
+-> /dev/block/sdf10 
+-> /dev/block/sda2 
+-> /dev/block/sdf12 
+-> /dev/block/sdf13 
+-> /dev/block/sdf11 
+-> /dev/block/sde34 
+-> /dev/block/sde68 
+-> /dev/block/sde25 
+-> /dev/block/sde15 
+-> /dev/block/sde50 
+-> /dev/block/sde26 
+-> /dev/block/sde60 
+-> /dev/block/sda11 
+-> /dev/block/sde28 
+-> /dev/block/sde62 
+-> /dev/block/sde86 
+-> /dev/block/sde31 
+-> /dev/block/sde65 
+-> /dev/block/sda 
+-> /dev/block/sdb 
+-> /dev/block/sdc 
+-> /dev/block/sdd 
+-> /dev/block/sde 
+-> /dev/block/sdf 
+-> /dev/block/sde79 
+-> /dev/block/sde20 
+-> /dev/block/sde55 
+-> /dev/block/sde29 
+-> /dev/block/sde63 
+-> /dev/block/sda12 
+-> /dev/block/sde85 
+-> /dev/block/sde35 
+-> /dev/block/sde69 
+-> /dev/block/sda1 
+-> /dev/block/sde77 
+-> /dev/block/sda13 
+-> /dev/block/sde74 
+-> /dev/block/sde4 
+-> /dev/block/sde39 
+-> /dev/block/sde84 
+-> /dev/block/sde1 
+-> /dev/block/sde36 
+-> /dev/block/sde18 
+-> /dev/block/sde53 
+-> /dev/block/sde78 
+-> /dev/block/sda14 
+-> /dev/block/sde16 
+-> /dev/block/sde51 
+-> /dev/block/sda6 
+-> /dev/block/sda7 
+-> /dev/block/sda8 
+-> /dev/block/sda9 
+-> /dev/block/sde24 
+-> /dev/block/sde59 
+-> /dev/block/sde21 
+-> /dev/block/sde56 
+-> /dev/block/sde80 
+-> /dev/block/sde81 
+-> /dev/block/sda17 
+-> /dev/block/sdb1 
+-> /dev/block/sdc1 
+-> /dev/block/sdb2 
+-> /dev/block/sdc2 
+-> /dev/block/sde30 
+-> /dev/block/sde64 
+-> /dev/block/sde88 
+-> /dev/block/sde87 
+===== BLKID =====
+/dev/block/sda10: TYPE="f2fs" 
+/dev/block/sda2: UUID="efed64c2-a967-4257-912b-00a4c7a09174" TYPE="ext4" 
+/dev/block/sde11: UUID="e7d27076-5806-4c02-a87f-2ae5983636e2" TYPE="ext4" 
+/dev/block/sde25: SEC_TYPE="msdos" UUID="7720-1ED8" TYPE="vfat" 
+/dev/block/sde41: SEC_TYPE="msdos" UUID="00BC-614E" TYPE="vfat" 
+/dev/block/sde42: SEC_TYPE="msdos" UUID="00BC-614E" TYPE="vfat" 
+/dev/block/sde46: UUID="e7d27076-5806-4c02-a87f-2ae5983636e2" TYPE="ext4" 
+/dev/block/sde6: SEC_TYPE="msdos" UUID="00BC-614E" TYPE="vfat" 
+/dev/block/sde75: SEC_TYPE="msdos" LABEL="LOGFS" UUID="D273-55EA" TYPE="vfat" 
+/dev/block/sde7: SEC_TYPE="msdos" UUID="00BC-614E" TYPE="vfat" 
+/dev/block/sde85: SEC_TYPE="msdos" UUID="7F86-1ED8" TYPE="vfat" 
+/dev/block/sdf3: LABEL="opporeserve2" UUID="62e0cd6f-2d85-408e-9f6d-dc09a11f029e" TYPE="ext4" 
+/dev/block/sdf9: LABEL="OPPO DRIVER" TYPE="iso9660" 
+===== sda sizes (MB) =====
+sda1 0MB
+sda10 64MB
+sda11 256MB
+sda12 32MB
+sda13 14336MB
+sda14 314204MB
+sda15 1024MB
+sda16 16MB
+sda17 153250MB
+sda2 32MB
+sda3 1MB
+sda4 0MB
+sda5 0MB
+sda6 0MB
+sda7 0MB
+sda8 0MB
+sda9 0MB
+===== sda17 first bytes =====
+000000 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+*
+===== DT soc nodes =====
+#address-cells
+#size-cells
+adsp-sleepmon
+apps-smmu@15000000
+audio_etm0
+bamdma@6C04000
+bcm_voter@0
+bcm_voter@1
+bootloader_log
+bt_kiwi
+cache-controller@25000000
+clock-controller@100000
+clock-controller@1f40000
+clock-controller@3d90000
+clock-controller@aaf0000
+clock-controller@ade0000
+clock-controller@af00000
+clocks
+cluster-device
+compatible
+cpu-pmu
+cpuss-sleep-stats@17800054
+cpusys-vm-shmem-access
+crm@1d01000
+crm@add7000
+csr@10001000
+csr@10b11000
+cti@10010000
+cti@10802000
+cti@1080b000
+cti@10813000
+cti@10831000
+cti@10845000
+cti@10901000
+cti@10961000
+cti@10962000
+cti@10985000
+cti@1098b000
+cti@10b00000
+cti@10b21000
+cti@10b31000
+cti@10b41000
+cti@10b42000
+cti@10b4b000
+cti@10b51000
+cti@10c09000
+cti@10c15000
+cti@10c2a000
+cti@10c61000
+cti@10cc2000
+cti@10cc3000
+cti@10cd1000
+cti@10d02000
+cti@10d08000
+cti@10d11000
+cti@10d21000
+cti@10d31000
+cti@12010000
+cti@12020000
+cti@12030000
+cti@12040000
+cti@12050000
+cti@12060000
+cti@12070000
+cti@12080000
+cti@12230000
+cti@1382b000
+cti@1382e000
+cti@13863000
+cti@138e0000
+cti@138f0000
+cti@13900000
+dcc_v2@100ff000
+ddr-freq-table
+ddrqos-freq-table
+devinfo_caihong
+disp_rdump_region@d5100000
+dload_mode
+dma_dev
+dmesg-dump
+dsi_panel_pwr_supply
+dsi_panel_pwr_supply_avdd
+dsi_panel_pwr_supply_sim
+dsi_pll_codes
+dummy_replicator
+dummy_sink
+dump_device_info
+ete0
+ete1
+ete2
+ete3
+ete4
+ete5
+ete6
+ete7
+funnel@10041000
+funnel@10042000
+funnel@10045000
+funnel@10804000
+funnel@1080c000
+funnel@1080d000
+funnel@10832000
+funnel@10846000
+funnel@10902000
+funnel@10940000
+funnel@10963000
+funnel@10987000
+funnel@109c2000
+funnel@10b04000
+funnel@10b33000
+funnel@10b44000
+funnel@10b50000
+funnel@10c0a000
+funnel@10c14000
+funnel@10c2d000
+funnel@10c3c000
+funnel@10cc5000
+funnel@10d03000
+funnel@10d0a000
+funnel@10d22000
+funnel@10d32000
+funnel@13810000
+funnel_ete
+gh-rm-booster
+gh-secure-vm-loader@0
+gh-secure-vm-loader@1
+gh-secure-vm-loader@2
+gic-interrupt-router
+gladiator
+google,debug-kinfo
+gpio_keys
+hsphy@88e3000
+hwlock
+interconnect@0
+interconnect@1
+interconnect@1500000
+interconnect@1600000
+interconnect@1680000
+interconnect@16c0000
+interconnect@16e0000
+interconnect@1700000
+interconnect@1780000
+interconnect@24100000
+interconnect@320c0000
+interconnect@7400000
+interconnect@7430000
+interconnect@7e40000
+interrupt-controller@17100000
+interrupt-controller@b220000
+interrupt-parent
+iommu_test_device
+ipa
+ipcc-self-ping-adsp
+ipcc-self-ping-apss
+ipcc-self-ping-cdsp
+ipcc-self-ping-slpi
+ipclite
+kgsl-smmu@3da0000
+limits-stat
+llcc-freq-table
+llcc-pmu@24095000
+lpass_stm
+maxim_gauge
+mem_dump
+mini_dump_mode
+mmio-sram@17D09400
+modem2_etm0
+modem_diag
+modem_etm0
+msm_cdc_pinctrl@32
+name
+oem_vm_swiotlb
+oem_vm_vblk0_ring
+oem_vm_virt_be0@13
+oplus,adsp-voocphy
+oplus,audio-drv
+oplus,battery_log
+oplus,chg_recovery
+oplus,comm
+oplus,cpa
+oplus,dsi-display-dev
+oplus,f2fs
+oplus,mm_config
+oplus,mms_gauge
+oplus,mms_wired
+oplus,monitor
+oplus,plc_charge
+oplus,ufcs_charge
+oplus,ufcs_impedance_check
+oplus,ufcs_virtual_cp
+oplus,virtual_cp
+oplus,virtual_dpdm_switch
+oplus,virtual_ufcs
+oplus,vooc
+oplus,wired
+oplus-ocp-state-log
+oplus-omrg
+oplus-pmic-monitor-log
+oplus_chg_core
+oplus_dsi_panel_custom_pwr_supply
+oplus_kernel_state_monitor
+oplus_secure_common
+oplus_sensor
+pdc@b350000
+phandle
+pinctrl@f000000
+pmic-pon-log
+pogo_keyboard
+power-controller@c300000
+psci
+qcedev@1de0000
+qcom,audio-pkt-core-platform
+qcom,bps@ac2c000
+qcom,bwmon-ddr@24091000
+qcom,bwmon-llcc@240B7300
+qcom,c1dcvs
+qcom,cam-cdm-intf
+qcom,cam-cpas@ac13000
+qcom,cam-cre
+qcom,cam-i3c-id-table
+qcom,cam-icp
+qcom,cam-isp
+qcom,cam-jpeg
+qcom,cam-req-mgr
+qcom,cam-res-mgr
+qcom,cam-sync
+qcom,cam_smmu
+qcom,camera-flash1
+qcom,cc-debug
+qcom,cci0@ac15000
+qcom,cci1@ac16000
+qcom,cci2@ac17000
+qcom,chd
+qcom,cnss-kiwi@b0000000
+qcom,cpu-hotplug
+qcom,cpu-pause
+qcom,cpu-vendor-hooks
+qcom,cpu-voltage-cdev
+qcom,cpucp@17400000
+qcom,cpucp_log@d8140000
+qcom,cpufreq-cdev
+qcom,cpufreq-hw
+qcom,cpufreq-hw-debug
+qcom,cpufreq_stats
+qcom,cre@acfc000
+qcom,csid-lite0@acca000
+qcom,csid-lite1@accf000
+qcom,csid0@acb7000
+qcom,csid1@acb9000
+qcom,csid2@acbb000
+qcom,csiphy0@ace4000
+qcom,csiphy1@ace6000
+qcom,csiphy2@ace8000
+qcom,csiphy3@acea000
+qcom,csiphy4@acec000
+qcom,csiphy5@acee000
+qcom,cvp@ab00000
+qcom,dcvs
+qcom,ddr-cdev
+qcom,devfreq-cdev
+qcom,dma-heaps
+qcom,dp_display@ae154000
+qcom,dsi-display-primary
+qcom,dsi-display-secondary
+qcom,dynpf
+qcom,gdsc@117004
+qcom,gdsc@139004
+qcom,gdsc@150018
+qcom,gdsc@16b004
+qcom,gdsc@16c000
+qcom,gdsc@177004
+qcom,gdsc@17891000
+qcom,gdsc@18d004
+qcom,gdsc@18e000
+qcom,gdsc@19e000
+qcom,gdsc@1a3000
+qcom,gdsc@1a5004
+qcom,gdsc@1a600c
+qcom,gdsc@3d68024
+qcom,gdsc@3d9905c
+qcom,gdsc@3d99108
+qcom,gdsc@a909000
+qcom,gdsc@a90b000
+qcom,gdsc@aaf804c
+qcom,gdsc@aaf8078
+qcom,gdsc@aaf80a4
+qcom,gdsc@aaf80cc
+qcom,gdsc@add5004
+qcom,gdsc@adf0004
+qcom,gdsc@adf0080
+qcom,gdsc@adf00e4
+qcom,gdsc@adf1004
+qcom,gdsc@adf2004
+qcom,gdsc@adf2054
+qcom,gdsc@adf3058
+qcom,gdsc@adf30a8
+qcom,gdsc@adf30f8
+qcom,gdsc@adf32bc
+qcom,gdsc@af09000
+qcom,gdsc@af0b000
+qcom,gh-qtimer@17425000
+qcom,glink
+qcom,glinkpkt
+qcom,gmu@3d69000
+qcom,gpi-dma@800000
+qcom,gpi-dma@a00000
+qcom,gpu-coresight-cx
+qcom,gpu-coresight-gx
+qcom,gpu-dump-skip-cdev
+qcom,gunyah-panic-notifier
+qcom,hdcp
+qcom,health_monitor
+qcom,hw-fence
+qcom,icp@ac00000
+qcom,ife-lite0@acca000
+qcom,ife-lite1@accf000
+qcom,ife0@ac62000
+qcom,ife1@ac71000
+qcom,ife2@ac80000
+qcom,ipcc@406000
+qcom,ipcc_compute_l0@443000
+qcom,ipe0@ac42000
+qcom,jpegdma0@ac2b000
+qcom,jpegenc0@ac2a000
+qcom,kgsl-3d0@3d00000
+qcom,kgsl-iommu@3da0000
+qcom,limits-dcvs
+qcom,llcc-l3-vote
+qcom,logbuf-vendor-hooks
+qcom,mdss_dsi_ctrl0@ae94000
+qcom,mdss_dsi_ctrl1@ae96000
+qcom,mdss_dsi_phy0@ae95500
+qcom,mdss_dsi_phy1@ae97500
+qcom,mdss_mdp@ae00000
+qcom,mem-buf
+qcom,mem-buf-msgq
+qcom,memlat
+qcom,memshare
+qcom,mmrm
+qcom,mmrm-test
+qcom,mpam
+qcom,mpm2-sleep-counter@c221000
+qcom,msm-adsp-loader
+qcom,msm-adsp-notify
+qcom,msm-adsprpc-mem
+qcom,msm-cdsp-loader
+qcom,msm-eud@88e0000
+qcom,msm-ext-disp
+qcom,msm-imem@14680000
+qcom,msm-stub-codec
+qcom,msm_fastrpc
+qcom,msm_hdcp
+qcom,oem_vm
+qcom,pcie0_msi@0x17110040
+qcom,pcie1_msi@0x17110040
+qcom,pcie@1c00000
+qcom,pcie@1c08000
+qcom,pmic_glink
+qcom,pmic_glink_log
+qcom,pmu
+qcom,qbt_handler
+qcom,qmp-aop
+qcom,qmp-tme
+qcom,qrtr-gunyah-oemvm
+qcom,qrtr-gunyah-tuivm
+qcom,qrtr-mhi-cnss
+qcom,qsee_ipc_irq_bridge
+qcom,qupv3_1_geni_se@ac0000
+qcom,qupv3_2_geni_se@8c0000
+qcom,qupv3_i2c_geni_se@9c0000
+qcom,rmtfs_sharedmem@0
+qcom,rt-cdm0@ac25000
+qcom,rt-cdm1@ac26000
+qcom,rt-cdm2@ac27000
+qcom,rt-cdm3@ac28000
+qcom,rt-cdm4@ac29000
+qcom,scmi
+qcom,sde_rscc@af20000
+qcom,secure-buffer
+qcom,sfe0@ac9e000
+qcom,sfe1@aca6000
+qcom,sfe2@acae000
+qcom,smmu_sde_sec_cb
+qcom,smmu_sde_unsec_cb
+qcom,smp2p-adsp
+qcom,smp2p-cdsp
+qcom,smp2p-modem
+qcom,smp2p_interrupt_rdbg_2_in
+qcom,smp2p_interrupt_rdbg_2_out
+qcom,smp2p_interrupt_rdbg_5_in
+qcom,smp2p_interrupt_rdbg_5_out
+qcom,smp2p_sleepstate
+qcom,spcom
+qcom,spmi-debug@10b14000
+qcom,spmi@c42d000
+qcom,spmi@c432000
+qcom,sps
+qcom,spss_utils
+qcom,test-dbl-oemvm
+qcom,test-dbl-tuivm
+qcom,test-msgq-oemvm
+qcom,test-msgq-tuivm
+qcom,tmecom-qmp-client
+qcom,tpg13@acf6000
+qcom,tpg14@acf7000
+qcom,tpg15@acf8000
+qcom,trust_ui_vm
+qcom,userspace-cdev
+qcom,vidc@aa00000
+qcom,wb-display@1
+qcom,wb-display@2
+qfprom@221c2000
+qmi-tmd-devices
+qmi-ts-sensors
+qrng@10c3000
+qseecom@c1700000
+qti,smmu-proxy
+ranges
+reboot_reason
+regulator-ocp-notifier
+remoteproc-adsp@03000000
+remoteproc-cdsp@32300000
+remoteproc-mss@04080000
+remoteproc-spss@1880000
+replicator@10046000
+replicator@1004e000
+replicator@10b06000
+rsc@17a00000
+rsc@add9000
+rsc@af20000
+rx_core_clk
+rx_core_tx_clk
+rx_mclk2_2x_clk
+sdhc2-opp-table
+sdhci@8804000
+sensor_fb
+shared_ice
+shell_back
+shell_frame
+shell_front
+show_resume_irqs@17100000
+silver-vote-l3-freq-table
+slim@6C40000
+spf_core_platform
+sram@c3f0000
+ssphy@88e8000
+ssusb@a600000
+stm@10002000
+sys-pm-vx@c320000
+syscon@15214c
+syscon@152150
+syscon@17a80000
+syscon@1f40000
+syscon@1fc0000
+syscon@240ba000
+syscon@3d99058
+syscon@3d99168
+syscon@3d99358
+syscon@3d99504
+syscon@3d9958c
+syscon@adda000
+tgu@10b0e000
+tgu@10b0f000
+tgu@10b10000
+thermal-zones
+timer
+timer@17420000
+tlmm-vm-mem-access
+tlmm-vm-test
+tmc@10048000
+tmc@1004f000
+tmc@10b05000
+tmc_modem
+tpda@10004000
+tpda@10803000
+tpda@10986000
+tpda@109c1000
+tpda@10b08000
+tpda@10c17000
+tpda@10c2c000
+tpda@10cc4000
+tpda@10d09000
+tpda@13864000
+tpdm@10003000
+tpdm@1000f000
+tpdm@10800000
+tpdm@10801000
+tpdm@1080d000
+tpdm@1082c000
+tpdm@10830000
+tpdm@10840000
+tpdm@10841000
+tpdm@10844000
+tpdm@10900000
+tpdm@10980000
+tpdm@10981000
+tpdm@10982000
+tpdm@10983000
+tpdm@10984000
+tpdm@109c0000
+tpdm@109d0000
+tpdm@10ac0000
+tpdm@10b09000
+tpdm@10b0a000
+tpdm@10b0b000
+tpdm@10b0c000
+tpdm@10b0d000
+tpdm@10b30000
+tpdm@10b46000
+tpdm@10c08000
+tpdm@10c16000
+tpdm@10c21000
+tpdm@10c22000
+tpdm@10c23000
+tpdm@10c28000
+tpdm@10c29000
+tpdm@10c38000
+tpdm@10c39000
+tpdm@10c3a000
+tpdm@10c3b000
+tpdm@10c60000
+tpdm@10cc0000
+tpdm@10cc1000
+tpdm@10cc9000
+tpdm@10d00000
+tpdm@10d01000
+tpdm@10d20000
+tpdm@10d30000
+tpdm@10d40000
+tpdm@10d41000
+tpdm@10d42000
+tpdm@10d43000
+tpdm@13860000
+tpdm@13861000
+tpdm@13862000
+tpdm@13880000
+tpdm@13890000
+tpdm@138a0000
+tpdm@138b0000
+tpdm@138c0000
+tpdm@138d0000
+traceNoc@10ac1000
+trust_ui_vm_swiotlb
+trust_ui_vm_vblk0_ring
+trust_ui_vm_vblk1_ring
+trust_ui_vm_virt_be0@11
+trust_ui_vm_virt_be1@10
+tsens0@c228000
+tsens1@c229000
+tsens2@c22a000
+turing_etm0
+tx_core_clk
+tz-log@14680720
+ubwcp-smmu@179a0000
+ubwcp@17980000
+ufshc@1d84000
+ufsphy_mem@1d80000
+usb_audio_qmi_dev
+va_core_clk
+va_mini_dump
+vote_lpass_audio_hw
+vote_lpass_core_hw
+wsa2_core_clk
+wsa2_core_tx_clk
+wsa_core_clk
+wsa_core_tx_clk
+wsa_spkr_en1_pinctrl
+wsa_spkr_en2_pinctrl
+===== DT chosen =====
+bootargs
+kaslr-seed
+linux,initrd-end
+linux,initrd-start
+name
+phandle
+stdout-path
+===== KGSL =====
+kgsl
+kgsl-3d0
+total 0
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 acd
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 bcl
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 bus_split
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 clock_mhz
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 clx
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 default_pwrlevel
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 dev
+lrwxrwxrwx 1 root root     0 1970-01-01 17:16 devfreq -> ../../devfreq/3d00000.qcom,kgsl-3d0
+lrwxrwxrwx 1 root root     0 1970-01-01 17:16 device -> ../../../3d00000.qcom,kgsl-3d0
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 dms
+-rw-rw-r-- 1 root root  4096 1970-01-01 17:16 force_bus_on
+-rw-rw-r-- 1 root root  4096 1970-01-01 17:16 force_clk_on
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 force_no_nap
+-rw-rw-r-- 1 root root  4096 1970-01-01 17:16 force_rail_on
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 freq_table_mhz
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 ft_hang_intr_status
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 ft_long_ib_detect
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 ft_pagefault_policy
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 ft_policy
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 gmu_ab
+-rw-rw-r-- 1 root root  4096 1970-01-01 17:16 gpu_available_frequencies
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 gpu_busy_percentage
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 gpu_clock_stats
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 gpu_llc_slice_enable
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 gpu_model
+-r--r--r-- 1 root root  4096 1970-01-01 17:16 gpubusy
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 gpuclk
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 gpuhtw_llc_slice_enable
+-rw-r--r-- 1 root root  4096 1970-01-01 17:16 hwcg
+Adreno750v2903000000 834000000 770000000 720000000 680000000 629000000 578000000 500000000 422000000 366000000 310000000 231000000 
+===== DRM =====
+card0
+card0-DP-1
+card0-DSI-1
+card0-Virtual-1
+card0-Virtual-2
+renderD128
+sde-crtc-0
+sde-crtc-1
+sde-crtc-2
+sde-crtc-3
+sde-crtc-4
+sde-crtc-5
+version
+--/sys/class/drm/card0-DP-1/device/uevent
+MAJOR=226
+MINOR=0
+DEVNAME=dri/card0
+DEVTYPE=drm_minor
+--/sys/class/drm/card0-DSI-1/device/uevent
+MAJOR=226
+MINOR=0
+DEVNAME=dri/card0
+DEVTYPE=drm_minor
+--/sys/class/drm/card0-Virtual-1/device/uevent
+MAJOR=226
+MINOR=0
+DEVNAME=dri/card0
+DEVTYPE=drm_minor
+--/sys/class/drm/card0-Virtual-2/device/uevent
+MAJOR=226
+MINOR=0
+DEVNAME=dri/card0
+DEVTYPE=drm_minor
+--/sys/class/drm/card0/device/uevent
+DRIVER=msm_drm
+OF_NAME=qcom,mdss_mdp
+OF_FULLNAME=/soc/qcom,mdss_mdp@ae00000
+OF_COMPATIBLE_0=qcom,sde-kms
+OF_COMPATIBLE_N=1
+MODALIAS=of:Nqcom,mdss_mdpT(null)Cqcom,sde-kms
+===== SOUND =====
+ 0 [pineapplemtpsnd]: pineapple-mtp-s - pineapple-mtp-snd-card
+                      pineapple-mtp-snd-card
+card0
+controlC0
+pcmC0D0p
+pcmC0D10c
+pcmC0D11c
+pcmC0D12c
+pcmC0D13c
+pcmC0D14p
+pcmC0D15p
+pcmC0D16p
+pcmC0D17c
+pcmC0D18c
+pcmC0D19p
+pcmC0D1p
+pcmC0D20c
+pcmC0D21p
+pcmC0D22c
+pcmC0D23p
+pcmC0D24c
+pcmC0D25p
+pcmC0D26c
+pcmC0D27p
+pcmC0D28c
+pcmC0D29p
+pcmC0D2p
+pcmC0D30c
+pcmC0D31p
+pcmC0D32c
+pcmC0D33p
+pcmC0D34c
+pcmC0D35p
+pcmC0D36p
+pcmC0D37c
+pcmC0D3p
+pcmC0D4p
+pcmC0D5p
+pcmC0D6c
+pcmC0D7c
+pcmC0D8p
+pcmC0D9c
+timer
+===== I2C =====
+10-0041
+11-0028
+12-0011
+13-000e
+14-0011
+16-003b
+16-0068
+16-0069
+4-0034
+4-0035
+4-0037
+7-0034
+7-0035
+7-0037
+8-006f
+9-006f
+i2c-10
+i2c-11
+i2c-12
+i2c-13
+i2c-14
+i2c-15
+i2c-16
+i2c-4
+i2c-7
+i2c-8
+i2c-9
+/sys/bus/i2c/devices/10-0041/name: wls-charger-cps8601
+/sys/bus/i2c/devices/11-0028/name: sn-nci
+/sys/bus/i2c/devices/12-0011/name: ktz8866-i2c-salve
+/sys/bus/i2c/devices/13-000e/name: wcd939x-i2c
+/sys/bus/i2c/devices/14-0011/name: ktz8866-i2c-master
+/sys/bus/i2c/devices/16-003b/name: i2c-pmic
+/sys/bus/i2c/devices/16-0068/name: i2c-pmic
+/sys/bus/i2c/devices/16-0069/name: i2c-pmic
+/sys/bus/i2c/devices/4-0034/name: aw882xx_smartpa
+/sys/bus/i2c/devices/4-0035/name: aw882xx_smartpa
+/sys/bus/i2c/devices/4-0037/name: aw882xx_smartpa
+/sys/bus/i2c/devices/7-0034/name: aw882xx_smartpa
+/sys/bus/i2c/devices/7-0035/name: aw882xx_smartpa
+/sys/bus/i2c/devices/7-0037/name: aw882xx_smartpa
+/sys/bus/i2c/devices/8-006f/name: slave_vphy_sc8547
+/sys/bus/i2c/devices/9-006f/name: sc8547a
+/sys/bus/i2c/devices/i2c-10/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-11/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-12/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-13/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-14/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-15/name: sde_dp_aux
+/sys/bus/i2c/devices/i2c-16/name: glink-i2c
+/sys/bus/i2c/devices/i2c-4/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-7/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-8/name: Geni-I2C
+/sys/bus/i2c/devices/i2c-9/name: Geni-I2C
+===== SPI =====
+spi0.0
+/sys/bus/spi/devices/spi0.0/modalias: spi:nf_nt36532
+===== BT =====
+898000.qcom,qup_uart
+89c000.qcom,qup_uart
+a9c000.qcom,qup_uart
+b0000000.qcom,cnss-kiwi
+soc:bt_kiwi
+soc:qcom,qbt_handler
+ubt,hung_task
+ubt,shutdown
+===== NET =====
+dummy0
+erspan0
+gre0
+gretap0
+ifb0
+ifb1
+ifb2
+ip6_vti0
+ip6gre0
+ip6tnl0
+ip_vti0
+lo
+ovnet0
+ovnet1
+ovnet2
+p2p0
+sit0
+tunl0
+wifi-aware0
+wlan0
+/sys/class/net/dummy0: 22:23:57:a8:32:c6
+/sys/class/net/erspan0: 00:00:00:00:00:00
+/sys/class/net/gre0: 00:00:00:00
+/sys/class/net/gretap0: 00:00:00:00:00:00
+/sys/class/net/ifb0: 7a:28:7d:49:3c:7c
+/sys/class/net/ifb1: 52:3a:6d:bc:4f:78
+/sys/class/net/ifb2: da:0d:1b:b4:30:8a
+/sys/class/net/ip6_vti0: 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00
+/sys/class/net/ip6gre0: 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00
+/sys/class/net/ip6tnl0: 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00
+/sys/class/net/ip_vti0: 00:00:00:00
+/sys/class/net/lo: 00:00:00:00:00:00
+/sys/class/net/ovnet0: 9e:67:ab:60:af:69
+/sys/class/net/ovnet1: a2:2b:ee:54:b3:7d
+/sys/class/net/ovnet2: 66:b1:0a:27:6c:fd
+/sys/class/net/p2p0: 7a:6c:ab:26:9b:b9
+/sys/class/net/sit0: 00:00:00:00
+/sys/class/net/tunl0: 00:00:00:00
+/sys/class/net/wifi-aware0: 7a:6c:ab:27:9b:b9
+/sys/class/net/wlan0: c6:ce:87:0c:c6:13
+===== PCI =====
+/sys/bus/pci/devices/0000:00:00.0 vendor=0x17cb device=0x0113 class=0x060400
+/sys/bus/pci/devices/0000:01:00.0 vendor=0x17cb device=0x1107 class=0x028000
+===== INPUT =====
+I: Bus=0019 Vendor=0001 Product=0001 Version=0100
+N: Name="gpio-keys"
+P: Phys=gpio-keys/input0
+S: Sysfs=/devices/platform/soc/soc:gpio_keys/input/input0
+I: Bus=0019 Vendor=8286 Product=8002 Version=0010
+N: Name="pogo_wakeup"
+P: Phys=
+S: Sysfs=/devices/virtual/input/input1
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="pmic_pwrkey"
+P: Phys=pmic_pwrkey/input0
+S: Sysfs=/devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-00/c42d000.qcom,spmi:qcom,pmk8550@0:pon_hlos@1300/c42d000.qcom,spmi:qcom,pmk8550@0:pon_hlos@1300:pwrkey/input/input2
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="pmic_resin"
+P: Phys=pmic_resin/input0
+S: Sysfs=/devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-00/c42d000.qcom,spmi:qcom,pmk8550@0:pon_hlos@1300/c42d000.qcom,spmi:qcom,pmk8550@0:pon_hlos@1300:resin/input/input3
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="pmic_pwrkey_resin_bark"
+P: Phys=pmic_pwrkey_resin_bark/input0
+S: Sysfs=/devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-00/c42d000.qcom,spmi:qcom,pmk8550@0:pon_hlos@1300/c42d000.qcom,spmi:qcom,pmk8550@0:pon_hlos@1300:pwrkey-resin/input/input4
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="qcom-hv-haptics"
+P: Phys=
+S: Sysfs=/devices/platform/soc/c42d000.qcom,spmi/spmi-0/0-07/c42d000.qcom,spmi:qcom,pm8550b@7:qcom,hv-haptics@f000/input/input5
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="touchpanel"
+P: Phys=
+S: Sysfs=/devices/platform/soc/ac0000.qcom,qupv3_1_geni_se/a90000.spi/spi_master/spi0/spi0.0/input/input6
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="touchpanel_kpd"
+P: Phys=
+S: Sysfs=/devices/platform/soc/ac0000.qcom,qupv3_1_geni_se/a90000.spi/spi_master/spi0/spi0.0/input/input7
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="touchpanel_pen"
+P: Phys=touchpanel_pen_phys_main
+S: Sysfs=/devices/virtual/input/input8
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="pineapple-mtp-snd-card Headset Jack"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/soc/soc:spf_core_platform/soc:spf_core_platform:sound/sound/card0/input9
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="pineapple-mtp-snd-card Button Jack"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/soc/soc:spf_core_platform/soc:spf_core_platform:sound/sound/card0/input10
+I: Bus=0005 Vendor=330a Product=0001 Version=0101
+N: Name="OnePlus Pencil"
+P: Phys=78:6c:ab:a4:9b:b8
+S: Sysfs=/devices/virtual/misc/uhid/0005:330A:0001.0001/input/input11
+===== FIRMWARE GPU/BT/AUDIO =====
+gen70900_aqe.fw
+gen70900_sqe.fw
+gen70900_zap.mbn
+gen71100_gmu.bin
+gen71100_sqe.fw
+gen71100_zap.mbn
+gmu_gen70900.bin
+wlan
+wlanmdsp.otaupdate
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b00
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b01
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b02
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b03
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b04
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b05
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b06
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b07
+05B04A44-BF30-42DF-9E2F-B366B980ED19.b08
+05B04A44-BF30-42DF-9E2F-B366B980ED19.mdt
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b00
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b01
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b02
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b03
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b04
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b05
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b06
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b07
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.b08
+32552B22-89FE-42B4-8A45-A0C4E2DB0326.mdt
+876BFD99-1189-4650-B260-FC7DD452D7BA.b00
+876BFD99-1189-4650-B260-FC7DD452D7BA.b01
+876BFD99-1189-4650-B260-FC7DD452D7BA.b02
+876BFD99-1189-4650-B260-FC7DD452D7BA.b03
+876BFD99-1189-4650-B260-FC7DD452D7BA.b04
+876BFD99-1189-4650-B260-FC7DD452D7BA.b05
+876BFD99-1189-4650-B260-FC7DD452D7BA.b06
+876BFD99-1189-4650-B260-FC7DD452D7BA.b07
+876BFD99-1189-4650-B260-FC7DD452D7BA.b08
+876BFD99-1189-4650-B260-FC7DD452D7BA.mdt
+FD719D50-FFFB-11EB-9A03-0242AC130003.b00
+FD719D50-FFFB-11EB-9A03-0242AC130003.b01
+FD719D50-FFFB-11EB-9A03-0242AC130003.b02
+FD719D50-FFFB-11EB-9A03-0242AC130003.b03
+FD719D50-FFFB-11EB-9A03-0242AC130003.b04
+FD719D50-FFFB-11EB-9A03-0242AC130003.b05
+FD719D50-FFFB-11EB-9A03-0242AC130003.b06
+FD719D50-FFFB-11EB-9A03-0242AC130003.b07
+FD719D50-FFFB-11EB-9A03-0242AC130003.b08
+FD719D50-FFFB-11EB-9A03-0242AC130003.mdt
+===== MODULES =====
+adsp_loader_dlkm.ko
+adsp_sleepmon.ko
+altmode-glink.ko
+atmel_mxt_ts.ko
+audio_pkt_dlkm.ko
+audio_prm_dlkm.ko
+audpkt_ion_dlkm.ko
+aw8697.ko
+bam_dma.ko
+bcl_soc.ko
+boot_stats.ko
+bt_fm_slim.ko
+btpower.ko
+bwmon.ko
+bwprof.ko
+c1dcvs_scmi_v2.ko
+camcc-volcano.ko
+camera.ko
+cdsp-loader.ko
+cdsprm.ko
+cfg80211.ko
+charger-ulog-glink.ko
+cnss2.ko
+cnss_nl.ko
+cnss_plat_ipc_qmi_svc.ko
+cnss_prealloc.ko
+cnss_utils.ko
+core_hang_detect.ko
+coresight-csr.ko
+coresight-cti.ko
+coresight-dummy.ko
+coresight-funnel.ko
+coresight-hwevent.ko
+coresight-remote-etm.ko
+coresight-replicator.ko
+coresight-stm.ko
+coresight-tgu.ko
+coresight-tmc-sec.ko
+coresight-tmc.ko
+coresight-tpda.ko
+coresight-tpdm.ko
+coresight-trace-noc.ko
+coresight.ko
+cpu_voltage_cooling.ko
+cpucp_log.ko
+cpufreq_stats_scmi_v2.ko
+crc-itu-t.ko
+ddr_cdev.ko
+debugcc-cliffs.ko
+debugcc-pineapple.ko
+debugcc-volcano.ko
+dmesg_dumper.ko
+drm_display_helper.ko
+drm_dp_aux_bus.ko
+dwc3-msm.ko
+dynpf_scmi.ko
+eud.ko
+f_fs_ipc_log.ko
+frpc-adsprpc.ko
+fsa4480-i2c.ko
+gh_ctrl.ko
+gh_irq_lend.ko
+gh_mem_notifier.ko
+gh_panic_notifier.ko
+gh_rm_booster.ko
+gh_tlmm_vm_mem_access.ko
+glink_pkt.ko
+glink_probe.ko
+goodix_ts.ko
+gpr_dlkm.ko
+gpu_dump_skip_cdev.ko
+gpucc-cliffs.ko
+gpucc-volcano.ko
+gsim.ko
+haptic.ko
+haptic_feedback.ko
+hdcp_qseecom_dlkm.ko
+hdmi_dlkm.ko
+health_monitor.ko
+heap_mem_ext_v01.ko
+===== DT GPU/touch/bt/audio compat grep =====
+apps-smmu@15000000 :: qcom,qsmmu-v500 
+bt_kiwi :: qcom,kiwi 
+kgsl-smmu@3da0000 :: qcom,qsmmu-v500 qcom,adreno-smmu 
+qcom,cam_smmu :: qcom,msm-cam-smmu simple-bus 
+qcom,kgsl-3d0@3d00000 :: qcom,adreno-gpu-gen7-9-1 qcom,kgsl-3d0 
+qcom,kgsl-iommu@3da0000 :: qcom,kgsl-smmu-v2 
+qcom,mdss_dsi_ctrl0@ae94000 :: qcom,dsi-ctrl-hw-v2.8 
+qcom,mdss_dsi_ctrl1@ae96000 :: qcom,dsi-ctrl-hw-v2.8 
+qcom,mdss_dsi_phy0@ae95500 :: qcom,dsi-phy-v5.2 
+qcom,mdss_dsi_phy1@ae97500 :: qcom,dsi-phy-v5.2 
+qcom,mdss_mdp@ae00000 :: qcom,sde-kms 
+qcom,pcie0_msi@0x17110040 :: qcom,pci-msi 
+qcom,pcie1_msi@0x17110040 :: qcom,pci-msi 
+qcom,pcie@1c00000 :: qcom,pci-msm 
+qcom,pcie@1c08000 :: qcom,pci-msm 
+qcom,qupv3_1_geni_se@ac0000 :: qcom,geni-se-qup 
+qcom,qupv3_2_geni_se@8c0000 :: qcom,geni-se-qup 
+qcom,qupv3_i2c_geni_se@9c0000 :: qcom,geni-se-qup 
+qcom,smmu_sde_sec_cb :: qcom,smmu_sde_sec 
+qcom,smmu_sde_unsec_cb :: qcom,smmu_sde_unsec 
+qti,smmu-proxy :: smmu-proxy-sender 
+remoteproc-adsp@03000000 :: qcom,pineapple-adsp-pas 
+remoteproc-cdsp@32300000 :: qcom,pineapple-cdsp-pas 
+remoteproc-mss@04080000 :: qcom,pineapple-modem-pas 
+remoteproc-spss@1880000 :: qcom,pineapple-spss-pas 
+ubwcp-smmu@179a0000 :: qcom,qsmmu-v500 
+wsa2_core_clk :: qcom,audio-ref-clk 
+wsa2_core_tx_clk :: qcom,audio-ref-clk 
+wsa_core_clk :: qcom,audio-ref-clk 
+wsa_core_tx_clk :: qcom,audio-ref-clk 
+wsa_spkr_en1_pinctrl :: qcom,msm-cdc-pinctrl 
+wsa_spkr_en2_pinctrl :: qcom,msm-cdc-pinctrl 
+===== dtbo/by-name =====
+lrwxrwxrwx 1 root root 15 1970-01-01 17:16 bluetooth_a -> /dev/block/sde7
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 bluetooth_b -> /dev/block/sde42
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 boot_a -> /dev/block/sde13
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 boot_b -> /dev/block/sde48
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 dtbo_a -> /dev/block/sde17
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 dtbo_b -> /dev/block/sde52
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 esp -> /dev/block/sda15
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 init_boot_a -> /dev/block/sde32
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 init_boot_b -> /dev/block/sde66
+lrwxrwxrwx 1 root root 15 1970-01-01 17:16 uefi_a -> /dev/block/sde1
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 uefi_b -> /dev/block/sde36
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 uefisecapp_a -> /dev/block/sde18
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 uefisecapp_b -> /dev/block/sde53
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 uefivarstore -> /dev/block/sde78
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 vendor_boot_a -> /dev/block/sde24
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 vendor_boot_b -> /dev/block/sde59
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 vm-bootsys_a -> /dev/block/sde21
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 vm-bootsys_b -> /dev/block/sde56
+lrwxrwxrwx 1 root root 16 1970-01-01 17:16 windows -> /dev/block/sda17
+===== DONE =====

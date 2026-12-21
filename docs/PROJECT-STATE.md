@@ -2,7 +2,8 @@
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
-> **最后更新**：2026-12-21 夜 CST（阶段 2 达成：WinPE 桌面；阶段 3/4 起步：Windows LTSC 镜像已备待刷、touch 驱动移植、小新 TB710FU 包分析；WinPE 只读探针 caihongprobe 迭代至 TLMM-only v1.0.0.4 并已注入 boot.wim 真机启动验证）
+> **最后更新**：2026-12-21 夜 CST（**全新总计划 `docs/MASTER-PLAN-2026-12-21.md` 已立**：取代旧阶段计划与旧优先级，任务按类别/一次成功率排序；新增本轮 adb 采集 `docs/device-adb-20261221/`；阶段 2 WinPE 桌面、Windows LTSC 镜像已备未刷、touch 驱动移植、小新 TB710FU 包分析、hwprobe TLMM v1.0.0.4 状态见下）
+> **执行口径**：后续执行顺序以 `docs/MASTER-PLAN-2026-12-21.md` 为准；本文件 §4 的旧待办仅作历史索引，不再作为排序依据。
 
 ---
 
