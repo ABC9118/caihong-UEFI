@@ -1,0 +1,54 @@
+# 阶段 3：USB / 触摸 / 无输入操作模型 —— 移植清单（caihong）
+
+> 依据（直接读源码，同 SM8650）：`0Re0-8192/rm9-windows-arm64`
+> - `docs/boot-flow.md`、`src/muchain/usbreplay_part.c`（+ `usbreplay_tables.inc`）、`drivers/rm9hid/rm9hid.inf`、`guest/hidinstall.ps1`、`tools/pc-link`。
+> 目标：把 rm9 在 SM8650 上验证过的 USB/触摸/无输入打法，落到 caihong。**标注 可离线 / 需设备**。
+
+## A. 最重要的认知：rm9 根本不用键盘/触摸来操作 Windows
+rm9 整套 Windows 交互靠两样，**都不需要 USB host 输入**：
+1. **ESP 上的 `run.cmd` 自动执行环**：一个开机自启服务每启挂载 ESP 为 `S:` 并跑 `S:\rm9\run.cmd`。ESP 是 FAT，**在 Android 里几秒就能改** → 这就是实验回路。`run.cmd` 每步留 flag 文件 + `shutdown /r`，首装需多次重启。（boot-flow.md §Windows stage）
+2. **设备模式 USB link 连 PC**：`tools/pc-link/rm9link.py` 走 Windows 暴露的一个 USB function（VID 1209）+ PC 侧 UsbDk，做 ping/exec/put/get/reboot。等于把设备当 U 盘/串口用，**从 PC 远程操作 Windows**。
+→ **对我们的意义**：整机 Windows 起来后，即便 USB host 键鼠、触摸都还没通，也能用「ESP run.cmd + 设备模式 link」驱动与调试。**这直接解决了之前纠结的“没输入没法操作”——优先做 run.cmd 自启 + 设备模式 link，而不是死磕 host 键鼠。**（可离线：现在就能设计 run.cmd 骨架 + 服务；需设备：验证自启。）
+- A/B 槽设计（boot-flow.md §Slots）：slot_a=一次性 UEFI 启动器→跑 Windows，跑完自动回 slot_b Android。caihong 可仿此做「进 Windows 失败/结束即回 Android」的可逆开关。**caihong 是单 boot 分区还是 A/B 需设备确认**。
+  - ⚠️ 血泪：`vendor_boot_a` 是 ext4 改件（经 slot_b ramdisk fstab 挂载），**覆盖它会让 Android panic 循环**；动 slot_a 分区前读 ramdisk fstab。
+
+## B. USB（SM8650 寄存器映射直接可用）
+usbreplay_part.c 用的是 **SM8650 公共基址**，caihong 大概率一致：
+- DWC3 core `U=0x0A600000`（len 0x100000）；QSCRATCH `Q=0x0A6F8800`；eUSB2 PHY `H=0x088E3000`；QMP SS PHY `S=0x088E8000`；EUD detect `0x0C278000`。
+- GCC 时钟/复位：usb30_prim GDSC `GCC+0x39004`、usb3_phy GDSC `GCC+0x50018`、phy_aux/comaux/pipe `GCC+0x39060/64/68`、eUSB2 PHY BCR `GCC+0x12000`、USB3/DP PHY BCR `GCC+0x50000/50008`；TCSR clkref `0x01FF1108/0x01FF1118`。
+- **VBUS/session 的关键招（这正是我们卡“VBUS 在 ADSP-UCSI”的解）**：QSCRATCH 里**软件强制** `HS_PHY_CTRL = UTMI_OTG_VBUS_VALID | SESSVLD_SEL`（`Q+0x10 = 0x10100000`）、`SS_PHY_CTRL`（`Q+0x30 = 0x01000000`）、`U+0xF820C=0x80000000`（glue）→ **不等 ADSP 给 VBUS，直接 override**。设备模式用这套起 gadget。
+- rm9 也读 UCSI 连接态（`RtrConnStatus` 经 ADSP glink `mMgD`）做观测，但**初始化不依赖它**。
+
+### B1. 设备模式（PC link，先做，风险低）
+复刻 `UsbReplay()`：eUSB2 + QMP PHY 上电/BCR/初始化（表 `mUrEusb2/mUrQmp` 见下）→ dwc3 soft reset → core init → `set_prtcap(DEVICE)`（`GCTL U+0xC110=0x00102000`）→ QSCRATCH VBUS override → `DCFG`(U+0xC700)/`DEVTEN`(U+0xC708)/`DALEPENA`(U+0xC720) → `DCTL.RUN_STOP`(U+0xC704=0x80F00000)。成功判据：`GEVNTCOUNT0(U+0xC40C)>0` / `DSTS(U+0xC70C)` 变化 / PC 出现枚举。
+- **`mUrEusb2` / `mUrQmp` = SM8650 PHY 初始化寄存器序列**，从 `usbreplay_tables.inc` 取——同 SoC，caihong **大概率可原样复用**（需设备核对 PCS_STATUS `S+0x1C14` 归 0）。
+- ⚠️ 但 rm9 这套是**设备模式 gadget**（连 PC 调试）。它不是 host 键鼠。
+
+### B2. 主机模式（外接键鼠/U盘，后做）
+- 硬件支持 host（`data_role: host [device]` 已证）；需要：`set_prtcap(HOST)` + ID→host + **用 B1 同款 QSCRATCH override 把 VBUS 拉成 source 供电**（Axiang 则用 `UsbPwrCtrlDxe`+`GLinkDxe`+`UCDxe` 走 ADSP 拿真 VBUS/角色）。
+- 起了 host 控制器后，EDK2 **`XhciDxe`（MdeModulePkg）+ `UsbBusDxe`+`UsbKbDxe`+`UsbMassStorageDxe`** 我们 DXE 链已列（stage1c 审计 F 表），能枚举键鼠。
+- **缺的只是「dwc3 切 host + VBUS source」这一段**——需抓 caihong 的 host 上电序列（Android ftrace：插一个 OTG hub/键鼠时 dwc3 在 host 态的 MMIO 写），再照 usbreplay 回放。
+→ 顺序：**先设备模式 link 打通（能操作 Windows）→ 需要真键鼠时再做 host**。
+
+## C. 触摸（rm9 = VHF 根枚举驱动，源码不外发）
+rm9hid 模型（`drivers/rm9hid/rm9hid.inf` + `guest/hidinstall.ps1`）：
+- `rm9hid.sys` 是**自写 VHF（Virtual HID Framework）内核驱动**，根枚举设备 `ROOT\RM9HID`（Class=System `{4d36e97d-…}`，WDF1.31），把真实触控数据注入成 Windows HID 触摸屏。**驱动 .sys 源码 rm9 没放**（属作者代码），但**安装 harness 完整**：`hidinstall.ps1` 用 SetupDiCreateDeviceInfo 建 `ROOT\RM9HID` + 设硬件 ID + `pnputil /add-driver` + `UpdateDriverForPlugAndPlayDevicesW('ROOT\RM9HID', rm9hid.inf)`。
+- 触控数据来源：muchain 里「ADSP 起来**之前** probe 触控」、`drivers/rm9io`（user-mode 读 MMIO）、`drivers/rm9irq`（SPI→ISR）→ 组合把控制器读数喂给 VHF 报告。
+
+### C1. caihong 触控两条路
+- **路线甲（贴近 rm9）**：自写一个 caihong VHF 触控 .sys + 对应 root-enumerate 安装脚本。**工作量大**（要懂触控协议 + 写内核驱动），但不依赖触控芯片是否有 Windows 官方驱动。
+- **路线乙（若触控 IC 是 HID-over-I2C/SPI 标准设备）**：固件加 **ACPI I2C/SPI 控制器 + 触控 `_HID`/`_CID` + I2CSerialBus 资源 + 中断（仿 rm9 的 `RM9I0001`）**，让**通用 Windows HID-over-I2C 驱动**直接绑 → 少写/不写 .sys。前提：caihong 触控 IC 支持 HID 描述符 + 我们有能上电的 I2C/SPI 主机驱动（我方固件当前**无 I2C 驱动**，需补；Axiang 用高通 `I2CDxe`/`SPIDxe` 二进制）。
+- **先决**：caihong 到底是哪颗触控 IC、走 I2C 还是 SPI、RESET/INT 的 GPIO——**需设备**（Android DTS 里 `&qupv3_se?_i2c` 下的 touch 节点 / `/sys/bus/i2c/devices`）。定完才能选甲/乙。
+
+## D. 需设备才能填的空（回来按此顺序抓）
+1. A/B 槽现状 + `vendor_boot`/ramdisk fstab（可逆启动器设计）。
+2. Android ftrace 抓：插 OTG 后 dwc3 **host** 态 MMIO 序列（B2）；`mUrEusb2/mUrQmp` 核对（B1）。
+3. 触控 IC 型号/总线/GPIO（选 C1 路线）。
+4. caihong UFS LUN 拓扑（哪几号 LUN、各 LUN GPT、GUID 是否冲突）→ 定 `CH_UFS_WP_LUN_MASK` + SanPolicy 验证（见 stage3-peripheral-bringup-plan §3）。
+5. GH 看门狗 SMC 是否可用（iter3.46 EBS ping 后读屏/日志确认）。
+
+## E. 可离线继续做（不需设备）
+- 起草 `run.cmd` + ESP 自启服务骨架（A 的无输入操作环）——仿 rm9 `guest/esp_run_*`。
+- 起草设备模式 USB link（B1）的固件驱动模块骨架（复用上面基址 + QSCRATCH VBUS override，PHY 表待设备核对）+ PC 侧 rm9link 式脚本。
+- 触控路线乙的 ACPI I2C/触控 `_HID` 描述模板（IC 定了再填 `_CID`/中断）。
+- **GPU 真加速**（另见 stage3-peripheral-bringup-plan §0.1 更新）：Turnip/freedreno 仅 Linux/Android；Windows 无公开 Adreno 750 驱动；唯一线索是 8 Gen 3 平板「已驱动 GPU」的社媒帖——需核实其作者/方法/是否泄露的骁龙 X 系 A7xx Windows 驱动可移植。

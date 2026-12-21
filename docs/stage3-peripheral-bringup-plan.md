@@ -26,6 +26,20 @@
 - rm9 的 `src/muchain/panel_part.c` + `panel_seq.inc` = 在 UEFI 里回放 Android ftrace 学到的面板上电/初始化序列的范式，可对照我们是否已有等价路径。
 - 需设备核对的点少（面板已在出图），**可离线做的**是：整理面板时序、比对我们的 GOP 设置。
 
+## 2.5 GPU 真加速（Adreno 750 @ Windows）可行性——诚实评估
+用户目标不是「出画面」而是 **GPU 真在高负载渲染**。现状与依据：
+- **没有公开的 Windows 版 Adreno 750 驱动**。Qualcomm 的 Windows Adreno 驱动只随**计算平台**（Snapdragon 8cx / Snapdragon X，且 X 系 GPU 是不同 IP）在 FFU 里发，**手机 SoC（8 Gen 3 / SM8650）无官方 Windows GPU 驱动**。
+- **Turnip/freedreno 对 Adreno 7xx（含 8 Gen 3）支持很好，但那是 Linux/Android 的 Vulkan（走 KGSL），不是 Windows 原生驱动**。
+- **反证**：Arm 高管（MWC 2026‑03）明说「尚未为 Windows 提供 GPU 支持」。rm9（同款 SM8650）也把 **GPU 列为 not done**。
+- **唯一的希望线**（低可信，需核实）：有社媒帖称把 **联想小新 Pad Pro GT（Snapdragon 8 Gen 3 / Adreno 750）**适配了 WoA 且「GPU、Wi‑Fi、电源、触摸、键鼠都已驱动」，系统信息里图形卡显示 **Qualcomm Adreno 750**。若属实，则 SM8650 GPU 在 Windows 可用，**方法大概率是移植某 A7xx 世代的 Windows 驱动（骁龙 X 系 FFU）或某泄露/移植驱动**——同 IR3 gen7 ISA，理论可近，但设备 ID / 固件 / 寄存器基址 / UMD 栈都要改，工程量与法务都不小。
+
+**推进计划（需设备 + 后续研究）**：
+1. 先按 §2 用 GOP/CPU 渲染把整机 Windows 跑起来（这是拿到可调试系统的前提）。
+2. 系统内跑 `dxdiag`/设备管理器，确认 Adreno 750 是否被枚举、有无基本驱动；查 PnP 硬件 ID。
+3. 顺着「小新」线索找到作者/仓库/所用驱动包，判定其来源（泄露 FFU？骁龙 X 移植？），再评估对 caihong 的可行性。
+4. 若走移植：需要 Adreno 7xx 的 Windows **KMD（`qcuxbus`/`kgsl`-equivalent）+ UMD + GL/Vulkan**，并加 IORT/SMMU、正确的 GPU PCIe/platform 描述——这是**阶段4**级的大工程，非 boot 即得。
+> 结论：**GPU 真加速是当前最难、且尚无确证可行路径的一环**；但「出画面用桌面」用 GOP 已可行。先落地 boot + 存储安全 + 无输入操作环，GPU 作为紧接的专项研究，先坐实「小新」那条线。
+
 ## 3. 存储安全（⚠️ 整机首启前必做，rm9 血泪）
 rm9 的四层防护（照搬次序）：
 1. **GPT 备份**：实验前，主机侧离线备份每个 LUN 的首/尾若干扇区（GPT+备份头，很小）。→ 设备回来后 `dd` 拉取；脚本已备（见下）。
