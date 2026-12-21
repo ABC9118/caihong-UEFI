@@ -28,27 +28,25 @@ jobs:
           set -x
           mkdir -p fv-out
           python - <<'PY'
-          from uefi_firmware import UefiFirmware
-          import json, os
-          data = open('tools/ref/lenovo-uefi/mu-p1-win11.bin','rb').read()
+          import os, pathlib
+          from uefi_firmware import uefi
+          data = pathlib.Path('tools/ref/lenovo-uefi/mu-p1-win11.bin').read_bytes()
           print('size', len(data))
-          fw = UefiFirmware(data)
-          print('parsed as', fw.type_name, 'result', fw.process())
+          fw = uefi.Firmware(data)
+          ok = fw.process()
+          print('type', fw.type_name, 'parsed', ok)
           os.makedirs('fv-out/tree', exist_ok=True)
-          def walk(node, depth=0, idx=0):
-              pad = '  ' * depth
-              t = getattr(node, 'type_name', '?')
-              name = getattr(node, 'name', '') or ''
-              guid = getattr(node, 'guid', '') or ''
-              size = len(getattr(node, 'body', b'') or b'')
-              print(f"{pad}- {t} {guid} {name} bytes={size}")
-              body = getattr(node, 'body', b'') or b''
-              if size:
-                  fn = f'fv-out/tree/d{depth}_{idx}_{(guid or t).replace("/","_")[:36]}.bin'
-                  open(fn, 'wb').write(body)
-              for i, c in enumerate(getattr(node, 'entries', []) or []):
-                  walk(c, depth + 1, i)
-          walk(fw)
+          n = 0
+          vols = getattr(fw, 'volumes', []) or []
+          for vi, v in enumerate(vols):
+              print(f"FV#{vi} blocks={len(getattr(v,'blocks',[]) or [])} files={len(getattr(v,'files',[]) or [])}")
+              for fi, f in enumerate(getattr(v, 'files', []) or []):
+                  body = getattr(f, 'body', b'') or b''
+                  print(f"  file {fi} type={getattr(f,'type_name','?')} guid={getattr(f,'guid','')} name={getattr(f,'name','')} size={len(body)}")
+                  if body:
+                      n += 1
+                      open(f'fv-out/tree/fv{vi}_f{fi}_{str(getattr(f,"guid","") or getattr(f,"type_name","x"))[:36]}.bin', 'wb').write(body)
+          print('extracted files:', n)
           PY
       - name: Look for ACPI tables and interesting module names
         run: |
