@@ -79,6 +79,28 @@ rm9hid 模型（`drivers/rm9hid/rm9hid.inf` + `guest/hidinstall.ps1`）：
 - **主机侧**：PC 装 **UsbDk**（rm9 `tools/pc-link` 用）或 Windows 自带，把平板 USB 当网卡；WinDbg X 里 Configure Kernel Debug → Net → 对上 KEY/PORT。
 
 ## G. 本轮落地状态
-- **CaiHongUsbPhy**（B.0）：PHY 预初始化，已 CI 编过（iter3.47）= B1/B2 的共同前置。
+- **CaiHongUsbPhy**：iter3.47 上线即崩（真机 `Synchronous Exception`，见 H 的 XPU 结论）→ **iter3.48 已下线**，源码保留，改走 SMC/安全时钟服务再上。
 - **A 节控制平面 + recon.ps1**：已实现（无输入操作环 + 全量缺口抓取）。
-- **驱动编写 CI 化**：正把 KMDF ARM64 构建搬到 **GitHub Actions**（见仓库 `.github/workflows/build-drivers.yml`，runner 工具链先经 `probe-driver-runner.yml` 实测）。
+- **驱动编写 CI 化**：`build-drivers.yml` 已能在 Actions 装 WDK 编出 `probe.sys`（KMDF ARM64 闭环打通）。
+
+## H. caihong 实机 DTB 外设映射（2026-12-21 root adb 实测，/proc/device-tree + /proc/bus/input）
+这些是**补 ACPI 设备节点的真值来源**（PE 和整机 Windows 都靠 ACPI 才能枚举外设）：
+
+| 外设 | 实机节点 / 证据 | 关键地址/属性 | 备注 |
+|---|---|---|---|
+| **USB** | `soc/ssusb@a600000` compat `qcom,dwc-usb3-msm` | 0x0A600000（与 CaiHongUfsHc 同区，已在 MemoryMapLib "USB"） | 节点存在；Windows 侧用**自己的** dwc3/xhci 驱动，不受 UEFI XPU 限制 |
+| **蓝牙** | `soc/bt_kiwi` compat `qcom,kiwi` | `qcom,bt-reset-gpio`、`qcom,bt-sw-ctrl-gpio`、`mpm_wake_set_gpios`、`mboxes`、`pinctrl-0` | **真实 bring-up 数据齐全**，是移植 QCOM BT 驱动的现成料 |
+| **显示/DPU** | `qcom,mdss_mdp@ae00000`、`qcom,sde_rscc@af20000`、`qcom,mdss_dsi_ctrl0@ae94000`/`ctrl1@ae96000`、`dsi_phy0@ae95500`/`phy1@ae97500`、`oplus,dsi-display-dev` | DPU/DSI 全套 | GOP/面板时序来源；CSOT NT35652 |
+| **音频** | input `pineapple-mtp-snd-card`、`soc/usb_audio_qmi_dev` | sound card = pineapple-mtp (WCD codec) | 移植 AudioReach/WCD 时的设备名参照 |
+| **按键** | input `pmic_pwrkey`(event1)、`pmic_resin`(event2)、`gpio-keys`(event0) | 与 `CaiHongSpmiKeys` 的 PON KPDPWR/RESIN **完全对上** | 证实 SPMI 按键路线正确 |
+| **触摸** | input `touchpanel`(event6/7) 路径 = `soc/ac0000.qcom,qupv3_1_geni_se/a90000.spi/spi_master/spi0/spi0.0` | **走 SPI**（GENI SE1 qupv3_1@0xac0000，SPI 引擎 0xa90000），非 I2C；`touchpanel_pen`/`OnePlus Pencil` 同总线 | 大概率 **HID-over-SPI** 触控；待 `spi0.0` 的 IC 名（Goodix/Syna/Focal…）定驱动路线 |
+| **音频 codec** | i2c `13-000e wcd939x-i2c`、`4/7-003x aw882xx_smartpa` | **WCD9395** codec + **AW882xx** 功放 | AudioReach 移植的设备名/总线参照 |
+| **GPU** | Android 有 `kgsl`（touchpanel handler 可见） | Adreno 750 在 Android=kgsl | Windows 侧仍需移植 A7xx Windows 驱动（小新线/骁龙X） |
+| **相机CCI** | `qcom,cci0@ac15000`/`cci1@ac16000`/`cci2@ac17000` | — | 相机已去掉，仅记录 |
+| **I2C/GENI** | `qcom,qupv3_1_geni_se@ac0000`、`qupv3_2_geni_se@8c0000`、`qupv3_i2c_geni_se@9c0000` | GENI 串口引擎 | 触摸/BT 走这些 I2C/UART |
+
+**⚠️ XPU 关键结论（iter3.47 崩溃根因）**：caihong 的 **TrustZone/XPU 锁住 GCC(`clock-controller@100000`)、TCSR clkref、USB PHY 寄存器**，非安全 EL1 从 DXE 直接写 → 同步异常。rm9 红魔允许此类写，**配方不可照搬**。→ UEFI 侧要碰这些必须走 **SMC/QSEE 安全时钟服务**，或干脆让 **Windows 驱动自己经 SCM 配时钟**（推荐：外设 bring-up 交给 Windows 驱动，UEFI 只负责引导，别在 DXE 裸写外设时钟）。
+
+**触摸待办**：已确认走 **SPI**（qupv3_1@0xac0000 → a90000.spi → spi0.0），非 I2C。下一步读 `spi0.0` 的 vendor/IC 名（Goodix/Synaptics/Focal/NT…）→ 决定 **HID-over-SPI**（若有标准 HID 描述符，走通用驱动+ACPI SPI 节点）还是 **VHF 桥**（rm9hid 式自制驱动）。注意：Windows 侧要能枚举，需 DSDT 里加 **SPI 控制器 + 触控从设备 `_ADR`/CS + 中断 GPIO**。
+
+
