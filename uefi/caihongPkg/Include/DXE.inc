@@ -36,10 +36,12 @@
   INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
   INF caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
 
-  # iter3.47 (stage-3 #2): replay Android's eUSB2+QMP USB PHY init before the OS so
-  #   Windows' USB host + device/function stacks start on healthy PHYs (device-mode
-  #   PC link = no-input channel; later host = keyboard). Evidence: rm9 usbreplay.
-  INF caihongPkg/Drivers/CaiHongUsbPhy/CaiHongUsbPhy.inf
+  # iter3.47 CaiHongUsbPhy DISABLED (iter3.48): direct DXE write to GCC/TCSR clock +
+  #   QMP/eUSB2 PHY regs triggers a Synchronous External Abort on caihong (TrustZone/XPU
+  #   locks these from non-secure EL1; rm9's RedMagic allowed it, OnePlus does not).
+  #   Source kept at Drivers/CaiHongUsbPhy/ for a proper rewrite via the secure clock
+  #   service (SMC/QSEE) or an XPU-unlock path - NOT raw MMIO from DXE.
+  # INF caihongPkg/Drivers/CaiHongUsbPhy/CaiHongUsbPhy.inf
 
   # iter3.43：把 SEC 扫描到的 ABL live DTB（gFdtHobGuid HOB）发布为
   #   gFdtTableGuid 配置表，供 Windows Gunyah RM / clock / power 驱动读取

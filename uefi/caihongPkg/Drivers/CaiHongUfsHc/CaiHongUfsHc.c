@@ -141,8 +141,6 @@ STATIC EFI_EVENT mChUfsEbsEvent   = NULL;
 #define CH_UFS_WP_LUN_MASK  0x00U     // bit i = lock LUN i via fPowerOnWPEn at EBS; 0 = none (safe default)
 #endif
 
-STATIC EFI_EXIT_BOOT_SERVICES   mChOrigExitBs = NULL;   // 被包装的原 gBS->ExitBootServices
-STATIC BOOLEAN                  mChWdtPinged  = FALSE;  // 观测：EBS 里是否发过 GH_WDT_PING
 STATIC EFI_PHYSICAL_ADDRESS     mChQBuf       = 0;       // 常驻 2 页 one-shot UPIU 缓冲（EBS 期无分配）
 
 typedef struct {
@@ -764,6 +762,16 @@ ChUfsQuiesceHardware (
   }
 }
 
+STATIC EFI_STATUS ChUfsQueryFlag (IN UINT8 Idn, IN UINT8 Opcode, IN UINT8 LunSel, OUT UINT8 *Val);
+STATIC VOID ChUfsGhWdtPing (VOID);
+
+//
+// iter3.48: EBS handling via the standard EVT_SIGNAL_EXIT_BOOT_SERVICES callback (NOT a
+//   gBS->ExitBootServices pointer-wrap, which can fault under Mu boot-services-table protection).
+//   Runs while boot services + the UFS controller are still live. (a) optional fPowerOnWPEn on
+//   CH_UFS_WP_LUN_MASK LUNs (default 0 = none; SanPolicy=4 is the primary guard); (b) Gunyah
+//   watchdog PING (hung Windows -> resets to Android = safe). Then quiesce the controller.
+//
 STATIC VOID EFIAPI
 ChUfsOnExitBootServices (
   IN EFI_EVENT Event,
@@ -771,6 +779,22 @@ ChUfsOnExitBootServices (
   )
 {
   (VOID)Event; (VOID)Context;
+
+  if (CH_UFS_WP_LUN_MASK != 0) {
+    UINT8  V;
+    for (UINT8 Lun = 0; Lun < 6; ++Lun) {
+      if ((CH_UFS_WP_LUN_MASK & (1U << Lun)) == 0) {
+        continue;
+      }
+      EFI_STATUS Q = ChUfsQueryFlag (3, 6, Lun, &V);
+      (VOID)Q; (VOID)V;
+      DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS SET fPowerOnWPEn LUN%u %r\n", Lun, Q));
+    }
+  } else {
+    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS WP mask=0 (no LUN locked); SanPolicy=4 primary guard\n"));
+  }
+
+  ChUfsGhWdtPing ();
   ChUfsQuiesceHardware ();
 }
 
@@ -823,42 +847,6 @@ ChUfsGhWdtPing (
   UINT64  X3 = 0;
   __asm__ volatile ("smc #0" : "+r" (X0), "+r" (X1), "+r" (X2), "+r" (X3) : : "memory");
   DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: GH_WDT_PING ret=0x%lx\n", X0));
-}
-
-//
-// iter3.46: wrapper for gBS->ExitBootServices. Runs at the very start of EBS (kernel fully loaded,
-//   boot services still live) — before the EVT_SIGNAL quiesce — so the UFS QUERY + SMC are valid.
-//   (a) Gunyah watchdog: leave it armed + PING (hung Windows -> resets to Android = safe, no hot idle);
-//   (b) optional fPowerOnWPEn on CH_UFS_WP_LUN_MASK LUNs (default 0 = none; SanPolicy=4 is primary guard).
-//
-STATIC EFI_STATUS EFIAPI
-ChUfsExitBsWrap (
-  IN EFI_HANDLE  ImageHandle,
-  IN UINTN       MapKey
-  )
-{
-  if (CH_UFS_WP_LUN_MASK != 0) {
-    UINT8  V;
-    for (UINT8 Lun = 0; Lun < 6; ++Lun) {
-      if ((CH_UFS_WP_LUN_MASK & (1U << Lun)) == 0) {
-        continue;
-      }
-      EFI_STATUS Q = ChUfsQueryFlag (3, 6, Lun, &V);
-      (VOID)Q; (VOID)V;
-      DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS SET fPowerOnWPEn LUN%u %r\n", Lun, Q));
-    }
-  } else {
-    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS WP mask=0 (no LUN locked); SanPolicy=4 is the primary guard\n"));
-  }
-
-  ChUfsGhWdtPing ();
-  mChWdtPinged = TRUE;
-
-  // Chain to the real ExitBootServices (restore pointer + recompute the table CRC).
-  gBS->ExitBootServices = mChOrigExitBs;
-  gBS->Hdr.CRC32 = 0;
-  gBS->CalculateCrc32 (gBS, gBS->Hdr.HeaderSize, &gBS->Hdr.CRC32);
-  return mChOrigExitBs (ImageHandle, MapKey);
 }
 
 STATIC EFI_STATUS
@@ -965,16 +953,6 @@ ChUfsStart (
   if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
     ChUfsQuiesceHardware ();
     return Status;
-  }
-
-  // iter3.46: wrap gBS->ExitBootServices for the Gunyah watchdog keep-alive + optional
-  //   fPowerOnWPEn (mask). Guarded so a re-wrap never double-saves the original.
-  if (mChOrigExitBs == NULL) {
-    mChOrigExitBs = gBS->ExitBootServices;
-    gBS->ExitBootServices = ChUfsExitBsWrap;
-    gBS->Hdr.CRC32 = 0;
-    gBS->CalculateCrc32 (gBS, gBS->Hdr.HeaderSize, &gBS->Hdr.CRC32);
-    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: ExitBootServices wrapped (WP mask=0x%x)\n", (UINT32)CH_UFS_WP_LUN_MASK));
   }
 
   *UfsControllerHandle = Handle;

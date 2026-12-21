@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage3-iter3.47"
+#define DIAG_VERSION  "3.1-stage3-iter3.48"
 
 //
 // 导出区（证据 dt-live）：
