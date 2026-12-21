@@ -80,9 +80,11 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Name (SPID, Package (0x01) { 12000000 })
                 Name (_CRS, ResourceTemplate ()
                 {
-                    // GpioInterrupt macro order: Type, Polarity, ShareType, PinConfig,
-                    //   [Device], Index, ConsumeProduce, then { pins }.
-                    GpioInterrupt (Edge, ActiveLow, ExclusiveAndWake, PullUp, "\\_SB.GIO0", 0x00, ResourceConsumer)
+                    // ACPI resource macro is "GpioInt" (NOT "GpioInterrupt").
+                    // Signature mirrors GpioIo: PinConfig, ShareType, Polarity,
+                    //   [Device], Index, ConsumeProduce, then { pin numbers }.
+                    // NT36532 IRQ = TLMM GPIO162, edge/falling -> ActiveLow, wake-capable.
+                    GpioInt (PullUp, ExclusiveAndWake, ActiveLow, "\\_SB.GIO0", 0x00, ResourceConsumer)
                     {
                         162
                     }
