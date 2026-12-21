@@ -1,5 +1,6 @@
 @echo off
-rem fix-probe-wim2.cmd - RUN AS ADMINISTRATOR.
+rem fix-probe-wim2.cmd - RUN AS ADMINISTRATOR. ASCII only: cmd parses batch files
+rem with the OEM codepage and UTF-8 multibyte chars swallow following bytes.
 rem v3 wiring: StartUp.cmd proven hook chain (3 rd-era anchors) + probe-run.cmd
 rem + driver payload INSIDE the wim. Also cleans winpeshl leftovers from v1/v2.
 rem Idempotent - safe to rerun.
@@ -7,12 +8,12 @@ rem Idempotent - safe to rerun.
 set WIM=C:\Users\ABC32\AppData\Local\Temp\qwenwork\boot.wim
 set MNT=C:\Users\ABC32\AppData\Local\Temp\qwenwork\pemount
 set PE=%~dp0
-set DRV=C:\Users\ABC32\caihong-woa-readonly\GitHub仓库克隆\drivers\caihongprobe
+set DRV=%PE%..\..\drivers\caihongprobe
 
 net session >nul 2>&1
 if errorlevel 1 ( echo [ERR] not admin - right-click Run as administrator & pause & exit /b 1 )
-if not exist "%WIM%" ( echo [ERR] %WIM% missing & pause & exit /b 1 )
-if not exist "%DRV%\caihongprobe.inf" ( echo [ERR] driver payload missing at %DRV% & pause & exit /b 1 )
+if not exist "%WIM%" ( echo [ERR] boot.wim not found & pause & exit /b 1 )
+if not exist "%DRV%\caihongprobe.inf" ( echo [ERR] driver payload missing & pause & exit /b 1 )
 if not exist "%MNT%" mkdir "%MNT%"
 
 dism /Get-Mounted-Wim-Images | findstr /i "pemount" >nul
