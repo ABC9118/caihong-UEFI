@@ -75,10 +75,11 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Name (SPID, Package (0x01) { 12000000 })
                 Name (_CRS, ResourceTemplate ()
                 {
-                    GpioInterrupt (PullUp, ExclusiveAndWake, ActiveHigh, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
-                    {
-                        162
-                    }
+                    // TODO(device-back): NT36532 IRQ = GPIO162 (GpioInterrupt / wake).
+                    //   No verified GpioInterrupt syntax example exists in the working
+                    //   Lenovo DSDT (touch IRQ is expressed via the SPI controller there),
+                    //   so we ship only the reset GpioIo here and add the IRQ descriptor
+                    //   from a real-device dump once the tablet is online.
                     GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
                     {
                         161
