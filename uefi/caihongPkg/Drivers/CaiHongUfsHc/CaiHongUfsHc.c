@@ -764,6 +764,7 @@ ChUfsQuiesceHardware (
 
 STATIC EFI_STATUS ChUfsQueryFlag (IN UINT8 Idn, IN UINT8 Opcode, IN UINT8 LunSel, OUT UINT8 *Val);
 STATIC VOID ChUfsGhWdtPing (VOID);
+STATIC VOID ChUfsGhWdtDisable (VOID);
 
 //
 // iter3.48: EBS handling via the standard EVT_SIGNAL_EXIT_BOOT_SERVICES callback (NOT a
@@ -794,8 +795,17 @@ ChUfsOnExitBootServices (
     DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS WP mask=0 (no LUN locked); SanPolicy=4 primary guard\n"));
   }
 
+  // iter3.54 (full-Windows 900E fix): do NOT quiesce the UFS controller at EBS.
+  //   Windows' inbox storufs takes over the controller UEFI left running (rm9 MuChain
+  //   likewise never touches UTRLRSR/IE/SMMU at EBS). Disabling UTRLRSR/IE and restoring
+  //   the SMMU SMR here made storufs hang right after the spinner -> watchdog bite -> 900E.
+  //   ChUfsQuiesceHardware() is still used on init-failure paths only.
+  //   Watchdog: first supervised full-Windows boots have no in-Windows pinger yet, so
+  //   disable the Gunyah watchdog at EBS (rm9 GH_WDT_CONTROL Arg1=2); re-enable once a
+  //   Windows-side keep-alive driver exists. Risk noted: a hung Windows then stays hot
+  //   -> only short supervised runs.
   ChUfsGhWdtPing ();
-  ChUfsQuiesceHardware ();
+  ChUfsGhWdtDisable ();
 }
 
 //
@@ -847,6 +857,23 @@ ChUfsGhWdtPing (
   UINT64  X3 = 0;
   __asm__ volatile ("smc #0" : "+r" (X0), "+r" (X1), "+r" (X2), "+r" (X3) : : "memory");
   DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: GH_WDT_PING ret=0x%lx\n", X0));
+}
+
+//
+// iter3.54: GH_WDT_CONTROL (0x86000005) Arg1=2 DISABLE (rm9 MuChain.c verified).
+//   Best-effort; logs the SMC return so we can see whether caihong's Gunyah accepts it.
+//
+STATIC VOID
+ChUfsGhWdtDisable (
+  VOID
+  )
+{
+  UINT64  X0 = 0x86000005ULL;   // GH_WDT_CONTROL
+  UINT64  X1 = 2;               // DISABLE
+  UINT64  X2 = 0;
+  UINT64  X3 = 0;
+  __asm__ volatile ("smc #0" : "+r" (X0), "+r" (X1), "+r" (X2), "+r" (X3) : : "memory");
+  DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: GH_WDT_CONTROL DISABLE ret=0x%lx\n", X0));
 }
 
 STATIC EFI_STATUS
