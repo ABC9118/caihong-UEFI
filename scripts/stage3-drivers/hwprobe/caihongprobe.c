@@ -57,7 +57,7 @@ static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
  * driver load -> QCOM0750 bind -> ZwWriteFile to ramdisk -> screen shows 12 TLMM words.
  * v1.0.0.7 batches the low-risk always-on reads in ONE boot: TLMM (GPIO0/51/161/162
  * config pages) + SPMI ARB cnfg (0x0C42D000) + SPMI intr/PMICSTAT (0x0C4C0000);
- * SE4 (needs UEFI QUP1 SE4 clock) stays a separate last step.
+ * v1.0.0.8 adds SE4 (GENI QUPv1 SE4 0x00A90000) LAST: the only unproven/potentially unclocked block.
  */
 static REGION Regions[] = {
   /* TLMM GPIO block base is 0x0F100000 (GPIO161 = base + 0xA1000 = 0x0F1A1000,
@@ -69,6 +69,10 @@ static REGION Regions[] = {
   { "SPMI   ", 0x0C42D000ULL, 0x00004000, {0}, 12 },
   /* SPMI interrupt controller block: live /proc/iomem 0c4c0000-0c4cffff "spmi-0 intr". */
   { "PMICSTAT", 0x0C4C0000ULL, 0x00010000, {0}, 12 },
+  /* QUPv3_1 SE4 GENI SPI used by NT36532 touch (DT 0xA90000, DT SPI 0x165=357).
+   * LAST on purpose: may be unclocked in PE (touch driver path) -> if this BSODs,
+   * everything above has already been captured by earlier runs. */
+  { "SE4    ", 0x00A90000ULL, 0x00004000, {0}, 12 },
 };
 
 static PFILE_OBJECT gLogFile;
