@@ -80,13 +80,11 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Name (SPID, Package (0x01) { 12000000 })
                 Name (_CRS, ResourceTemplate ()
                 {
-                    // iasl GpioInt macro signature:
-                    //   (Edge/Level, Polarity, ShareType, PinConfig,
-                    //    [Device-path], Index, Consumer/Producer, ...optional...)
-                    //   { pin numbers }
-                    // NT36532 IRQ = TLMM GPIO162, DT flag 0x2002 = edge / FALLING
-                    //   -> ActiveLow, wake-capable, pull-up.
-                    GpioInt (Edge, ActiveLow, ExclusiveAndWake, PullUp, "\\_SB.GIO0", 0x00, ResourceConsumer)
+                    // iasl GpioInt macro = 8 positional args:
+                    //   (Type, Polarity, ShareType, PinConfig,
+                    //    DebounceTimeout, DevicePath, Index, ConsumeProduce) { pins }
+                    // NT36532 IRQ = TLMM GPIO162, edge/falling -> ActiveLow, wake, PullUp.
+                    GpioInt (Edge, ActiveLow, ExclusiveAndWake, PullUp, 0x0000, "\\_SB.GIO0", 0x0000, ResourceConsumer)
                     {
                         162
                     }
