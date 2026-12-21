@@ -66,6 +66,28 @@ jobs:
           Copy-Item install-touch.ps1, touch-install.cmd out\ -Force
           Write-Host '--- out ---'; Get-ChildItem out
 
+      - name: Build caihongprobe (read-only register probe, ARM64)
+        shell: cmd
+        working-directory: scripts\stage3-drivers\hwprobe
+        run: |
+          call build.bat
+
+      - name: Sign caihongprobe (same test cert as touch)
+        shell: pwsh
+        working-directory: scripts\stage3-drivers\hwprobe
+        run: |
+          if (-not (Test-Path out\caihongprobe.sys)) { throw "caihongprobe.sys not built" }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-touch-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
+          Export-Certificate -Cert $cert -FilePath out\caihongprobe-test.cer -Force | Out-Null
+          Set-AuthenticodeSignature -FilePath out\caihongprobe.sys -Certificate $cert -HashAlgorithm SHA256 | Out-Null
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item out\caihongprobe.sys, caihongprobe.inf pkg\ -Force
+          New-FileCatalog -Path pkg -CatalogFilePath pkg\caihongprobe.cat -CatalogVersion 2 | Out-Null
+          Set-AuthenticodeSignature -FilePath pkg\caihongprobe.cat -Certificate $cert -HashAlgorithm SHA256 | Out-Null
+          Copy-Item pkg\caihongprobe.cat out\ -Force
+          Write-Host '--- out ---'; Get-ChildItem out
+          exit 0
+
       - name: Package driver
         shell: pwsh
         working-directory: scripts\stage3-drivers\probe
@@ -91,4 +113,11 @@ jobs:
         with:
           name: caihongtouch-arm64
           path: scripts/stage3-drivers/touch/out/*
+          if-no-files-found: error
+
+      - name: Upload caihongprobe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihongprobe-arm64
+          path: scripts/stage3-drivers/hwprobe/out/*
           if-no-files-found: error

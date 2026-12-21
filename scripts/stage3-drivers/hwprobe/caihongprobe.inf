@@ -1,0 +1,49 @@
+; caihongprobe.inf - read-only bring-up probe (caihong / OPD2513 / SM8650)
+; Binds the existing SSDT_gpu node (ACPI\QCOM0750) only to get a started device object;
+; it touches no hardware configuration and is replaced by the real GPU KMD later.
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Prov%
+CatalogFile = caihongprobe.cat
+DriverVer   = 12/21/2026,1.0.0.1
+PnpLockdown = 1
+
+[DestinationDirs]
+Probe.Files = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+caihongprobe.sys = 1
+
+[Manufacturer]
+%Mfgr% = Models, NTarm64
+
+[Models.NTarm64]
+%DevDesc% = Probe_Install, ACPI\QCOM0750
+
+[Probe_Install.NT]
+CopyFiles = Probe.Files
+
+[Probe.Files]
+caihongprobe.sys
+
+[Probe_Install.NT.Services]
+AddService = caihongprobe, 0x00000002, Probe_Service
+
+[Probe_Service]
+DisplayName    = %SvcDesc%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START
+ErrorControl   = 1
+ServiceBinary  = %12%\caihongprobe.sys
+
+[Strings]
+Prov     = "caihong-woa"
+Mfgr     = "caihong (OPD2513)"
+Disk     = "caihong hardware probe"
+DevDesc  = "caihong read-only register probe (GPU/GMU/MDP/SMMU/SE4/TLMM/SPMI)"
+SvcDesc  = "caihong hardware probe"

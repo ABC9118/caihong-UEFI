@@ -1,0 +1,204 @@
+/*
+ * caihongprobe.sys - READ-ONLY bring-up probe for caihong (OPD2513 / SM8650).
+ *
+ * Purpose: before porting the GPU KMD (needs GMEM/CU/core-id/topology) and the
+ * physical-keys driver (needs SPMI ARB + PON readability from Windows), measure what
+ * the hardware actually answers on THIS board. Nothing is written to any device
+ * register and nothing is configured: MmMapIoSpace -> read a fixed offset list ->
+ * MmUnmapIoSpace, then the log goes to C:\caihongprobe.log.
+ *
+ * Bases are from this device's live DT (tools/ref/dtb/fdt.dts), not another board:
+ *   qcom,kgsl-3d0@3d00000   GPU core
+ *   gmu wrapper             0x03d6a000 / GBIF 0x03d80000 / 0x03d90000
+ *   qcom,mdss_mdp@ae00000   MDP/MDSS (+ 0xae01000 MDSS util/stream)
+ *   apps-smmu@15000000      SMMU TCU (+ CB/TLU windows)
+ *   spi@a90000              GENI SE4 used by NT36532 touch (alive? clocked?)
+ *   0x0f100000              TLMM (GPIO 51/133/161/162 config words)
+ *   qcom,spmi@c42d000       SPMI PMIC arbiter (+ cmd/upm/status/data regions)
+ *
+ * Device node: it binds to ACPI\QCOM0750 (our SSDT_gpu node) simply because that node
+ * exists in every PE boot and has no driver yet. Install Adreno750 instead of this
+ * once the numbers below are known.
+ */
+#include <ntddk.h>
+
+#define TAG_PRT 'rtpC'
+
+typedef struct {
+  PCSTR Name;
+  ULONG64 Base;
+  ULONG Map;
+  ULONG Offsets[12];
+  ULONG Count;
+} REGION;
+
+/* gen7 register ids worth reading first (all reads) */
+static ULONG GpuOffs[]   = { 0x0000, 0x0004, 0x0010, 0x0014, 0x0190, 0x0200, 0x0204, 0x0218, 0x0400, 0x0404, 0x10b8, 0x10bc };
+static ULONG GmuOffs[]   = { 0x0000, 0x0004, 0x0008, 0x0020, 0x0024, 0x0028, 0x0040, 0x0044, 0x0050, 0x0054, 0x0058, 0x0060 };
+static ULONG MdpOffs[]   = { 0x0000, 0x0004, 0x0010, 0x0014, 0x0020, 0x0024, 0x0028, 0x002c, 0x0030, 0x0034, 0x0040, 0x0044 };
+static ULONG SmmuOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0018, 0x0020, 0x0024, 0x0040, 0x0044, 0x00c0, 0x00c4 };
+static ULONG Se4Offs[]   = { 0x0000, 0x0004, 0x0008, 0x0018, 0x0020, 0x0060, 0x0064, 0x0270, 0x0610, 0x0614, 0x0700, 0x0728 };
+static ULONG TlmmOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
+static ULONG SpmiOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
+static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
+
+/*
+ * Regions. GPU/GMU/MDP are the ones that can hang a bus if their clock domain is off,
+ * so each region is read under its own try/except and mapped/unmapped independently.
+ */
+static REGION Regions[] = {
+  { "GPU    ", 0x03D00000ULL, 0x00200000, {0}, 12 },
+  { "GMU    ", 0x03D6A000ULL, 0x00010000, {0}, 12 },
+  { "MDP    ", 0x0AE00000ULL, 0x00200000, {0}, 12 },
+  { "SMMU   ", 0x15000000ULL, 0x00100000, {0}, 12 },
+  { "SE4    ", 0x00A90000ULL, 0x00004000, {0}, 12 },
+  { "TLMM   ", 0x00F10000ULL, 0x00020000, {0}, 12 },
+  { "SPMI   ", 0x0C42D000ULL, 0x00004000, {0}, 12 },
+  { "PMICSTAT", 0x0C4C0000ULL, 0x00010000, {0}, 12 },
+};
+
+static PFILE_OBJECT gLogFile;
+static LARGE_INTEGER gLogPos = {0};
+
+static VOID LogStr(PCSTR S)
+{
+  IO_STATUS_BLOCK iosb;
+  UNICODE_STRING path;
+  ANSI_STRING a;
+  if (!gLogFile) return;
+  RtlInitAnsiString(&a, (PSTR)S);
+  if (RtlAnsiStringToUnicodeString(&path, &a, TRUE) != STATUS_SUCCESS) return;
+  ZwWriteFile(gLogFile, NULL, NULL, NULL, &iosb, (PVOID)S, (ULONG)a.Length, &gLogPos, NULL);
+  gLogPos.QuadPart += (LONGLONG)a.Length;
+  RtlFreeUnicodeString(&path);
+}
+
+static VOID LogReg(ULONG Off, ULONG Val)
+{
+  static const char hx[] = "0123456789ABCDEF";
+  char b[32];
+  ULONG n = 0, i;
+  b[n++] = ' '; b[n++] = ' '; b[n++] = '+'; b[n++] = '0'; b[n++] = 'x';
+  for (i = 12; i < 16; i += 4) { b[n++] = hx[(Off >> (24 - i)) & 0xF]; }
+  b[n++] = ' '; b[n++] = '='; b[n++] = ' '; b[n++] = '0'; b[n++] = 'x';
+  for (i = 0; i < 8; i++) { b[n++] = hx[(Val >> (28 - i * 4)) & 0xF]; }
+  b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
+  LogStr(b);
+}
+{
+  char b[96];
+  static const char hx[] = "0123456789ABCDEF";
+  int i;
+  ULONG n = 0;
+  PCSTR p;
+  while (*Label && n < 40) { b[n++] = *Label++; }
+  b[n++] = '='; b[n++] = '0'; b[n++] = 'x';
+  for (i = 60; i >= 0; i -= 4) { b[n++] = hx[(UINT)((V >> i) & 0xF)]; }
+  b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
+  LogStr(b);
+}
+
+static VOID ProbeRegion(PREGION R)
+{
+  PHYSICAL_ADDRESS pa;
+  PVOID map = NULL;
+  ULONG *offs = NULL;
+  ULONG i;
+  char line[80];
+
+  switch (R->Name[0]) {
+    case 'G': if (R->Base == 0x03D00000ULL) offs = GpuOffs; else if (R->Base == 0x03D6A000ULL) offs = GmuOffs; else offs = NULL; break;
+    case 'M': offs = MdpOffs; break;
+    case 'S': if (R->Base == 0x15000000ULL) offs = SmmuOffs; else if (R->Base == 0x00A90000ULL) offs = Se4Offs; else if (R->Base == 0x0C42D000ULL) offs = SpmiOffs; else offs = NULL; break;
+    case 'T': offs = TlmmOffs; break;
+    case 'P': offs = PmicOffs; break;
+    default: offs = NULL;
+  }
+  pa.QuadPart = (LONGLONG)R->Base;
+  LogStr("---- region ");
+  LogStr(R->Name);
+  LogHex(" base", R->Base);
+  __try {
+    map = MmMapIoSpace(pa, R->Map, MmNonCached);
+    if (!map) { LogStr("  MmMapIoSpace FAILED\r\n"); return; }
+    for (i = 0; i < R->Count; i++) {
+      volatile ULONG *p = (volatile ULONG *)((PUCHAR)map + offs[i]);
+      ULONG v = *p;
+      sprintf_s(line, sizeof(line), "  +0x%04x = 0x%08x\r\n", offs[i], v);
+      LogStr(line);
+    }
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    LogStr("  FAULTED reading this region (clock domain off?) - continuing\r\n");
+  }
+  if (map) MmUnmapIoSpace(map, R->Map);
+}
+
+static VOID OpenLog(VOID)
+{
+  OBJECT_ATTRIBUTES oa;
+  IO_STATUS_BLOCK iosb;
+  UNICODE_STRING path;
+  RtlInitUnicodeString(&path, L"\\??\\C:\\caihongprobe.log");
+  InitializeObjectAttributes(&oa, &path, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+  (VOID)ZwCreateFile(&gLogFile, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL, 0,
+                     FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+}
+
+static VOID CloseLog(VOID)
+{
+  if (gLogFile) { ZwClose(gLogFile); gLogFile = NULL; }
+}
+
+static NTSTATUS DispatchPnp(PDEVICE_OBJECT D, PIRP Irp)
+{
+  PIO_STACK_LOCATION sl = IoGetCurrentIrpStackLocation(Irp);
+  NTSTATUS st = STATUS_SUCCESS;
+  UNREFERENCED_PARAMETER(D);
+  if (sl->MajorFunction == IRP_MJ_PNP && sl->MinorFunction == IRP_MN_START_DEVICE) {
+    OpenLog();
+    if (gLogFile) {
+      ULONG i;
+      LogStr("caihongprobe start\r\n");
+      for (i = 0; i < ARRAYSIZE(Regions); i++) ProbeRegion(&Regions[i]);
+      LogStr("caihongprobe done\r\n");
+      CloseLog();
+    }
+  }
+  Irp->IoStatus.Status = st;
+  Irp->IoStatus.Information = 0;
+  IoCompleteRequest(Irp, IO_NO_INCREMENT);
+  return st;
+}
+
+static NTSTATUS DispatchStub(PDEVICE_OBJECT D, PIRP Irp)
+{
+  UNREFERENCED_PARAMETER(D);
+  Irp->IoStatus.Status = STATUS_SUCCESS;
+  Irp->IoStatus.Information = 0;
+  IoCompleteRequest(Irp, IO_NO_INCREMENT);
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS AddDevice(PDRIVER_OBJECT Drv, PDEVICE_OBJECT PDO)
+{
+  PDEVICE_OBJECT fdo = NULL;
+  NTSTATUS st = IoCreateDevice(Drv, 0, NULL, FILE_DEVICE_UNKNOWN, 0, FALSE, &fdo);
+  if (NT_SUCCESS(st)) {
+    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_INFO_LEVEL, "caihongprobe: FDO created\r\n");
+    st = IoAttachDeviceToDeviceStackSafe(fdo, PDO, &fdo) ? STATUS_SUCCESS : STATUS_SUCCESS;
+    fdo->Flags |= DO_DIRECT_IO;
+    fdo->Flags &= ~DO_DEVICE_INITIALIZING;
+  }
+  return st;
+}
+
+NTSTATUS DriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
+{
+  ULONG i;
+  UNREFERENCED_PARAMETER(Reg);
+  DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_INFO_LEVEL, "caihongprobe: loaded (read-only)\r\n");
+  for (i = 0; i <= IRP_MJ_MAXIMUM_FUNCTION; i++) Drv->MajorFunction[i] = DispatchStub;
+  Drv->MajorFunction[IRP_MJ_PNP] = DispatchPnp;
+  Drv->DriverExtension->AddDevice = AddDevice;
+  return STATUS_SUCCESS;
+}
