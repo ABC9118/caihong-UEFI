@@ -47,6 +47,10 @@ static ULONG TlmmOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
                              0xa2000, 0xa2004, 0xa2008, 0xa200c };
 static ULONG SpmiOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
+/* v1.0.0.9 diagnostics: what does Windows storufs actually see at handoff? */
+static ULONG SmmuG0Offs[] = { 0x000,0x004,0x008,0x00c,0x020,0x024,0x048,0x800,0x804,0x808,0x80c,0x810,0x814,0x818,0xc00,0xc04,0xc08,0xc0c,0xc10,0xc14,0xc18 };
+static ULONG SmmuCb0Offs[]= { 0x000,0x004,0x010,0x020,0x024,0x030,0x034,0x038,0x040,0x044,0x050,0x054,0x058 };
+static ULONG UfsHcOffs[]  = { 0x000,0x004,0x008,0x00c,0x010,0x014,0x020,0x024,0x030,0x034,0x050,0x054,0x058,0x060,0x070,0x074,0x078,0x080 };
 
 /*
  * Regions. In WinPE the GPU/GMU/MDP/SMMU clock+power domains are OFF, and reading
@@ -73,6 +77,9 @@ static REGION Regions[] = {
    * LAST on purpose: may be unclocked in PE (touch driver path) -> if this BSODs,
    * everything above has already been captured by earlier runs. */
   { "SE4    ", 0x00A90000ULL, 0x00004000, {0}, 12 },
+  { "SMMUGR0", 0x15000000ULL, 0x00001000, {0}, 21 },
+  { "SMMUCB0", 0x15080000ULL, 0x00001000, {0}, 13 },
+  { "UFSHC  ", 0x01D84000ULL, 0x00004000, {0}, 18 },
 };
 
 static PFILE_OBJECT gLogFile;
@@ -130,7 +137,10 @@ static VOID ProbeRegion(REGION *R)
   ULONG *offs = NULL;
   ULONG i;
 
-  switch (R->Name[0]) {
+  if (R->Base == 0x15000000ULL) { offs = SmmuG0Offs; }
+  else if (R->Base == 0x15080000ULL) { offs = SmmuCb0Offs; }
+  else if (R->Base == 0x01D84000ULL) { offs = UfsHcOffs; }
+  else switch (R->Name[0]) {
     case 'G': if (R->Base == 0x03D00000ULL) offs = GpuOffs; else if (R->Base == 0x03D6A000ULL) offs = GmuOffs; else offs = NULL; break;
     case 'M': offs = MdpOffs; break;
     case 'S': if (R->Base == 0x15000000ULL) offs = SmmuOffs; else if (R->Base == 0x00A90000ULL) offs = Se4Offs; else if (R->Base == 0x0C42D000ULL) offs = SpmiOffs; else offs = NULL; break;
