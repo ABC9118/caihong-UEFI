@@ -25,11 +25,12 @@
 
 #define TAG_PRT 'rtpC'
 
+#define PROBE_MAX_OFFSETS 32
 typedef struct {
   PCSTR Name;
   ULONG64 Base;
   ULONG Map;
-  ULONG Offsets[12];
+  ULONG Offsets[PROBE_MAX_OFFSETS];
   ULONG Count;
 } REGION;
 
@@ -39,7 +40,11 @@ static ULONG GmuOffs[]   = { 0x0000, 0x0004, 0x0008, 0x0020, 0x0024, 0x0028, 0x0
 static ULONG MdpOffs[]   = { 0x0000, 0x0004, 0x0010, 0x0014, 0x0020, 0x0024, 0x0028, 0x002c, 0x0030, 0x0034, 0x0040, 0x0044 };
 static ULONG SmmuOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0018, 0x0020, 0x0024, 0x0040, 0x0044, 0x00c0, 0x00c4 };
 static ULONG Se4Offs[]   = { 0x0000, 0x0004, 0x0008, 0x0018, 0x0020, 0x0060, 0x0064, 0x0270, 0x0610, 0x0614, 0x0700, 0x0728 };
-static ULONG TlmmOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
+/* TLMM: first 12 words of GPIO0 page + 4 words each for GPIO51 (CS), GPIO161 (reset), GPIO162 (IRQ). GPIO n = 0x0F100000 + n*0x1000 (GPIO161=0x0F1A1000 matches tb710touch). */
+static ULONG TlmmOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c,
+                             0x33000, 0x33004, 0x33008, 0x3300c,
+                             0xa1000, 0xa1004, 0xa1008, 0xa100c,
+                             0xa2000, 0xa2004, 0xa2008, 0xa200c };
 static ULONG SpmiOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 
@@ -50,17 +55,20 @@ static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
  * Because a BSOD reboots to Android and wipes the X: ramdisk, a crashed run yields NO
  * log -> we must go INCREMENTALLY. TLMM-only (v1.0.0.5) was proven on 2026-12-21:
  * driver load -> QCOM0750 bind -> ZwWriteFile to ramdisk -> screen shows 12 TLMM words.
- * v1.0.0.6 adds SPMI ARB (always-on PMIC arbiter cnfg, same block Android uses for
- * PON/GPIO keys); next: PMICSTAT, then SE4 (needs UEFI QUP1 SE4 clock) one at a time.
+ * v1.0.0.7 batches the low-risk always-on reads in ONE boot: TLMM (GPIO0/51/161/162
+ * config pages) + SPMI ARB cnfg (0x0C42D000) + SPMI intr/PMICSTAT (0x0C4C0000);
+ * SE4 (needs UEFI QUP1 SE4 clock) stays a separate last step.
  */
 static REGION Regions[] = {
   /* TLMM GPIO block base is 0x0F100000 (GPIO161 = base + 0xA1000 = 0x0F1A1000,
    * same as tb710touch; live /proc/iomem: pinctrl region 0x0F000000..0x0FFFFFF).
    * Was mistyped 0x00F10000 (outside TLMM) -> SEA -> 0x124 on 2026-12-21 test. */
-  { "TLMM   ", 0x0F100000ULL, 0x00020000, {0}, 12 },
+  { "TLMM   ", 0x0F100000ULL, 0x000C0000, {0}, 24 },
   /* SPMI PMIC arbiter cnfg region: live /proc/iomem 0c42d000-0c430fff "spmi-0 cnfg",
    * always-on PMIC domain (same block Android uses for PON/GPIO key reads). */
   { "SPMI   ", 0x0C42D000ULL, 0x00004000, {0}, 12 },
+  /* SPMI interrupt controller block: live /proc/iomem 0c4c0000-0c4cffff "spmi-0 intr". */
+  { "PMICSTAT", 0x0C4C0000ULL, 0x00010000, {0}, 12 },
 };
 
 static PFILE_OBJECT gLogFile;
@@ -99,7 +107,7 @@ static VOID LogReg(ULONG Off, ULONG Val)
   char b[32];
   ULONG n = 0, i;
   b[n++] = ' '; b[n++] = ' '; b[n++] = '+'; b[n++] = '0'; b[n++] = 'x';
-  for (i = 0; i < 4; i++) { b[n++] = hx[(Off >> (12 - i * 4)) & 0xF]; }
+  for (i = 0; i < 5; i++) { b[n++] = hx[(Off >> (16 - i * 4)) & 0xF]; }
   b[n++] = ' '; b[n++] = '='; b[n++] = ' '; b[n++] = '0'; b[n++] = 'x';
   for (i = 0; i < 8; i++) { b[n++] = hx[(Val >> (28 - i * 4)) & 0xF]; }
   b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
