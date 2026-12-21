@@ -124,51 +124,10 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
         }
 
         /*
-         * apps_smmu — system-resource claim so the Windows HAL sees the
-         * IOMMU region without attaching a driver (giulia recipe,
-         * live DTB /soc/apps-smmu@15000000 qcom,qsmmu-v500).
+         * SMMU and UART nodes were tried in DSDT.asl v2 together with UFS0 and
+         * reverted here (iter3.55): PE regressed to a spinner hang. They are not
+         * needed for boot; isolate UFS0 first. (SMMU PNP0C02 claim + UART QCOM8056
+         * are unrelated to storufs; re-add one at a time only after boot works.)
          */
-        Device (SMMU)
-        {
-            Name (_HID, EisaId ("PNP0C02"))
-            Name (_UID, 0x08)
-            Name (_CCA, One)
-
-            Name (_CRS, ResourceTemplate ()
-            {
-                QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed,
-                    NonCacheable, ReadWrite,
-                    0x00000000,
-                    0x15000000, 0x15FFFFFF, 0x00000000, 0x01000000,
-                    ,, , AddressRangeMemory, TypeStatic)
-            })
-
-            Method (_STA, 0, NotSerialized) { Return (0x0B) }
-        }
-
-        /*
-         * Debug console UART — QUP_2 SE_15 (live DTB
-         * /soc/qcom,qupv3_2_geni_se@8c0000/qcom,qup_uart@89c000,
-         * interrupts <0 0x1ce 4> => GSI 0x1EE; stdout-path 115200n8).
-         * Factory HID QCOM8056 (giulia's QCOM1A16 superseded).
-         */
-        Device (UART)
-        {
-            Name (_HID, "QCOM8056")
-            Name (_UID, Zero)
-            Name (_CCA, Zero)
-            Name (_STR, Unicode ("QUP_2_SE_15 Debug UART"))
-
-            Name (_CRS, ResourceTemplate ()
-            {
-                Memory32Fixed (ReadWrite, 0x0089C000, 0x00004000)
-                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
-                {
-                    0x000001EE,
-                }
-            })
-
-            Method (_STA, 0, NotSerialized) { Return (0x0B) }
-        }
     }
 }
