@@ -5,7 +5,8 @@
  * physical-keys driver (needs SPMI ARB + PON readability from Windows), measure what
  * the hardware actually answers on THIS board. Nothing is written to any device
  * register and nothing is configured: MmMapIoSpace -> read a fixed offset list ->
- * MmUnmapIoSpace, then the log goes to C:\caihongprobe.log.
+ * MmUnmapIoSpace, then the log goes to \SystemRoot\caihongprobe.log (resolves to the
+ * PE ramdisk X:\Windows\caihongprobe.log, so it works in WinPE where C:\ does not exist).
  *
  * Bases are from this device's live DT (tools/ref/dtb/fdt.dts), not another board:
  *   qcom,kgsl-3d0@3d00000   GPU core
@@ -136,7 +137,7 @@ static VOID OpenLog(VOID)
   OBJECT_ATTRIBUTES oa;
   IO_STATUS_BLOCK iosb;
   UNICODE_STRING path;
-  RtlInitUnicodeString(&path, L"\\??\\C:\\caihongprobe.log");
+  RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongprobe.log");
   InitializeObjectAttributes(&oa, &path, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
   (VOID)ZwCreateFile(&gLogFile, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL, 0,
                      FILE_SHARE_READ, FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
