@@ -1,8 +1,34 @@
 # Stage 4 — GPU (Adreno 750) bring-up prep
 
-Offline preparation for the QCOM8075 (GPU + display) bring-up. Nothing here is enabled
+Offline preparation for the QCOM Adreno-750 GPU bring-up. Nothing here is enabled
 in the boot image; it pre-authoring + CI-validating so activation later is wiring, not
 design. Staged ACPI node: `acpi/asl/SSDT_gpu.asl` (compiled by `build-acpi`).
+
+## 0. BREAKTHROUGH (2026-12-21) — same-SoC Adreno 750 WDDM driver WITH SOURCE exists
+
+From `联想小新/woa初版驱动.zip` (tb710 = same SM8650 SoC as caihong), folder `tb710gpu/`:
+- **`Adreno750.inf` binds `ACPI\QCOM0750`** (+ vendor `ACPI\TB710GPU`). => caihong GPU
+  device `_HID` must be **QCOM0750** (the earlier QCOM8075 guess was the SM8550-era ID).
+- **`Adreno750.sys` is a WDDM 2.7 display+3D miniport** (`DxgkDdiAddDevice/StartDevice/
+  InterruptRoutine/ControlInterrupt*`). Class=Display. dxgkrnl delivers the interrupt.
+- **freedreno / Mesa based** (UMD `adreno740_d3d12umd.dll`, `vulkan_freedreno.dll`,
+  `adreno740_ogl.dll`) + KMD source `src/*.c` (`hw.c`,`ddi.c`,`eng.c`,`a740_sched.c`,
+  `smc_arm64.S`). Provenance: Xiaomi Pad 6S Pro (SM8550/Adreno740) being adapted to
+  SM8650 (offsets labelled "SM8650 ... was 0x.. on SM8550").
+- **NO ACPI IORT NEEDED.** The driver MapIo()s GPU core/SMMU/GMU/GPUCC/GCC by fixed PA and
+  programs the KGSL SMMU context banks itself (`hw.c` CB0/CB2 page tables, ASIDs, TLBI).
+  `ddi.c`: `IoMmuSupported = 0; /* ACPI does not expose Windows HAL IOMMU for KGSL CB0 */`.
+  => the earlier "IORT is THE GPU wall" is **void for this driver**.
+- **Firmware + install path known**: loads
+  `C:\Windows\System32\drivers\adreno750\{gmu_gen70900.bin, gen70900_zap.mbn, gen70900_sqe.fw}`
+  (all in `tb710gpu/pkg/firmware/`).
+- **Driver PA/INTID map == caihong DT** (verified): KGSL 0x3D00000, KGSL-SMMU 0x3DA0000,
+  GPU-QTB 0x3DE8000, MDSS 0xAE00000; GPU irq SPI 300 (INTID 332), MDSS irq SPI 83 (INTID 115).
+
+Implication: GPU shifts from "may be impossible" to "deploy this .sys (re-signed for
+caihong test mode) + the staged QCOM0750 node + firmware, then validate the GMU/power
+sequence on caihong". NOT blind-copy: targets tb710/xiaomi; caihong panel, GPU power GPIOs
+and any mid-port SM8650 offsets still need on-device confirmation.
 
 ## 1. Real hardware facts (caihong live DT, archived)
 
@@ -52,35 +78,38 @@ Meaning for caihong:
 - **SPMI.PVE8.GPIO** — PMIC regulator: GPU gfx rail enable (TB321FU used GPIO 0x07).
 - **IC10.BL00** — backlight (display path; needed only for actual pixels, not 3D init).
 
-## 4. Driver source situation (Adreno 750 on Windows)
+## 4. Driver source situation — SOLVED (was the biggest open risk)
 
-- No public Qualcomm Adreno-750 Windows driver. WoA "Lanai" packages are stubs.
-- Most promising source: the **Lenovo TB321FU FFU** (same SoC) — its full package may
-  contain the `QCOM8075`-matching `.sys`/`.inf`. The repo currently has only the
-  reference **DSDT**, not the driver binaries. **Action when device/repo online:** locate
-  the FFU `Drivers/` tree, extract the Adreno `.inf`, confirm the `_HID` is `QCOM8075`.
-- Second path: a caihong Windows dump (post-bring-up) to read the exact bound driver +
-  IORT via `Get-PnpDeviceProperty` / ACPI table export.
+- **Adreno 750 Windows driver now in hand** with source + firmware + UMD (tb710gpu, same
+  SM8650 SoC). Binds `ACPI\QCOM0750`. freedreno/Mesa based. See §0.
+- §2's IORT wall is **not required by this driver** (it self-manages the KGSL SMMU). IORT
+  would still matter for any OTHER (e.g. stock Qualcomm) GPU driver, kept here for reference.
+- Remaining risk is NOT "no driver" but: (a) test-signing/rebuilding for caihong, (b) the
+  GMU/power sequence being mid-port (SM8550->SM8650 offsets), (c) caihong-specific panel +
+  GPU power GPIOs. All resolve by on-device validation once Windows runs.
 
 ## 5. Staged artifact status
 
-- `acpi/asl/SSDT_gpu.asl` — QCOM8075 node with caihong reg/IRQ, **compiles clean** (CI),
-  standalone (no `_DEP`, deps documented). NOT wired into `AcpiTables.inf`.
-- To ACTIVATE after the IORT + driver are ready:
-  1. Emit IORT with Apps SMMU + GPU SMMU stream ranges (per §2, confirmed against a real dump).
-  2. Add CLKC/QSMU/PEP0/regulator nodes (or extend SSDT) so the `_DEP` chain resolves.
-  3. Wire `SSDT_gpu.aml` into the ACPI table set; fill `PRES` GPU power GPIOs from caihong DT.
-  4. Install the QCOM8075 driver; check `recon.ps1` GPU section + Device Manager code.
+- `acpi/asl/SSDT_gpu.asl` — **QCOM0750** node with caihong MDSS+KGSL windows + GPU(300)/
+  MDSS(83) interrupts, **compiles clean** (CI), standalone. NOT wired into `AcpiTables.inf`.
+- To ACTIVATE:
+  1. Wire `SSDT_gpu.aml` into the ACPI table set (`_HID` QCOM0750).
+  2. Deploy `Adreno750.sys` + UMD dlls + firmware to `C:\Windows\System32\drivers\adreno750\`.
+  3. Re-sign / enable test signing for caihong.
+  4. Check `recon.ps1` GPU section + Device Manager (bind to ACPI\QCOM0750, problem code).
 
 ## 6. Recon must capture (already drafted in scripts/stage3-esp-bootstrap)
-- GPU present? `Get-PnpDevice -Class Display`, hardware ID = ACPI\QCOM8075
-- Status/problem code (10/43 = SMMU/IORT/dependency; 28 = no driver).
-- Kernel-PnP events 411 for the GPU instance → NTSTATUS maps to which wall (§ IORT vs driver).
-- Active driver name + version (tells us which FFU package to target).
+- GPU present? `Get-PnpDevice -Class Display`, hardware ID = `ACPI\QCOM0750`.
+- Status/problem code (10 = init/power; 43 = driver-reported fault; 28 = no driver bound).
+- Kernel-PnP events 411 for the GPU instance → NTSTATUS (GMU boot vs SMMU vs clock).
+- Active driver name + version (confirms Adreno750.sys bound).
 
-## 7. Honest unknowns (resolve against a real Windows dump)
-- Which GSI the QCOM8075 binds: reference 115 vs caihong kgsl 300 vs mdss 83.
-- Whether MDSS window 0x200000 vs 0x840000; whether GPU core / SMMU windows belong in `_CRS`
-  at all (reference puts only MDSS in MRES; SMMU lives in IORT).
-- caihong GPU power/reset GPIO numbers + the gfx regulator (SPMI) mapping.
-- `qcom,qsmmu-v500` standard-vs-vendor IORT representation.
+## 7. Honest unknowns (resolve against a real Windows dump / on-device)
+- Whether the driver reads `_CRS` for the display window/IRQ, or attaches purely on the
+  hardcoded INTID 332/115. (WDDM path suggests dxgkrnl uses _CRS interrupt for vsync; the
+  .sys also hardcodes INTIDs — verify on device.)
+- caihong GPU power/reset GPIO numbers + gfx regulator (SPMI) mapping (tb710 PRES not valid
+  for caihong — do NOT copy 0x85/0x48/0x49/SPMI 0x07 blindly).
+- Whether the driver's SM8550->SM8650 offsets are complete for caihong (check GMU boot log).
+- Whether any region needs an IORT/SRAT reservation to stop Windows reassigning the GPU MMIO
+  that the driver MapIo()s by fixed PA.

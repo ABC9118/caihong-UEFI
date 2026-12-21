@@ -1,32 +1,31 @@
 /**
   caihong GPU (Adreno 750) ACPI description - STAGED, NOT wired into AcpiTables.inf.
-  Goal: pre-author + CI-validate (iasl -> AML) the QCOM8075 device node so that, once
-  the IORT/SMMU gate and a Windows Adreno-750 driver are ready, enabling the GPU is a
-  wiring task, not a design task. Companion doc: docs/stage4-gpu-bringup-prep.md
+  Goal: pre-author + CI-validate (iasl -> AML) the device node so that, once the driver
+  is deployed + tested, enabling the GPU is a wiring task, not a design task.
+  Companion doc: docs/stage4-gpu-bringup-prep.md
 
-  Sources
-   - QCOM8075 structure: same-SoC Lenovo TB321FU DSDT (acpi/ref/... , GPU0 @ line 3541).
-   - reg / IRQ / model: caihong live DT, archived at
-       device-tree/soc/qcom,kgsl-3d0@3d00000   (GPU core, "Adreno750v2", gen7_9_1)
-       device-tree/soc/kgsl-smmu@3da0000        (GPU SMMU, qcom,qsmmu-v500 + adreno-smmu)
-       device-tree/soc/apps-smmu@15000000       (Apps SMMU == "QSMU" in the _DEP chain)
-       device-tree/soc/qcom,mdss_mdp@ae00000    (display / SDE, qcom,sde-kms)
+  KEY SOURCE OF TRUTH (obtained 2026-12-21): a working community WDDM port for the
+  SAME SoC - "tb710gpu / Adreno750" (Xiaomi Pad 6S Pro SM8550 -> SM8650 port, freedreno
+  based). Its .inf binds  ACPI\QCOM0750  (and a vendor fallback ACPI\TB710GPU). The
+  .sys is a WDDM 2.7 display+3D miniport: dxgkrnl delivers the interrupt; the driver
+  MapIo()s the GPU core / SMMU / GMU / GPUCC / GCC by FIXED physical address and programs
+  the KGSL SMMU context banks ITSELF -> NO ACPI IORT is required for this driver.
+  (ddi.c: "IoMmuSupported = 0; SM8550/8650 ACPI does not expose Windows HAL IOMMU for
+   KGSL SMMU CB0"; hw.c hard-codes PA_KGSL_SMMU 0x3DA0000, INTIDs GPU=332/MDSS=115.)
 
-  HARD DEPENDENCIES (GPU0._DEP in the Lenovo reference). NONE of these are in the
-  current caihong boot image, which is exactly why this file stays STAGED:
-    CLKC  QCOM8050  GCC clock provider
-    PEP0  <TBD>     Peripheral / power-domain provider
-    QSMU  apps-smmu@15000000   Apps SMMU; IORT node + stream map REQUIRED
-    GIO0  QCOM8055  TLMM (GPU power/reset GPIOs, see PRES below)
-    SPMI.PVE8       regulator: GPU gfx rail enable (SPMI GPIO 0x07 on TB321FU)
-  The GPU faults on the first DMA translation unless the GPU SMMU is described in the
-  ACPI IORT: kgsl-smmu@3da0000, gpu_qtb@3de8000 stream range 0x0000-0x03ff, context
-  banks gfx3d_user=0 / gfx3d_lpac=1 / gfx3d_secure=2
-  (see acpi/candidates/iort-candidate-fields.csv rows SMMU[gpu]).
+  caihong real values (device-tree/soc, archived) all MATCH the driver's map:
+    qcom,kgsl-3d0@3d00000  -> PA_KGSL 0x3D00000/0x40000, kgsl_3d0_irq = GIC SPI 300
+    kgsl-smmu@3da0000       -> PA_KGSL_SMMU 0x3DA0000/0x40000  (driver self-manages)
+    gpu_qtb@3de8000         -> stream range 0x0000-0x03ff      (driver self-manages)
+    qcom,mdss_mdp@ae00000   -> MDSS 0xAE00000, mdss irq = GIC SPI 83 (INTID 115)
 
-  _DEP is intentionally omitted so the file compiles standalone (unresolved object
-  references in another SSDT would be warnings/errors). Add _DEP only when the
-  dependent devices above exist in the same namespace as this table.
+  What Windows/dxgkrnl actually needs from this node (so kept in _CRS):
+    - the display (MDSS) MMIO window + the GPU/display interrupts  -> attached by dxgkrnl
+    - the _HID the driver matches (QCOM0750) + _CLS display class
+  Everything else (SMMU/GMU/GPUCC/GCC/RSCC/QTB) the driver MapIo()s directly by PA, so it
+  is intentionally NOT placed in _CRS (avoid Windows resource rebalancing guessing).
+  _DEP (CLKC/PEP0/QSMU/regulator in the Lenovo ref) is omitted: this freedreno driver
+  drives clocks/power itself via GPUCC/GCC + SMC, so it does not wait on those ACPI nodes.
 **/
 DefinitionBlock ("", "SSDT", 2, "CAIHNG", "GPU0", 0x00000001)
 {
@@ -34,7 +33,8 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "GPU0", 0x00000001)
     {
         Device (GPU0)
         {
-            Name (_HID, "QCOM8075")  // Qualcomm SM8650 GPU/display (Adreno) - Windows driver _HID
+            Name (_HID, "QCOM0750")   // <- the _HID the Adreno 750 WDDM driver binds (per Adreno750.inf)
+            Name (_CID, Package (0x01) { "TB710GPU" }) // vendor fallback the same .inf accepts (caihong may use QCOM0750 only)
             Name (_UID, Zero)
             Name (_CLS, Package (0x03)  // PCI class code: 0x03 = display controller
             {
@@ -45,31 +45,26 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "GPU0", 0x00000001)
             Name (_CCA, One)           // Cache coherent (matches DT dma-coherent)
             Name (_ADR, Zero)
 
-            // Current resource settings. Mirrors the Lenovo QCOM8075 MRES shape,
-            // populated with caihong real values. GPU power/reset GPIOs (the reference
-            // PRES: TLMM 0x85/0x48/0x49 + SPMI.PVE8 GPIO 0x07) are NOT yet captured for
-            // caihong - add them here once the kgsl pinctrl/power-supply DT dump lands.
             Name (_CRS, ResourceTemplate ()
             {
                 // Display / MDSS register window (caihong qcom,mdss_mdp@ae00000).
-                // Lenovo MRES size = 0x200000; caihong full MDSS reg = 0x840000.
-                // Use 0x200000 (driver touches the core MDSS block); widen if needed.
-                Memory32Fixed (ReadWrite,
-                    0x0AE00000,         // Address Base
-                    0x00200000,         // Address Length
-                    )
-                // GPU 3D / display aggregate interrupt.
-                //   Lenovo QCOM8075 _CRS IRQ = 0x073 (115).
-                //   caihong real: kgsl_3d0_irq = GIC SPI 0x12C (300); mdss vsync = 0x53 (83).
-                //   TODO(windows-ref): confirm which GSI the QCOM8075 driver binds;
-                //   using caihong kgsl_3d0_irq (300) here pending the reference dump.
+                // dxgkrnl uses this + the display interrupt for the WDDM source path.
+                Memory32Fixed (ReadWrite, 0x0AE00000, 0x00200000)
+                // KGSL 3D core window (caihong qcom,kgsl-3d0@3d00000).
+                Memory32Fixed (ReadWrite, 0x03D00000, 0x00040000)
+                // GPU 3D interrupt: caihong kgsl_3d0_irq = GIC SPI 300 (driver INTID 332).
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x0000012C,
+                    0x0000012C
+                }
+                // MDSS vsync interrupt: caihong mdss = GIC SPI 83 (driver INTID 115).
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
+                {
+                    0x00000053
                 }
             })
 
-            // Display output enumeration (QCOM8075 is display + 3D combined).
+            // Display output enumeration (QCOM8075/0750 is display + 3D combined).
             Name (RINF, Package (0x01) { "MDSS" })
             Name (_DOD, Package (0x01)  // _DOD: Display Output Devices
             {
@@ -80,7 +75,8 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "GPU0", 0x00000001)
                 Name (_ADR, 0x0110)
                 // Panel _ROM/_DSM omitted: the TB321FU _ROM blob is a 1600x2560 CSOT
                 // panel and does NOT match caihong (CSOT nt36532, 2120x3000). Real panel
-                // descriptor must come from a caihong Windows display dump.
+                // descriptor must come from a caihong Windows display dump / the port's
+                // disp.c timings (NOT copied blindly).
             }
         }
     }
