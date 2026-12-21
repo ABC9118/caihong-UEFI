@@ -24,15 +24,15 @@ jobs:
       - name: Compile DSDT candidate
         run: |
           cd acpi/asl
-          echo "=== iasl compile ==="
-          iasl -p DSDT_caihong DSDT_caihong_candidate.dsl
-          rc=$?
-          echo "iasl exit=$rc"
-          ls -l DSDT_caihong.aml 2>/dev/null || { echo "no aml produced"; exit 1; }
-          echo "=== table summary ==="
-          acpidump -b -n DSDT 2>/dev/null || true
-          iasl -l DSDT_caihong.aml >/dev/null 2>&1 || true
-          ls -l
+          echo "=== iasl compile all .asl/.dsl candidates ==="
+          fail=0
+          for f in DSDT_caihong_candidate.dsl SSDT_input.asl; do
+            [ -f "$f" ] || continue
+            echo "--- $f ---"
+            iasl -p "${f%.*}_out" "$f" || fail=1
+          done
+          ls -l *.aml 2>/dev/null
+          [ $fail -eq 0 ] && echo "ALL ACPI COMPILED OK" || { echo "ACPI COMPILE HAD ERRORS"; exit 1; }
       - name: Upload compiled DSDT
         uses: actions/upload-artifact@v4
         with:

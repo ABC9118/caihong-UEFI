@@ -132,13 +132,13 @@ STATIC EFI_EVENT mChUfsEbsEvent   = NULL;
 //     - Gunyah 看门狗 SMC：GH_WDT_PING=0x86000007 / GH_WDT_CONTROL=0x86000005(Arg1 2=DISABLE,3=ENABLE)；
 //       硬件上限 ~32s。rm9 LONGRUN keep-alive：EBS 时留活 + PING 给 Windows 新窗口（挂死→复位回 Android=安全）。
 //
-//   安全默认：CH_UFS_WP_LUN_MASK=0 —— **一个 LUN 都不锁**。因为 caihong 上 windows=sda17 与 Android
-//   同在 LUN0（见 stage3-peripheral-bringup-plan §3），设备级 fPowerOnWPEn 若误盖 boot LUN 会连 Windows
-//   自己的写也挡死。真正 caihong 首防线是镜像里的 SanPolicy=4（已烘进构建）；本 WP 钩子为 dump 确认拓扑后
-//   再按位启用的第二层。**WP 关闭时也照常发看门狗 PING（不触碰存储，安全）**。
+//   安全默认：CH_UFS_WP_LUN_MASK=0 —— **一个 LUN 都不锁**（未运行时验证）。
+//   真机实测（docs/stage3-caihong-device-facts.md）：caihong 6 LUN，磁盘 GUID 全唯一（无 rm9 碰撞触发），
+//   LUN0=sda=windows/super/userdata/esp（不可锁），**LUN4=sde=Android 启动链(boot/abl/dtbo/hyp/modem)**。
+//   → 验证过的启用值 = **0x10（锁 LUN4 启动链）**，或更保守 0x3E（LUN1-5）。等设备在线、A 通过后启用。
 //
 #ifndef CH_UFS_WP_LUN_MASK
-#define CH_UFS_WP_LUN_MASK  0x00U     // bit i = lock LUN i via fPowerOnWPEn at EBS; 0 = none (safe default)
+#define CH_UFS_WP_LUN_MASK  0x00U     // 0=off(默认); 0x10=LUN4启动链(已验证目标, 待设备测)
 #endif
 
 STATIC EFI_PHYSICAL_ADDRESS     mChQBuf       = 0;       // 常驻 2 页 one-shot UPIU 缓冲（EBS 期无分配）
