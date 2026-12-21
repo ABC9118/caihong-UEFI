@@ -69,31 +69,37 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                     0x00000165
                 }
             })
+        }
 
-            // Novatek NT36532 touch (caihong): SPI CS0, 12MHz.
-            //   IRQ = GPIO162, flag 0x2002 => edge / FALLING => ActiveLow, wake-capable.
-            //   reset = GPIO161 (output).  Parent = TLMM (phandle 0xC5).
-            Device (TP00)
+        // Novatek NT36532 touch (caihong), root-enumerated ACPI device:
+        //   _HID "NVT36532" = the ID the reference tb710touch.sys binds (ACPI\NVT36532).
+        //   Same shape as the same-SoC Lenovo TB321FU TSC1 (NVT36523): a top-level
+        //   device that references \_SB.SPI4 through a SpiSerialBusV2 resource, NOT a
+        //   child under the SPI controller (Windows binds on _HID).
+        //   caihong live truth: CS0, 12 MHz (0x00B71B00), IRQ GPIO162 (edge, falling
+        //   -> ActiveLow, wake), reset GPIO161, deps CLKC/SPI4/GIO0.
+        Device (TSC1)
+        {
+            Name (_HID, "NVT36532")
+            Name (_UID, Zero)
+            Name (_DDN, "Novatek NT36532 touchscreen")
+            Name (_DEP, Package (0x03) { CLKC, SPI4, GIO0 })
+            Name (_CRS, ResourceTemplate ()
             {
-                Name (_ADR, Zero)
-                Name (_CCA, One)
-                Name (SPID, Package (0x01) { 12000000 })
-                Name (_CRS, ResourceTemplate ()
+                SpiSerialBusV2 (0x0000, PolarityLow, FourWireMode, 0x08,
+                    ControllerInitiated, 0x00B71B00, ClockPolarityLow,
+                    ClockPhaseFirst, "\\_SB.SPI4",
+                    0x00, ResourceConsumer, , Exclusive,
+                    )
+                GpioInt (Edge, ActiveLow, ExclusiveAndWake, PullUp, 0x0000, "\\_SB.GIO0", 0x0000, ResourceConsumer)
                 {
-                    // iasl GpioInt macro = 8 positional args:
-                    //   (Type, Polarity, ShareType, PinConfig,
-                    //    DebounceTimeout, DevicePath, Index, ConsumeProduce) { pins }
-                    // NT36532 IRQ = TLMM GPIO162, edge/falling -> ActiveLow, wake, PullUp.
-                    GpioInt (Edge, ActiveLow, ExclusiveAndWake, PullUp, 0x0000, "\\_SB.GIO0", 0x0000, ResourceConsumer)
-                    {
-                        162
-                    }
-                    GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
-                    {
-                        161
-                    }
-                })
-            }
+                    162
+                }
+                GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
+                {
+                    161
+                }
+            })
         }
 
         // UART (QUPv3 SE14) - BT transport.
@@ -104,10 +110,12 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             Name (_CCA, One)
             Name (_CRS, ResourceTemplate ()
             {
+                // caihong live DT qup_uart@898000: reg 0x898000/0x4000,
+                // interrupts-extended = GIC SPI 0x1CD (461), wake GPIO27.
                 Memory32Fixed (ReadWrite, 0x00898000, 0x00004000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x000001ED
+                    0x000001CD
                 }
             })
         }

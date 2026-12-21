@@ -10,7 +10,10 @@
 APRIORI DXE {
   INF MdeModulePkg/Core/Dxe/DxeMain.inf
   INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
-  INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
+  # iter3.51 (P0): IortDtDxe dropped. Its only job is patching DT node
+  # /soc/iort/NAMEDNODE_UFS_95MEM (CacheCoherency=1) in the XBL DT; caihong's
+  # live DT (and the 1065-byte XBL FDT) has no such node -> "Failed to Find UFS
+  # IORT Node!" + image start failed (Aborted) every boot. No functional loss.
 
   INF MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf
   INF MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntimeDxe.inf

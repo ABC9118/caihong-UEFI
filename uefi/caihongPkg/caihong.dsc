@@ -104,6 +104,10 @@
   # UFS/SCSI 栈依赖（ScsiBusDxe/ScsiDiskDxe 消费 UefiScsiLib；mu_basecore
   # MdePkg 树保留该库——pad2-os DSC 同映射，直映射无需移植）。
   UefiScsiLib|MdePkg/Library/UefiScsiLib/UefiScsiLib.inf
+  # SMBIOS 板级覆盖（iter3.51，P0）：QcomPkg SmBiosTableLib 依赖私有 Clock/DDRInfo/
+  # ChipInfo 协议（本开源构建无厂商 DXE → Not Found，Type1/4/17 全缺）；本库用
+  # caihong 真值直填：Family SM8650-AB、Type4 Max/Current 3302MHz、Type17 LPDDR5 8448MT/s。
+  SmBiosTableLib|caihongPkg/Library/CaiHongSmBiosTableLib/CaiHongSmBiosTableLib.inf
   # RamManagerLib 板级覆盖（iter3.10）：开源 FdtRamManagerLib（BSD，移植自
   # conasg/pad2-os 同设备工程）——GetUsableMemoryRanges 从 ABL 保存的 FDT
   # 发现 RAM，替代厂商 RamManagerLib（其实现消费无开源发布方的 RAM Partition

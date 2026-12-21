@@ -25,5 +25,11 @@
   ASL|MADT.aml
   ASL|FADT.aml
   ASL|GTDT.aml
+  # iter3.51 (P0)：SSDT_input / SSDT_gpu 由 uefi/scripts/build.sh 用 iasl 从
+  # acpi/asl/ 现场编译到本目录（源在 acpi/asl/，仓库不存 .aml）。
+  #   SSDT_input：CLKC/GIO0/QGP1/SPI4 + 触控 TSC1(ACPI\NVT36532) + UR14/BTH0 占位
+  #   SSDT_gpu  ：GPU0 (ACPI\QCOM0750) → tb710gpu/Adreno750.sys
+  ASL|SSDT_input.aml
+  ASL|SSDT_gpu.aml
   # MCFG 暂不打包：PCIe0 交接时未上电（run#30 活体 ECAM 读=同步外部异常），
   # Windows 枚举未上电 ECAM 会触发异常——随 MuChain PCIe0 上电序列一并启用。

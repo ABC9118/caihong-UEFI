@@ -1,0 +1,25 @@
+## @file
+#  caihong board SMBIOS table values (iter3.51, P0).
+#
+#  Replaces QcomPkg/Library/SmBiosTableLib, whose PlatformUpdateSmBiosType1/4/17
+#  depend on proprietary EFI Clock / DDRInfo / ChipInfo protocols that the
+#  open-source Mu-Silicium build does not provide ("Failed to Locate ... Protocol",
+#  Type1/4/17 left empty).  Values below are caihong live truth (device dt +
+#  /proc/device-tree/soc/ddr-freq-table + cpufreq) - do not copy other boards.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongSmBiosTableLib
+  FILE_GUID                      = 3F0C5D92-7A14-4B6E-9C2D-5E8A1F6B3C77
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SmBiosTableLib|DXE_DRIVER
+
+[Sources]
+  CaiHongSmBiosTableLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SiliciumPkg/SiliciumPkg.dec

@@ -95,6 +95,18 @@ rm -rf Platforms/OnePlus/caihongPkg
 cp -r "$REPO_ROOT/uefi/caihongPkg" Platforms/OnePlus/
 cp    "$REPO_ROOT/uefi/Resources/Configs/caihong.toml" Resources/Configs/
 
+log "compiling SSDTs from acpi/asl into the board ACPI table package (iter3.51)"
+# AcpiTables.inf [Binaries] references SSDT_input.aml / SSDT_gpu.aml which are NOT
+# committed (source of truth = acpi/asl/*.asl, also compiled by build-acpi/acpi-check).
+for s in SSDT_input SSDT_gpu; do
+  if [ -f "$REPO_ROOT/acpi/asl/$s.asl" ]; then
+    iasl -p "Platforms/OnePlus/caihongPkg/AcpiTables/$s" "$REPO_ROOT/acpi/asl/$s.asl"
+    test -f "Platforms/OnePlus/caihongPkg/AcpiTables/$s.aml" || { echo "ERROR: $s.aml not produced" >&2; exit 1; }
+  else
+    echo "ERROR: missing $REPO_ROOT/acpi/asl/$s.asl" >&2; exit 1
+  fi
+done
+
 log "preparing the python environment"
 if [ ! -x "$WORK/.venv/bin/python" ]; then
   python3 -m venv "$WORK/.venv"
