@@ -44,14 +44,14 @@ static ULONG SpmiOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
 static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 
 /*
- * Regions. GPU/GMU/MDP are the ones that can hang a bus if their clock domain is off,
- * so each region is read under its own try/except and mapped/unmapped independently.
+ * Regions. In WinPE the GPU/GMU/MDP/SMMU clock+power domains are OFF, and reading
+ * an unclocked SoC block raises a Synchronous External Abort (SEA) that __try/__except
+ * CANNOT catch -> kernel BSOD (observed: v5 crashed right after pnputil loaded this).
+ * So PE build probes ONLY the always-on (AON) blocks that the touch bring-up needs:
+ *   SE4 (GENI SPI @0xA90000), TLMM (GPIO @0xF10000), SPMI arbiter, PMIC status.
+ * Re-add GPU/GMU/MDP/SMMU only when running under full Windows where they are powered.
  */
 static REGION Regions[] = {
-  { "GPU    ", 0x03D00000ULL, 0x00200000, {0}, 12 },
-  { "GMU    ", 0x03D6A000ULL, 0x00010000, {0}, 12 },
-  { "MDP    ", 0x0AE00000ULL, 0x00200000, {0}, 12 },
-  { "SMMU   ", 0x15000000ULL, 0x00100000, {0}, 12 },
   { "SE4    ", 0x00A90000ULL, 0x00004000, {0}, 12 },
   { "TLMM   ", 0x00F10000ULL, 0x00020000, {0}, 12 },
   { "SPMI   ", 0x0C42D000ULL, 0x00004000, {0}, 12 },
