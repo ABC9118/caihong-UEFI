@@ -71,17 +71,15 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             Device (TP00)
             {
                 Name (_ADR, Zero)
-                Name (_HID, "NTC0001")   // placeholder; confirm vs touch driver INF
-                Name (_CID, "NTC0001")
                 Name (_CCA, One)
                 Name (SPID, Package (0x01) { 12000000 })
                 Name (_CRS, ResourceTemplate ()
                 {
-                    GpioInterrupt (PullUp, ActiveHigh, ExclusiveAndWake, 0, "\\_SB.GIO0")
+                    GpioInterrupt (PullUp, ActiveHigh, ExclusiveAndWake, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
                     {
                         162
                     }
-                    GpioIo (Exclusive, PullDefault, 0, 0, IoRestrictionOutputOnly, "\\_SB.GIO0")
+                    GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
                     {
                         161
                     }
