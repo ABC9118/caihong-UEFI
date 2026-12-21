@@ -52,15 +52,17 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "GPU0", 0x00000001)
                 Memory32Fixed (ReadWrite, 0x0AE00000, 0x00200000)
                 // KGSL 3D core window (caihong qcom,kgsl-3d0@3d00000).
                 Memory32Fixed (ReadWrite, 0x03D00000, 0x00040000)
-                // GPU 3D interrupt: caihong kgsl_3d0_irq = GIC SPI 300 (driver INTID 332).
+                // GPU 3D interrupt: DT GIC SPI 300 -> ACPI GIC INTID 332 (0x14C)
+                // = the Adreno750 driver's hard-coded INTID 332.
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x0000012C
+                    0x0000014C
                 }
-                // MDSS vsync interrupt: caihong mdss = GIC SPI 83 (driver INTID 115).
+                // MDSS vsync interrupt: DT GIC SPI 83 -> ACPI GIC INTID 115 (0x73)
+                // = the driver's INTID 115 and Lenovo GPU0 DSDT's 0x73.
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x00000053
+                    0x00000073
                 }
             })
 

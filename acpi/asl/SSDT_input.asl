@@ -55,7 +55,9 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
         }
 
         // SPI controller (QUPv3_1 SE, spi@a90000) hosting the Novatek NT36532 touch.
-        // Real caihong DT: reg 0x00A90000/0x4000, GIC IRQ = 0x165 (357) level-high.
+        // Real caihong DT: reg 0x00A90000/0x4000, GIC SPI 0x165 (357) level-high.
+        // ACPI Interrupt() carries the GIC INTID = DT SPI + 32 = 0x185 (389)
+        // (same convention as Lenovo DSDT: e.g. its GPU MDSS IRQ 0x73 = DT 83 + 32).
         Device (SPI4)
         {
             Name (_HID, "QCOM8054")
@@ -66,38 +68,37 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Memory32Fixed (ReadWrite, 0x00A90000, 0x00004000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x00000165
+                    0x00000185
                 }
             })
         }
 
-        // Novatek NT36532 touch (caihong), root-enumerated ACPI device:
-        //   _HID "NVT36532" = the ID the reference tb710touch.sys binds (ACPI\NVT36532).
-        //   Same shape as the same-SoC Lenovo TB321FU TSC1 (NVT36523): a top-level
-        //   device that references \_SB.SPI4 through a SpiSerialBusV2 resource, NOT a
-        //   child under the SPI controller (Windows binds on _HID).
-        //   caihong live truth: CS0, 12 MHz (0x00B71B00), IRQ GPIO162 (edge, falling
-        //   -> ActiveLow, wake), reset GPIO161, deps CLKC/SPI4/GIO0.
+        // Novatek NT36532 touch (caihong): root-enumerated ACPI device, _HID "NVT36532"
+        // = the ID the reference tb710touch.sys binds (ACPI\NVT36532).
+        // Shape follows the same-SoC Sheng SSDT TPL0 (NVTK3653): a self-mapping driver
+        // (tb710touch maps GENI SE4 + TLMM GPIO161/162 directly by physical address, and
+        // bypasses the Windows SPI class driver) needs only the SE4 window + GIC IRQ in
+        // _CRS - no SpiSerialBusV2 / GpioInt source references that would require a
+        // QCOM SPI / GPIO driver to be present for the device to start.
+        //   GIC IRQ = DT SPI 0x165 + 32 = 0x185 (389), level-high.
+        //   DT truth: CS0, 12 MHz, IRQ GPIO162 (edge/falling, wake), reset GPIO161.
         Device (TSC1)
         {
             Name (_HID, "NVT36532")
             Name (_UID, Zero)
             Name (_DDN, "Novatek NT36532 touchscreen")
-            Name (_DEP, Package (0x03) { CLKC, SPI4, GIO0 })
+            Name (_S0W, 0x04)
+            Method (_STA, 0, NotSerialized)
+            {
+                Return (0x0F)
+            }
+
             Name (_CRS, ResourceTemplate ()
             {
-                SpiSerialBusV2 (0x0000, PolarityLow, FourWireMode, 0x08,
-                    ControllerInitiated, 0x00B71B00, ClockPolarityLow,
-                    ClockPhaseFirst, "\\_SB.SPI4",
-                    0x00, ResourceConsumer, , Exclusive,
-                    )
-                GpioInt (Edge, ActiveLow, ExclusiveAndWake, PullUp, 0x0000, "\\_SB.GIO0", 0x0000, ResourceConsumer)
+                Memory32Fixed (ReadWrite, 0x00A90000, 0x00004000)
+                Interrupt (ResourceConsumer, Level, ActiveHigh, Shared, ,, )
                 {
-                    162
-                }
-                GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
-                {
-                    161
+                    0x00000185
                 }
             })
         }
@@ -111,11 +112,11 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             Name (_CRS, ResourceTemplate ()
             {
                 // caihong live DT qup_uart@898000: reg 0x898000/0x4000,
-                // interrupts-extended = GIC SPI 0x1CD (461), wake GPIO27.
+                // interrupts-extended = GIC SPI 0x1CD (461) -> ACPI INTID 0x1ED (493).
                 Memory32Fixed (ReadWrite, 0x00898000, 0x00004000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x000001CD
+                    0x000001ED
                 }
             })
         }
