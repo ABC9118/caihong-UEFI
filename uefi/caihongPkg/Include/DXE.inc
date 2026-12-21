@@ -36,6 +36,11 @@
   INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
   INF caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
 
+  # iter3.47 (stage-3 #2): replay Android's eUSB2+QMP USB PHY init before the OS so
+  #   Windows' USB host + device/function stacks start on healthy PHYs (device-mode
+  #   PC link = no-input channel; later host = keyboard). Evidence: rm9 usbreplay.
+  INF caihongPkg/Drivers/CaiHongUsbPhy/CaiHongUsbPhy.inf
+
   # iter3.43：把 SEC 扫描到的 ABL live DTB（gFdtHobGuid HOB）发布为
   #   gFdtTableGuid 配置表，供 Windows Gunyah RM / clock / power 驱动读取
   #   per-boot capid（giulia 同 SoC 实证，run#80 黑屏候选根因）。
