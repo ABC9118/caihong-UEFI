@@ -132,7 +132,7 @@
   #   so the boot trace is readable via adb (\caihong-log.txt) instead of photos.
   #   GLOBAL change (every module links it). STAGED/OFF by default to keep the working
   #   PE build green. To activate: uncomment the next line, build, fastboot-boot-test.
-  # DebugLib|caihongPkg/Library/CaiHongDebugLib/CaiHongDebugLib.inf
+  DebugLib|caihongPkg/Library/CaiHongDebugLib/CaiHongDebugLib.inf
 
 [Components]
   # 板级模块全部来自上游 include 链：
