@@ -75,7 +75,7 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Name (SPID, Package (0x01) { 12000000 })
                 Name (_CRS, ResourceTemplate ()
                 {
-                    GpioInterrupt (PullUp, ActiveHigh, ExclusiveAndWake, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
+                    GpioInterrupt (PullUp, ExclusiveAndWake, ActiveHigh, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
                     {
                         162
                     }
