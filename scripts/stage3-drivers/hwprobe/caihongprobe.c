@@ -82,7 +82,7 @@ static VOID LogU64(PCSTR Label, ULONG64 V)
   PCSTR p = Label;
   while (*p && n < 32) { b[n++] = *p++; }
   b[n++] = '='; b[n++] = '0'; b[n++] = 'x';
-  for (i = 0; i < 16; i++) { b[n++] = hx[(UINT)((V >> (60 - i * 4)) & 0xF)]; }
+  for (i = 0; i < 16; i++) { b[n++] = hx[(ULONG)((V >> (60 - i * 4)) & 0xF)]; }
   b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
   LogStr(b);
 }
@@ -99,19 +99,6 @@ static VOID LogReg(ULONG Off, ULONG Val)
   b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
   LogStr(b);
 }
-{
-  char b[96];
-  static const char hx[] = "0123456789ABCDEF";
-  int i;
-  ULONG n = 0;
-  PCSTR p;
-  while (*Label && n < 40) { b[n++] = *Label++; }
-  b[n++] = '='; b[n++] = '0'; b[n++] = 'x';
-  for (i = 60; i >= 0; i -= 4) { b[n++] = hx[(UINT)((V >> i) & 0xF)]; }
-  b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
-  LogStr(b);
-}
-
 static VOID ProbeRegion(PREGION R)
 {
   PHYSICAL_ADDRESS pa;
@@ -131,7 +118,7 @@ static VOID ProbeRegion(PREGION R)
   pa.QuadPart = (LONGLONG)R->Base;
   LogStr("---- region ");
   LogStr(R->Name);
-  LogHex(" base", R->Base);
+  LogU64(" base", R->Base);
   __try {
     map = MmMapIoSpace(pa, R->Map, MmNonCached);
     if (!map) { LogStr("  MmMapIoSpace FAILED\r\n"); return; }
