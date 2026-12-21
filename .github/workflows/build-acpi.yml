@@ -12,8 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install acpica (iasl)
-        run: sudo apt-get update && sudo apt-get install -y acpica-utils
+      - name: Build iasl from ACPICA source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git
+          if command -v iasl; then iasl -v; exit 0; fi
+          git clone --depth 1 https://github.com/acpica/acpica /tmp/acpica
+          make -C /tmp/acpica -j"$(nproc)"
+          sudo make -C /tmp/acpica install
+          iasl -v
       - name: Compile DSDT candidate
         run: |
           cd acpi/asl
