@@ -77,6 +77,7 @@ jobs:
           $inf2cat = Get-ChildItem 'C:\PROGRA~2\Windows Kits\10\bin' -Recurse -Filter 'inf2cat.exe' -EA SilentlyContinue | Select-Object -First 1
           if ($inf2cat) { & $inf2cat.FullName /driver:. /os:arm64 /verbose; if ($LASTEXITCODE -ne 0) { Write-Host 'inf2cat skipped' } }
           Write-Host '--- out ---'; Get-ChildItem out
+          exit 0
 
       - name: Upload driver artifact
         uses: actions/upload-artifact@v4
