@@ -27,7 +27,9 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             })
         }
 
-        // TLMM top-level pin/GPIO controller.
+        // TLMM top-level pin/GPIO controller. QCOM8055.
+        // Real caihong DT reg = 0x0F000000 / size 0x1000000 (16MB), #gpio-cells=2,
+        // #interrupt-cells=2, own aggregation GIC IRQ = 208 (level-high), phandle 0xC5.
         Device (GIO0)
         {
             Name (_HID, "QCOM8055")
@@ -35,7 +37,7 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             Name (_CCA, One)
             Name (_CRS, ResourceTemplate ()
             {
-                Memory32Fixed (ReadWrite, 0x0F000000, 0x00300000)
+                Memory32Fixed (ReadWrite, 0x0F000000, 0x01000000)
             })
         }
 
@@ -52,7 +54,8 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             })
         }
 
-        // SPI controller (QUPv3 SE1) hosting the Novatek NT36532 touch.
+        // SPI controller (QUPv3_1 SE, spi@a90000) hosting the Novatek NT36532 touch.
+        // Real caihong DT: reg 0x00A90000/0x4000, GIC IRQ = 0x165 (357) level-high.
         Device (SPI4)
         {
             Name (_HID, "QCOM8054")
@@ -63,11 +66,13 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Memory32Fixed (ReadWrite, 0x00A90000, 0x00004000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
-                    0x00000185
+                    0x00000165
                 }
             })
 
-            // Novatek NT36532 touch (caihong): SPI CS0, 12MHz, IRQ=GPIO162, reset=GPIO161.
+            // Novatek NT36532 touch (caihong): SPI CS0, 12MHz.
+            //   IRQ = GPIO162, flag 0x2002 => edge / FALLING => ActiveLow, wake-capable.
+            //   reset = GPIO161 (output).  Parent = TLMM (phandle 0xC5).
             Device (TP00)
             {
                 Name (_ADR, Zero)
@@ -75,11 +80,12 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
                 Name (SPID, Package (0x01) { 12000000 })
                 Name (_CRS, ResourceTemplate ()
                 {
-                    // TODO(device-back): NT36532 IRQ = GPIO162 (GpioInterrupt / wake).
-                    //   No verified GpioInterrupt syntax example exists in the working
-                    //   Lenovo DSDT (touch IRQ is expressed via the SPI controller there),
-                    //   so we ship only the reset GpioIo here and add the IRQ descriptor
-                    //   from a real-device dump once the tablet is online.
+                    // GpioInterrupt macro order: Type, Polarity, ShareType, PinConfig,
+                    //   [Device], Index, ConsumeProduce, then { pins }.
+                    GpioInterrupt (Edge, ActiveLow, ExclusiveAndWake, PullUp, "\\_SB.GIO0", 0x00, ResourceConsumer)
+                    {
+                        162
+                    }
                     GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly, "\\_SB.GIO0", 0x00, ResourceConsumer, ,)
                     {
                         161
