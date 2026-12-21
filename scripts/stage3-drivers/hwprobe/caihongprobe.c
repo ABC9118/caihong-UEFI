@@ -54,7 +54,10 @@ static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
  * SE4 (needs UEFI QUP1 SE4 clock) one at a time to find which block faults.
  */
 static REGION Regions[] = {
-  { "TLMM   ", 0x00F10000ULL, 0x00020000, {0}, 12 },
+  /* TLMM GPIO block base is 0x0F100000 (GPIO161 = base + 0xA1000 = 0x0F1A1000,
+   * same as tb710touch; live /proc/iomem: pinctrl region 0x0F000000..0x0FFFFFF).
+   * Was mistyped 0x00F10000 (outside TLMM) -> SEA -> 0x124 on 2026-12-21 test. */
+  { "TLMM   ", 0x0F100000ULL, 0x00020000, {0}, 12 },
 };
 
 static PFILE_OBJECT gLogFile;
