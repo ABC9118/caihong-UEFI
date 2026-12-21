@@ -46,16 +46,15 @@ static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
 /*
  * Regions. In WinPE the GPU/GMU/MDP/SMMU clock+power domains are OFF, and reading
  * an unclocked SoC block raises a Synchronous External Abort (SEA) that __try/__except
- * CANNOT catch -> kernel BSOD (observed: v5 crashed right after pnputil loaded this).
- * So PE build probes ONLY the always-on (AON) blocks that the touch bring-up needs:
- *   SE4 (GENI SPI @0xA90000), TLMM (GPIO @0xF10000), SPMI arbiter, PMIC status.
- * Re-add GPU/GMU/MDP/SMMU only when running under full Windows where they are powered.
+ * CANNOT catch -> kernel BSOD 0x124 WHEA_UNCORRECTABLE_ERROR (observed on v5 and v6).
+ * Because a BSOD reboots to Android and wipes the X: ramdisk, a crashed run yields NO
+ * log -> we must go INCREMENTALLY. This build probes ONLY TLMM (pure AON, cannot fault)
+ * to validate the whole pipeline: driver load -> QCOM0750 bind -> ZwWriteFile to ramdisk
+ * -> probe-run.cmd types it to screen. Once that is proven, add SPMI, then PMICSTAT, then
+ * SE4 (needs UEFI QUP1 SE4 clock) one at a time to find which block faults.
  */
 static REGION Regions[] = {
-  { "SE4    ", 0x00A90000ULL, 0x00004000, {0}, 12 },
   { "TLMM   ", 0x00F10000ULL, 0x00020000, {0}, 12 },
-  { "SPMI   ", 0x0C42D000ULL, 0x00004000, {0}, 12 },
-  { "PMICSTAT", 0x0C4C0000ULL, 0x00010000, {0}, 12 },
 };
 
 static PFILE_OBJECT gLogFile;
@@ -100,6 +99,12 @@ static VOID LogReg(ULONG Off, ULONG Val)
   b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
   LogStr(b);
 }
+static VOID FlushLog(VOID)
+{
+  IO_STATUS_BLOCK iosb;
+  if (gLogFile) ZwFlushBuffersFile(gLogFile, &iosb);
+}
+
 static VOID ProbeRegion(REGION *R)
 {
   PHYSICAL_ADDRESS pa;
@@ -119,6 +124,8 @@ static VOID ProbeRegion(REGION *R)
   LogStr("---- region ");
   LogStr(R->Name);
   LogU64(" base", R->Base);
+  FlushLog();   /* persist the header BEFORE the reads: if this region SEA-faults,
+                   the log still shows which region we died on */
   __try {
     map = MmMapIoSpace(pa, R->Map, MmNonCached);
     if (!map) { LogStr("  MmMapIoSpace FAILED\r\n"); return; }
@@ -128,6 +135,7 @@ static VOID ProbeRegion(REGION *R)
     }
   } __except (EXCEPTION_EXECUTE_HANDLER) {
     LogStr("  FAULTED reading this region (clock domain off?) - continuing\r\n");
+    FlushLog();
   }
   if (map) MmUnmapIoSpace(map, R->Map);
 }
@@ -161,8 +169,10 @@ static NTSTATUS DispatchPnp(PDEVICE_OBJECT D, PIRP Irp)
     if (gLogFile) {
       ULONG i;
       LogStr("caihongprobe start\r\n");
+      FlushLog();
       for (i = 0; i < ARRAYSIZE(Regions); i++) ProbeRegion(&Regions[i]);
       LogStr("caihongprobe done\r\n");
+      FlushLog();
       CloseLog();
     }
   }
