@@ -20,6 +20,7 @@
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/BaseMemoryLib.h>
+#include <Library/PcdLib.h>
 #include <Pcd/Debug.h>
 
 #define CHDBG_BASE   0xA7605000ULL

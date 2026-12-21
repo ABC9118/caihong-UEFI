@@ -22,6 +22,7 @@
 [LibraryClasses]
   BaseLib
   BaseMemoryLib
+  PcdLib
 
 [Pcd]
   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel  ## CONSUMES
