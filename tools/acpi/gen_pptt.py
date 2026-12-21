@@ -20,6 +20,7 @@ another SM8650 board. Add them once that evidence exists (ACPI 6.3 5.2.29.2).
 Layout (ACPI 6.3 5.2.29.1 Processor Hierarchy Node, Type 0), little endian:
   u8 Type=0 | u8 Flags | u16 Length | u32 Reserved | u32 PrivateResources[]
   u32 Parent | u32 AcpiProcessorId   (last field only when Flags bit1 is set)
+  => Length = 12 + 4*len(PrivateResources) + (4 if Flags bit1 else 0)
 Flags: bit0 node is a physical package, bit1 ACPI processor ID valid,
        bit2 node is a thread, bit3 leaf node (rev >= 2).
 Parent = byte offset of the parent node from the table start; 0 for the root.
@@ -67,11 +68,11 @@ for name, cpus in CLUSTERS:
     cluster_off.append((HDR + len(body), cpus))
     body += proc_node(0x00, 12, pkg_off)
 
-# 3) one leaf per CPU: processor id valid + leaf -> 20 bytes
+# 3) one leaf per CPU: processor id valid + leaf -> 16 bytes
 nleaf = 0
 for off, cpus in cluster_off:
     for uid in cpus:
-        body += proc_node(0x02 | 0x08, 20, off, uid)
+        body += proc_node(0x02 | 0x08, 16, off, uid)
         nleaf += 1
 
 table = bytearray()
