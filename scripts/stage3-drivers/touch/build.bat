@@ -34,7 +34,7 @@ if not exist out mkdir out
 "%CLANG%" --target=aarch64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-stack-protector -fno-exceptions -mno-outline-atomics -mgeneral-regs-only -c caihongtouch.c -o out\caihongtouch.obj
 if errorlevel 1 ( echo [ERR] compile failed & exit /b 1 )
 "%LLD%" /DRIVER:WDM /SUBSYSTEM:NATIVE,10.0 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /TSAWARE:NO /RELEASE /OPT:REF /OPT:ICF /OUT:out\caihongtouch.sys out\caihongtouch.obj ^
-   /LIBPATH:"%W10%\Lib\%WV%\km\arm64" ntoskrnl.lib hidclass.lib
+   /LIBPATH:"%W10%\Lib\%WV%\km\arm64" ntoskrnl.lib hidclass.lib hal.lib
 if errorlevel 1 ( echo [ERR] link failed & exit /b 1 )
 copy /y caihongtouch.inf out\ >nul
 echo [OK] built out\caihongtouch.sys
