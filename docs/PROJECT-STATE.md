@@ -2,7 +2,7 @@
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
-> **最后更新**：2026-12-20 夜 CST（接手同步 + run#77 真机裁决：iter3.39 全程无异常、Check Condition 复发 0xc0000185、CB0=0x15080000 定位成功但 TTBR0=0 待查；证据文档 §AQ）
+> **最后更新**：2026-12-21 夜 CST（阶段 2 达成：WinPE 桌面；阶段 3/4 起步：Windows LTSC 镜像已备待刷、touch 驱动移植、小新 TB710FU 包分析；WinPE 只读探针 caihongprobe 迭代至 TLMM-only v1.0.0.4 并已注入 boot.wim 真机启动验证）
 
 ---
 
@@ -10,14 +10,14 @@
 
 | 项 | 值 |
 |---|---|
-| 主仓库 `caihong-woa` HEAD | `a331fea`（**已推 origin/main**，iter3.39；本地与远端同步） |
+| 主仓库 `caihong-woa` HEAD | `a955d7a`（**已推 origin/main**；hwprobe TLMM-only v1.0.0.4；本地与远端同步。本文件随本次汇报另有本地 commit） |
 | 证据库 `caihong-woa-info` HEAD | `5b7a05b`（远端已含；本地跟踪引用滞后显示 ahead 2，实际同步） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
-| CI | `build-uefi` 最新 **run#78 success（DEBUG，head `c3fddd9` = iter3.40，待真机）**；run#77（`a331fea`）已真机验证（§AQ）；`acpi-check` 上次 success |
-| 阶段 | 0 完成；1A 9/9；1B 部分（编译绿）；**1C 诊断固件已收尾并转为阶段 2 真机验证**：全链活体 → 巡游 8 页闭合 → 进 Bds → bootmgr 加载；iter3.34 起**不再 900E、Check Condition 消失**，当前拦路＝**bootmgr ramdisk 需要 ≥1.3GB 单块连续内存**（sub-4GB 上限 704MB）；正在探测 ABL 的 UFS SMMU CB0/L1 以便打 >4GB identity 补丁（iter3.39 容错探针已构建，待真机）。1D/1E/3/4 未开始；Gunyah G1–G3 完成、G4 需授权、G5 未开始 |
+| CI | `build-drivers` 最新 run `50811894642` success（head `a955d7a`，caihongprobe v1.0.0.4）；`build-uefi` 最新产物 `Mu-caihong-diagnostic-b4ffd07-DEBUG.img`（2026-12-21 19:06 下载，本机真机启动用） |
+| 阶段 | 0 完成；1A 9/9；1B 部分；**阶段 2 已完成：WinPE 桌面（iter3.45 / run#85 / `0b8fe35`，证据 §AV）**；**阶段 3 进行中**：Windows 11 LTSC 镜像已离线备好（`D:\agent工作区\winbuild\windows-ntfs.raw`，42,947,575,808 B，**未刷**，sda17 2026-12-21 实测仍全零）；WinPE 触控驱动 `caihongtouch` 已移植+CI 签名+注入链；ACPI P0 修复/PPTT 已接；**WinPE 只读寄存器探针 `caihongprobe` 迭代至 TLMM-only v1.0.0.4 并已进 boot.wim**；**阶段 4 准备**：小新 TB710FU 同 SoC 资料包全量分析（GPU Adreno750 WDDM 驱动带源码、binds `ACPI\QCOM0750`；音频/蓝牙/相机按用户范围：相机排除、modem 不需要） |
 | 证据整理 | 编号 **01→76 已集中到 `evidence/`（80 个）**；`MANIFEST.sha256` 151 条自校验全过 |
 
-一句话：**已越过「能不能进 bootmgr」的门槛；run#77 实证「低段总量够但缺 ≥1.3GB 连续块」→ bootmgr 把 wim 读到 >4GB → UFS 高段 DMA 失败（0xc0000185）。卡点已收敛为「让 >4GB UFS DMA 可用」——需定位 ABL 的 UFS CB 的 S2 页表并补 >4GB identity 项（CB0 区已定位 0x15080000，但 TTBR0=0，bank 定位待下一轮探针）。**
+一句话：**阶段 2（进 WinPE 桌面）已达成；阶段 3 已起步：完整 Windows LTSC 镜像已离线备好待刷 sda17；当前前沿 = WinPE 只读寄存器探针管线验证（TLMM-only v1.0.0.4 已注入 boot.wim、真机 PE 已启动，待读屏确认），随后按批次加回 SPMI/SE4/GPU 等域，为驱动提供本机实测真值。**
 
 ---
 
@@ -86,13 +86,12 @@
    - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
    - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
-3. **当前前沿（2026-12-20 夜，run#78 = `c3fddd9` iter3.40 已构建，待真机；run#77 裁决见证据文档 §AQ）**
-   - 已达成：巡游 8 页 + END 全程无异常（iter3.39 容错探针生效）；bootmgr 加载；`0xc0000017` 消失、**Check Condition 以 `0xc0000185` 回归 ⇒ 连续性理论坐实**（需单个 ≥1.3GB 连续块，sub-4GB 上限 704MB）。
-   - run#77 [5c] 新地面真值：`ID1=0x60000047`，**CB0 区 = `0x15080000`**（ID1 派生 + 候选扫描 MAP=0x90 双证），`1stFAULT=0xFF`（CB 寄存器可读）；但 `CR=0x0A5F00E0`（bit0 M=0）、`TCR=0`、`TTBR0=0`、`FLAGS=0x0F`（L1 sanity 未过 → 走查跳过）。**打印的 `L1[0..3]`/`L1[32..35]` 是 stash 残留 ASCII 文本，不是页表项**。
-   - 疑点：UFS 的 SMR[0]→`S2CR[0]=0x00000000`（S2 翻译、CB0）却指向一个 CR.M=0/TTBR0=0 的 bank，与 ABL 能读 UFS 矛盾 → 待证伪：① 0x15080000 可能不是 CB0（前面还有 TCU/PMU 块，CB0 或在 0x15081000+）；② S2 表基址不在 TTBR0（按 SMMUv2 TRM 复核 S2-only 的寄存器位置）。
-   - **iter3.40（`c3fddd9`，run#78 DEBUG 绿，待真机）已落地**：Sec 探针 v4——dump `SMR[0..15]`/`S2CR[0..15]` 原值、CB 区前 4 个 0x1000 块 `{CR,TCR,TTBR0lo,hi}`、扫 NumCB(71) 个 bank 的 `CR.M=1` 与 `TTBR0≠0` 位图（各 3 字）、首个活跃 bank 的 index/CR/TTBR0、计数；L1 走查跳过时清零 L1 stash 槽位；`[5c]` 新增 12 行打印（SMR/S2CR ×4、BLK0..3、MBANKS/TBANKS、ACTIVE、MCnt/TCnt/NumCb），`DIAG_VERSION=3.1-stage2-iter3.40`。
-   - **下一动作**：真机 fastboot boot run#78 的 DEBUG `.img`，拍 `[5c]` 新增行 → 定位真正承载 UFS 流的 bank → iter3.41 打 >4GB identity 1GB-block 补丁。
-   - 备选路线（若 S2 表不可得）：回到低段连续块方案（当前上限 704MB，需挪走 PIL/TZApps/Display 之一才能拼出 ≥1.3GB）。
+3. **当前前沿（2026-12-21 夜）：WinPE 只读探针管线验证 + 完整 Windows 首启准备**
+   - 已达成（阶段 2）：iter3.41 bounce（UFS DMA <4GB）→ iter3.42 ACTLR errata=0 → iter3.43 gFdtTableGuid → iter3.44 MADT+FACP ← giulia → iter3.45 DSDT ← giulia 353B → **run#85（`0b8fe35`）WinPE 桌面**（证据 §AV）。
+   - 阶段 3 准备：Windows 11 LTSC 镜像已离线 apply 成裸 NTFS `D:\agent工作区\winbuild\windows-ntfs.raw`（42,947,575,808 B），**尚未 fastboot flash 到 `windows`(sda17)**；sda17 实测仍全零。刷后需按 `docs/stage3-install-boot-plan.md` 做首启（勿无人值守：无电源/热管理）。
+   - **hwprobe（当前正在验证）**：`scripts/stage3-drivers/hwprobe/caihongprobe.sys`（read-only，绑 `ACPI\QCOM0750`，日志 `\SystemRoot\caihongprobe.log`）。v5/v6 读未上电域触发不可捕获 SEA → BSOD 0x124，故改为增量：`f5861ad` v1.0.0.3 只探 AON 域（SE4/TLMM/SPMI/PMICSTAT），`a955d7a` v1.0.0.4 进一步**只探 TLMM** + `FlushLog`，验证「load→bind→ramdisk log→screen」全管线。boot.wim 已在 ESP（988,477,464 B，含 `probe-run.cmd` v4 + art3 驱动）；BCD 默认项=`Windows Setup`(PE)，`testsigning`/`nointegritychecks`=Yes。
+   - **本轮动作**：设备在 Android（adb root）→ `adb reboot bootloader` → `fastboot boot Mu-caihong-diagnostic-b4ffd07-DEBUG.img`（已启动，无 adb/fastboot=PE 内核接管 USB）。**待用户拍屏**：PE 桌面 cmd 窗口标题 `CAIHONG-v4`，看 `===PROBE-LOG-BEGIN===` / `NO-PROBE-LOG`、`===DISKS===`/`===VOLUMES===`/`===SCAN===`、`PNPUTIL-EXIT=`。按结果：成功→ v1.0.0.5 加回 SPMI→PMICSTAT→SE4 逐域；失败→按 pnputil tail / 窗口标题定位。
+   - 下一步（管线通后）：a) 逐域加回探针（每个域单独构建验证，SE4 需先解决 QUP1 SE4 上电）；b) 刷 Windows 镜像 + 首启；c) 触控 UEFI 侧 QUPFirmware/SE4 上电（tb710touch 不开时钟的根因）；d) GPU：deploy `Adreno750.sys`+UMD+固件，验证 ACPI\QCOM0750 绑定/GMU 启动。
 4. **【历史】1C 诊断固件真机迭代（2026-12-19 → 12-20）**：全链活体已通（BootShim→SecMain→PEI→DxeCore→DXE 派发→CaiHongDiag 巡游）；迭代 3.1–3.6 修复链见 §7（内存校验器重叠/LZMA scratch 保险/APRIORI 漏打包/RamManagerDxe 厂商协议依赖/GICR rd1 stride 推断窗口/ITS 部分解码）。run#21 双证闭合 GOP+帧缓冲+内存表+配置表+GICD/GICR rd0；iter3.6（`62a8417` 已推，run#22 `50468583659` DEBUG 构建中）起窗口表执行**双证纪律**（DT 逐字 AND DXE 活体解码）。**硬件 bring-up 次序按 §2.11 显示优先**：GOP/面板第一梯队，触摸其次，蓝牙仅作为进 Windows 后输入手段。
 5. **阶段 1A 剩余**：上游 SM8650 修复清单核对；SMMU stream ID/PMIC/电池/热/看门狗/按键/触摸中断与 GPIO 批量提取。
 6. **G4（需单独授权）**：`fastboot getvar all`、`hyp/pvmfw/vm-bootsys` 头部只读取证。
@@ -203,3 +202,12 @@
     - 接手时同步：更新本文件 §0/§4/§7 与证据文档 §AP（仅本地提交，按 §2.9 不推）。
   - **2026-12-20 夜 · iter3.40（`c3fddd9`，run#78 DEBUG 绿，待真机）**：Sec 探针 v4（SMR/S2CR 原值、CB 头块、全 bank 扫描、L1 跳过清零）+ [5c] 12 行新打印；见 §4.3。过程注：本轮 git 推送遇代理 502，改走 GitHub Git Data API 提交（远端 `c3fddd9` 与本地 `7c3fb49` 同树 `d9a98b5`，网络恢复后 fetch+reset 即可对齐）。
   - **2026-12-20 夜 · run#77（`a331fea`，iter3.39）真机（11 张截图，见 §AQ）**：iter3.39 全程无 Sec 异常、巡游到 END；[5c] 给出 `ID1=0x60000047`、`CB0off=0x80000`（MAP=0x90 双证）、`1stFAULT=0xFF`、`CB0 CR=0x0A5F00E0 TCR=0 TTBR0=0 FLAGS=0x0F`；L1 行是残留内存（非描述符）；`0xc0000017` 消失、`ScsiDiskRead10 Check Condition` + Recovery `0xc0000185` 回归 ⇒ 连续性理论坐实。下一轮探针方向见 §4.3。
+  - **2026-12-21（阶段 2 → 阶段 3/4 起步）**：
+    - **WinPE 桌面达成（阶段 2 完成）**：iter3.41 bounce → 3.42 ACTLR=0 → 3.43 gFdtTableGuid → 3.44 MADT+FACP ← giulia → 3.45 DSDT ← giulia 353B → run#85（`0b8fe35`）WinPE 桌面（证据 §AV）。KEP Bromine offset 0x4D0 已实证。
+    - 新增文档：`stage3-dailyuse-hardware-matrix.md`、`stage3-install-boot-plan.md`、`stage3-driver-sourcing-write-assessment.md`、`stage3-usb-touch-input-porting.md`、`stage4-driver-porting-acpi.md`、`stage4-gpu-bringup-prep.md`、`lenovo-tb710fu-package-analysis.md`。
+    - **Windows 镜像已备**：LTSC install.wim（6.4GB 单 SKU）离线 apply → 裸 NTFS 卷 `D:\agent工作区\winbuild\windows-ntfs.raw`（42,947,575,808 B；VHD 有 MBR，不可直刷，已切裸卷）；**未刷**，sda17 实测仍全零。
+    - **ACPI/P0**：`839a762` 修 ACPI `Interrupt()`=GIC INTID（DT SPI+32；SPI4 0x185、UR14 0x1ED、GPU 0x14C/0x73）、touch TSC1 `_CRS`、`SSDT_input`/`SSDT_gpu` 接入 AcpiTables（build.sh iasl）、`CaiHongSmBiosTableLib`（Type1/4/17）、删 IortDtDxe；`501d034` CaiHongRfsProtectionLib no-op；`fd3dff3` 新增 PPTT 生成器（1 pkg+4 clusters+8 CPU，无 cache 节点）接入 build.sh+AcpiTables.inf、小新 mu-p1-win11.bin FV 解析 CI job、storage-baseline gate、FdtRamManagerLib 无 saved-FDT 报 NOT_FOUND。
+    - **触控**：`4aa4752` tb710touch → caihongtouch（3000×2120、本机 `FW_NT36532_HUAXING.img`、改 ID/日志名）+ CI 编译签名 + WinPE 注入链；后续 `60d99ef/7c3765a/fe2cab7/22cface/96d2685/7aa990b` 迭代 StartUp.cmd 钩子/ASCII 屏幕读数（PE 无 Consolas/Segoe 且本地化工具乱码）；`CaiHongUsbPhy` iter3.47 上线即崩（Synchronous Exception）→ iter3.48 下线（源码保留）。小新包结论：tb710touch 全程不开时钟（只碰 SE4 0xA90000 + GPIO161/162），须 UEFI 用 QUPFirmware 开 QUP1 SE4 时钟/复用并在 EBS 后保持。
+    - **GPU**：小新包 `tb710gpu/Adreno750.sys` 为 freedreno/Mesa 基 WDDM 2.7（binds `ACPI\QCOM0750`+`ACPI\TB710GPU`），源码在包内；不依赖 IORT（自管 KGSL SMMU CB）；固件 `gmu_gen70900.bin/gen70900_zap.mbn/gen70900_sqe.fw`；与本机 DT 对照：KGSL 0x3D00000、KGSL-SMMU 0x3DA0000、GPU-QTB 0x3DE8000、MDSS 0xAE00000、IRQ 300/83 一致；**尚未部署/绑定测试**。
+    - **hwprobe**：`caf9c7c` caihongprobe.sys（只读探针，绑 ACPI\QCOM0750）→ 多轮 CI 编译修复 → `1dabd37` 日志改 `\SystemRoot\caihongprobe.log` → `f5861ad` v1.0.0.3 PE-safe（去掉 GPU/GMU/MDP/SMMU；未上电域读=不可捕获 SEA→0x124 BSOD）→ `a955d7a` v1.0.0.4 **仅 TLMM** + FlushLog。PE 钩子：`7b39ab1`→`2f178e8`(v3 StartUp.cmd 锚点)→`76ba1db`(纯 ASCII 重写)→临时 v4（`probe-run.cmd`：diskpart 存储 recon + Phase P 在 PE 内 `pnputil /add-driver` 装载探针读屏；**本文件随本次同步进 repo**）。boot.wim 经 wimlib 原地替换驱动（art3，21:36）并推上 ESP（988,477,464 B，21:37）；BCD md5 `f34818f664a6bab04c6e0ba5e1d305fa`（默认 Windows Setup=PE，testsigning/nointegritychecks=Yes）。
+    - **2026-12-21 夜真机动作**：adb root 在线 → `adb reboot bootloader` → `fastboot boot Mu-caihong-diagnostic-b4ffd07-DEBUG.img`（729,088 B）成功 → 无 adb/fastboot（PE 接管）。待读屏确认 TLMM 探针管线结果。
