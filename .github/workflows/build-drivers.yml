@@ -18,17 +18,21 @@ jobs:
           $w10 = 'C:\Program Files (x86)\Windows Kits\10'
           function HasKmdf { (Get-ChildItem "$w10\Include" -Recurse -Filter 'wdm.h' -EA SilentlyContinue | Where-Object { $_.FullName -match '\\km\\' }).Count -gt 0 }
           if (HasKmdf) { Write-Host 'WDK already present'; exit 0 }
-          Write-Host '--- attempt 1: winget Microsoft.WindowsWDK ---'
-          try { winget install -e --id Microsoft.WindowsWDK --accept-package-agreements --accept-source-agreements --silent } catch { Write-Host "winget err: $_" }
+          Write-Host '--- winget: SDK + WDK 10.0.26100 (proven CI method) ---'
+          foreach ($id in 'Microsoft.WindowsSDK.10.0.26100','Microsoft.WindowsWDK.10.0.26100') {
+            winget install --source winget --exact --id $id --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+            Write-Host "winget $id exit=$LASTEXITCODE"
+          }
           if (HasKmdf) { Write-Host 'WDK installed via winget'; exit 0 }
-          Write-Host '--- attempt 2: direct WDK bootstrapper (10.0.26100) silent ---'
-          $exe = "$env:TEMP\wdk.exe"
+          Write-Host '--- fallback: direct WDK bootstrapper fwlink 2272234 ---'
           try {
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2243416' -OutFile $exe -EA Stop
-            Start-Process -FilePath $exe -ArgumentList '/features','OptionId.WindowsDesktopDrivers','OptionId.MDETools','/quiet','/norestart' -Wait
+            $exe = "$env:TEMP\wdksetup.exe"
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2272234' -OutFile $exe -UseBasicParsing
+            Start-Process -FilePath $exe -ArgumentList '/quiet','/norestart','/features','+' -Wait -NoNewWindow
           } catch { Write-Host "direct err: $_" }
           if (HasKmdf) { Write-Host 'WDK installed via bootstrapper'; exit 0 }
-          Write-Host '::error:: WDK install failed. Debug: list %W10% versions and try the exact WDK fwlink for the runner SDK version.'
+          Write-Host '::error:: WDK install failed; listing Include versions:'
           Get-ChildItem "$w10\Include" -Directory | ForEach-Object { $_.Name }
           exit 1
 
