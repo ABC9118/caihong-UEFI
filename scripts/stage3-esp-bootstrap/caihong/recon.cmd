@@ -10,7 +10,13 @@ setlocal
 set L=%~1
 if "%L%"=="" set L=%~dp0logs
 if not exist "%L%" mkdir "%L%"
+
+rem Primary: comprehensive categorized capture (writes recon.txt + summary.txt via PowerShell).
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0recon.ps1" >>"%L%\recon-err.txt" 2>&1
+
+rem Fallback raw dumps in case PowerShell is restricted on the guest.
 set R="%L%\recon.txt"
+echo ---- fallback cmd dumps %date% %time% ---- >>%R%
 
 echo ==== RECON %date% %time% ==== >%R%
 ver >>%R% 2>&1
