@@ -516,6 +516,19 @@ pad2-os UEFI 深比对（证据 §S）后的批 2 三件套（全部 BSD 新写/
   3. **Windows 内核调试（KD over USB/net，WOA-Project NTDBG）**——唯一能看清 "Lock Capsule Interface" 之后内核行为的手段，但平板 PE 无驱动、传输搭建重。
   4. **rm9 式平台 bring-up**（Gunyah 看门狗跨 EBS 续命、PCIe/WLAN 上电、ADSP glink）——giulia 判定内核早挂最可能缺这些。
 
+## §AV 活体轮 36（run#85 / `0b8fe35`，2026-12-21 凌晨）——🎉 **WinPE 成功进入桌面！阶段 2 达成**
+
+- **iter3.44（run#84，MADT+FACP←giulia）**：Windows 启动转圈出现 = **内核成功启动、多核起来了**（MADT GICC + FACP PSCI 修复生效）。但转圈几秒后 **900E（dload 硬崩）**，无 BSOD 码。
+- **iter3.45（run#85，DSDT←giulia 353B）**：**成功进入 WinPE 桌面！** 补齐 giulia 全套已验证 ACPI 表（APIC/FACP/GTDT/DSDT 全对齐）后，900E 崩溃解除。⇒ 我们那份 686B DSDT 里有节点让内核在驱动初始化阶段 fault；giulia 的最小 DSDT 规避了它。
+- **完整修复链（全部 build 日志/照片实证，非猜测）**：
+  1. iter3.41 bounce：UFS DMA 强制 <4GB（板级 CaiHongUfsHc，零 submodule 补丁）→ 越过 Check Condition/0xc0000185，bootmgr 载入 906MB wim 进 >4GB ramdisk。
+  2. iter3.42 ACTLR errata=0（build 日志 `-> 0 OK` + `-D ...=0`）→ winload 越过 "Lock Capsule Interface"。
+  3. iter3.43 FDT→gFdtTableGuid（Sec 扫描安全 RAM 带定位 live DTB + 板级 FdtDxe；照片 `gFdtTableGuid @ 0x81A00000 (Success)`，配置表 6→7）。
+  4. iter3.44 MADT+FACP←giulia 已验证表（batch-1 曾清零 GICC Processor-ID 字段 + FACP ARM_BOOT_ARCH/PSCI）。
+  5. iter3.45 DSDT←giulia 已验证表（353B，补齐全套 ACPI）。
+- **KEP winload 补丁器**：本机 winload = Bromine (10.0.28000.1450)，Mu 表 `KernelErrataPatcherLib/Winload.h` Bromine offset 0x4D0 正确，照片证实已 Detected/Injected/Patched。
+- **阶段 2 结论**：caihong（SM8650/Pad Pro）+ Mu-Silicium 定制 UEFI + BYDJ PE 28000 → **WinPE 桌面可用**。核心可复用配方：UFS bounce + ACTLR=0 + gFdtTableGuid + giulia 全套 ACPI 表。
+
 ## 未闭合（需 UEFI 侧 / 阶段 2）
 
 - ~~GOP 存活 + 帧缓冲复用~~ → **run#21 闭合**（巡游第 1 页 `GOP: ALIVE` + `framebuffer 0xD5100000 MATCH`）。
