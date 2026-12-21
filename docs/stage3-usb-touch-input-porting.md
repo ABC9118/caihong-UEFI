@@ -12,6 +12,14 @@ rm9 整套 Windows 交互靠两样，**都不需要 USB host 输入**：
 - A/B 槽设计（boot-flow.md §Slots）：slot_a=一次性 UEFI 启动器→跑 Windows，跑完自动回 slot_b Android。caihong 可仿此做「进 Windows 失败/结束即回 Android」的可逆开关。**caihong 是单 boot 分区还是 A/B 需设备确认**。
   - ⚠️ 血泪：`vendor_boot_a` 是 ext4 改件（经 slot_b ramdisk fstab 挂载），**覆盖它会让 Android panic 循环**；动 slot_a 分区前读 ramdisk fstab。
 
+### A.1 ✅ 已实现（无输入控制平面，本轮落地）
+不碰键盘/触摸即可驱动整机 Windows，全部走 **FAT ESP** 作控制面（比 rm9 更简单：用 `SetupComplete.cmd` 首启自装，无需离线改 hive/建服务）：
+- **镜像侧钩子**：`SetupComplete.cmd`（DISM 应用后首启以 SYSTEM 运行，早于 OOBE，无需登录）→ `mountvol S: /S` 挂 ESP、把 `C:\caihong\stage3\` 铺到 `S:\caihong\`、建 **ONSTART SYSTEM 计划任务 `CaiHongLoop`**（每开单调 `C:\caihong\loop.cmd`→`S:\caihong\run.cmd`）、并立即跑一次。
+- **控制面文件**：`scripts/stage3-esp-bootstrap/caihong/`（`run.cmd` 分发器 + `recon.cmd` 全量体检 + `gpu.cmd` 显卡深挖 + `README.md`）。指令/日志全在 ESP：`skip.txt`=总停、`stage.txt`=选阶段、`reboot.txt`=跑完重启一次（默认不自动重启，杜绝 boot 循环）、`logs\*.done`。
+- **构建集成**：`tools/winbuild/make-image.ps1` 步骤 **4c** 已把以上烘进镜像（与 4b 的 SanPolicy 一起）；已建好的裸卷可用 `tools/winbuild/bake-windows-safety.ps1 -WinVol W -PackageDir <ESP>\caihong` 在 PE 里补。
+- **首个 recon 直接回两大未知**：① **Adreno 750 是否枚举/有无驱动/硬件 ID/问题码**（GPU 专项的入口事实）；② **每块盘 Offline/ReadOnly 态 + 分区 GPT 类型/unique GUID**（验证 SanPolicy 生效 + 定 `CH_UFS_WP_LUN_MASK` + GUID 冲突排查）。
+- 仍需设备确认：`mountvol S: /S` 是否真命中 ESP（取决于 bcdboot 把哪个卷标为 system）；SetupComplete 在本盘首启是否如期触发；回 Android 的引导切换（§A/B 槽）。
+
 ## B. USB（SM8650 寄存器映射直接可用）
 usbreplay_part.c 用的是 **SM8650 公共基址**，caihong 大概率一致：
 - DWC3 core `U=0x0A600000`（len 0x100000）；QSCRATCH `Q=0x0A6F8800`；eUSB2 PHY `H=0x088E3000`；QMP SS PHY `S=0x088E8000`；EUD detect `0x0C278000`。
