@@ -20,6 +20,7 @@
 - **触控 = Novatek NT36532**（`modalias=spi:nf_nt36532`，`of_compat=novatek,nf_nt36532`），挂 **SPI**：`soc/ac0000.qcom,qupv3_1_geni_se → a90000.spi → spi0.0`。
   - Novatek 是**私有协议**（非标准 HID）→ 走 **VHF 桥驱动**（rm9hid 式自制 .sys），不是 HID-over-SPI 通用驱动。
   - 还有 `touchpanel_pen` / `OnePlus Pencil`（手写笔，同 SPI 总线）。
+  - **实机节点全值**（fdt.dts `nt36532@0`）：SPI **max-freq 12 MHz**（0xb71b00）、CS0；**IRQ=GPIO162**（0xa2，flag 0x2002）、**reset=GPIO161**（0xa1）、**CS=GPIO51**（0x33）；pinctrl phandle 0x5c0/0x5c1；**分辨率 2120×3000**（display-coords 0x848×0xbb8）、**10 点**（max-num-support 0x0a）、tx-rx 60×40、支持手写笔（pen）。→ 写 VHF 驱动 + ACPI SPI 从设备节点的全部原料齐了。
 - **按键**：`pmic_pwrkey`(event1) / `pmic_resin`(event2) / `gpio-keys`(event0) —— 与 `CaiHongSpmiKeys`（PMK8550 PON KPDPWR/RESIN）**完全对上**，真机 APID 已找到（PON=533 GPIO6=559）。
 - **蓝牙**：`soc/bt_kiwi` compat `qcom,kiwi`，带 `qcom,bt-reset-gpio`/`qcom,bt-sw-ctrl-gpio`/`mpm_wake_set_gpios`/`mboxes`/`pinctrl`。移植目标 `_HID=QCOM8073`（见 Lenovo DSDT）。
 - **音频**：codec **WCD9395**（i2c `13-000e wcd939x-i2c`）+ **AW882xx** 功放（i2c-4/7）；声卡名 `pineapple-mtp-snd-card`；`usb_audio_qmi_dev`。
