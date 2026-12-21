@@ -15,28 +15,60 @@
 # 以管理员身份打开 PowerShell，然后：
 powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\ABC32\caihong-woa-readonly\tools\winbuild\make-image.ps1"
 ```
-产出 `tools\winbuild\windows.raw`（40GB 定长 VHD 去 512B 页脚 → raw）。
-设备回来：`fastboot flash windows windows.raw`（刷进 sda17）。
+产出 VHD（40GB 定长）→ 去 512B 页脚 → raw。**大文件一律放 `D:\agent工作区\winbuild\`（D: 剩 114GB；C: 已不足）**。
+- ⚠️ 空间坑：`make-image.ps1` 原设计是「40GB VHD + 再复制一份 40GB raw」= 80GB，C: 放不下（现剩 ~37GB），
+  **raw 复制步骤会失败**（VHD 本身应能建完）。
+- 修法（脚本跑完/失败后我来做）：VHD 建好后不再整体复制，直接**就地剥页脚**：把 `windows.vhd` 尾部 512B 截掉即为
+  raw（VHD fixed 前部就是纯分区数据），输出到 `D:\agent工作区\winbuild\windows.raw`。省一整份 VHD 的空间。
+- 设备回来：`fastboot flash windows windows.raw`（刷进 sda17，raw 是 NTFS 卷数据，非 GPT，直刷分区正确）。
 > 注：脚本里 `bcdboot W:\Windows /s W:` 会在 NTFS 分区放一份 \EFI（我们固件读不了 NTFS，见 §2），
 > 真正引导靠 ESP 的 BCD（§2）。这份 \EFI 无害，可留。
 
-## 2. 引导方案（Task3，关键设计）
-**核心事实**：我们的 UEFI 只编入了 FAT 驱动（DXE.inc 仅 `FatPkg/EnhancedFatDxe`），**没有 NTFS 驱动**。
-但完整 Windows 引导**不需要固件读 NTFS**：
-- 固件只需从 **FAT 的 ESP** 加载 `bootmgfw.efi`（微软的，固件用 FAT 驱动读得到）。
-- `bootmgfw.efi` → `winload.efi` 自带 NTFS 驱动，自己去读 NTFS 的 windows 分区里的 `\Windows`。
-- 所以：**Windows 的引导记录（bootmgfw.efi + BCD）必须落在 FAT 的 ESP 上，BCD 的 osdevice/bootdevice 指向 NTFS 的 sda17**。
+### 1.1 实测产出（2026-12-21，脚本跑完）
+- DISM apply + `bcdboot W:\Windows /s W: /f UEFI` 全部成功：`winload.efi present=True`、`bootmgfw.efi present=True`，VHD 正常卸载。
+- 脚本**最后剥页脚步骤崩在 Int32 溢出**（`42949672960 > [int32]`），VHD 本身完好——这是脚本 bug，非空间问题。
+- 用 64 位流式重做后确认 VHD 布局：`windows.vhd` = **MBR 分区盘**（55AA，entry0 type=0x07，**NTFS 起始 LBA2048=字节 1048576**，sectors=83,881,984≈40GB，NTFS 引导扇区魔数 `4E544653` 实证）。
+- ⚠️ 因此**不能直接刷整盘**（会把 MBR 嵌进 sda17，winload 解析不了）。已切出**裸 NTFS 卷**作为最终镜像：
+  - ✅ 最终产物 **`D:\agent工作区\winbuild\windows-ntfs.raw`**（42,947,575,808 字节，偏移 0 即 NTFS 引导扇区）。
+  - 刷法（设备回来）：`fastboot flash windows D:\agent工作区\winbuild\windows-ntfs.raw` → sda17 直接呈现 NTFS 卷给 winload。
+  - 主机 DISM 的 `\EFI`（在 NTFS 卷内）无用于引导（固件读不到 NTFS）；ESP 侧 bootmgfw+BCD 仍需在 PE 里 `bcdboot`（§2.1）。
 
-落地（设备回来后二选一）：
-- **方案 A（推荐，PE 里做）**：PE 自带 `bcdboot`。用 PE 自动脚本（阶段2已验证可进桌面）跑：
-  `bcdboot X:\Windows /s S: /f UEFI`（X:=已 apply 的 windows 分区挂载点，S:=ESP），
-  它会在 ESP 写 `\EFI\Microsoft\Boot\{bootmgfw.efi,BCD}`，BCD 自动含指向 windows 分区的条目。
-- **方案 B（主机离线改 BCD）**：把 ESP 拉成镜像，主机用 bcdedit 挂 hive 加 Windows 条目（device partition = sda17 的 GPT 分区 GUID），再刷回。较繁琐。
+## 2. 引导方案（Task3/§2，关键设计）
+**核心事实（源码实证）**：
+- 引导链 = 固件 Bds 枚举 ESP → 加载 `\EFI\BOOT\BOOTAA64.EFI`（**它就是微软 bootmgfw.efi 的兜底改名**）→ bootmgr 读 ESP 上 `\EFI\Microsoft\Boot\BCD` → winload.efi → PE ramdisk。
+- 固件 `Include/DXE.inc` 只有 `PartitionDxe` + `FatPkg/EnhancedFatDxe`，**全仓无 NTFS 驱动**（git grep 实证）。
+- 完整 Windows 引导**不需要固件读 NTFS**：bootmgr/winload 自带 NTFS 驱动，自己去读 NTFS 的 sda17 里的 `\Windows`。
+- ∴ Windows 的引导记录（bootmgfw.efi + BCD）落在 **FAT 的 ESP** 上，BCD 的 osdevice/bootdevice 指向 NTFS 的 sda17 即可，**零固件改动**。
 
-**PE vs Windows 选择（无键盘）**：
-- ESP 现有 BCD 默认指向 PE ramdisk。加 Windows 条目后，默认项决定进哪个。
-- 要两者可切换且无输入：在固件 Bds 加一个**音量/电源键启动菜单**（CaiHongSpmiKeys 已读 SPMI 按键，需先确认按键可用——run#83 照片见 `SetupKeypad: Failed to Locate STI Device Path`，按键链路待验）。
-- 短期最简：默认设成 Windows；要回 PE 就重刷 boot 镜像 / 改回默认。
+### 2.1 落 ESP 的 BCD（设备回来后，在 PE 里做，推荐方案 A）
+关键陷阱：**`bcdboot` 会重写 `\EFI\Microsoft\Boot\BCD`，抹掉现有 PE 条目**。流程须保序：
+1. 备份现有 PE BCD：`copy S:\EFI\Microsoft\Boot\BCD S:\EFI\Microsoft\Boot\BCD.pe`
+2. apply 完 windows 分区（挂载为 X:，ESP 为 S:）后写 Windows 引导：
+   `bcdboot X:\Windows /s S: /f UEFI` → ESP 得到指向 sda17 的 Windows 条目（此时默认=Windows）。
+3. **把 PE 条目并回来**（保留 PE 可引导）：用 bcdedit 挂 `BCD.pe` 取 PE 的 ramdisk osloader 条目参数，
+   在正式 BCD 里 `/copy {<pe-guid>} /d "WinPE" /g`（若无法跨 store copy，则 `/create {guid} /application osloader`
+   后逐条 `/set ... device/bootdevice ramdisk=[...]\sources\boot.wim,{ramdiskoptions}`、`path \Windows\system32\winload.efi`）。
+   具体 GUID/ramdiskoptions 以设备实测为准。
+
+### 2.2 PE↔Windows 无键盘选择（§2 目标）
+**首选（零固件代码）**：bootmgr 自带启动菜单，且读 **ConIn**。CaiHongSpmiKeys 已安装 `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`
+（电源=Enter/确认，音量上=↑，音量下=↓），经 ConSplitter 聚合成 gST->ConIn。让 bootmgr 显示菜单即可用物理键选：
+```
+bcdedit /store S:\EFI\Microsoft\Boot\BCD /set {bootmgr} bootmenupolicy Standard
+bcdedit /store S:\EFI\Microsoft\Boot\BCD /set {bootmgr} timeout 5
+bcdedit /store S:\EFI\Microsoft\Boot\BCD /displayorder {Windows} {WinPE}
+bcdedit /store S:\EFI\Microsoft\Boot\BCD /default {Windows}
+```
+→ 开机 5 秒窗口，音量上下选择、电源确认；不选则默认进 Windows。
+- **待设备验证的唯一前置**：SPMI ConIn 是否真被 bootmgr 读到。run#83 照片曾见 `SetupKeypad: Failed to Locate STI Device Path`
+  ——那是 SetupBrowser 找 **STI（Simple-Text-In）** 设备失败，**不等于** legacy ConIn 失败；bootmgr 用的是 legacy
+  `gST->ConIn->ReadKeyStroke`。需真机确认 CaiHongSpmiKeys 的 SimpleTextIn 有经 ConSplitter 进 ConIn（APRIORI 里
+  ConSplitterDxe 在 SimpleTextInOutSerial 之后，正常会聚合）。若确认读到 → §2 完成且**不动固件**。
+
+**兜底（仅当上面读不到才做，需真机验证，暂不盲发）**：加一个极小的 `CaiHongBootSel` DXE 驱动，在 Bds 起 BOOTAA64 之前
+一次性轮询 SPMI 按键（复用 ChKeysReadByte 逻辑），音量上长按→把 BootNext/引导目标指向 Windows 专用 BCD 路径，否则走默认 PE。
+守卫原则：**任何探测失败 = 完全不改现有行为**（PE 仍能进，绝不影响已跑通的阶段2）。此驱动等按键链路证实后再写、再上 CI。
+
 
 ## 3. 内核墙风险与待办（Task4，giulia 卡在这里）
 giulia 把镜像成功 apply 后，**完整 Windows 内核启动即挂死**（无 ntbtlog、无 dump、USB 不枚举、黑屏）。PE 能到 cmd 但整机不行——差别在整机加载的驱动/平台依赖远多于 PE。对照 rm9（完整 Windows 可用）与 giulia 自查，SM8650 完整 Windows 起内核大概率需要：
