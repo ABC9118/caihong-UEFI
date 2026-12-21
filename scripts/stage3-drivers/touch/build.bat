@@ -30,7 +30,7 @@ call "%VCVARS%" >nul
 if errorlevel 1 ( echo [ERR] vcvars failed & exit /b 1 )
 
 if not exist out mkdir out
-cl /nologo /kernel /GS- /W3 /O2 /Zi /c /EHs- /EHa- /D_ARM64_ /DARM64 /D_WIN64 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /DDBG=1 /DPOOL_NX_OPTIN=1 ^
+cl /nologo /kernel /std:c11 /GS- /W3 /O2 /Zi /c /EHs- /EHa- /D_ARM64_ /DARM64 /D_WIN64 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /DDBG=1 /DPOOL_NX_OPTIN=1 ^
    /I"%W10%\Include\%WV%\km" /I"%W10%\Include\%WV%\shared" /Fo:out\ caihongtouch.c
 if errorlevel 1 ( echo [ERR] compile failed & exit /b 1 )
 link /nologo /DRIVER:WDM /SUBSYSTEM:NATIVE,10.0 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /OUT:out\caihongtouch.sys /PDB:out\caihongtouch.pdb out\caihongtouch.obj ^
