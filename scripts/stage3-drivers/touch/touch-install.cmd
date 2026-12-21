@@ -1,19 +1,12 @@
 @echo off
-rem touch-install.cmd - WinPE startup hook (called from startnet.cmd AND username.bat).
-rem Pure-cmd liveness marker first, so a missing PowerShell still leaves evidence on the ESP.
+rem touch-install.cmd - WinPE hook. Launched by startnet.cmd in a SEPARATE window so
+rem wpeinit never waits for us (a same-console "start /b" blocked the PE shell).
+rem All real work + logging is in install-touch.ps1, which finds the ESP by volume
+rem GUID path (no drive letter / no mountvol /S dependency).
 setlocal enabledelayedexpansion
-set "ESP="
-for %%v in (S T U V W) do (
-  if not defined ESP (
-    mountvol %%v: /S >nul 2>&1
-    if exist "%%v:\EFI\Microsoft\Boot\bcd" set "ESP=%%v:"
-  )
-)
-if not defined ESP set "ESP=X:"
-if not exist "!ESP!\caihong" mkdir "!ESP!\caihong" 2>nul
-set "LOG=!ESP!\caihong\touch-boot.txt"
->>"!LOG!" echo [!date! !time!] hook alive, ESP=!ESP!, src=%~dp0
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-touch.ps1"
->>"!LOG!" echo [!date! !time!] powershell exit=%ERRORLEVEL%
+>>"X:\caihong-alive.txt" echo [%date% %time%] touch-install.cmd started src=%~dp0
+set "CH_SRC=%~dp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-touch.ps1" >>"X:\caihong-ps.txt" 2>&1
+>>"X:\caihong-alive.txt" echo [%date% %time%] powershell exit=!ERRORLEVEL!
 endlocal
 exit /b 0
