@@ -42,6 +42,30 @@ jobs:
         run: |
           call build.bat
 
+      - name: Build caihongtouch (NT36532 HID minidriver, ARM64)
+        shell: cmd
+        working-directory: scripts\stage3-drivers\touch
+        run: |
+          call build.bat
+
+      - name: Sign caihongtouch (throwaway test cert) + package
+        shell: pwsh
+        working-directory: scripts\stage3-drivers\touch
+        run: |
+          if (-not (Test-Path out\caihongtouch.sys)) { throw "caihongtouch.sys not built" }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-touch-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
+          Export-Certificate -Cert $cert -FilePath out\caihongtouch-test.cer -Force | Out-Null
+          $sig = Set-AuthenticodeSignature -FilePath out\caihongtouch.sys -Certificate $cert -HashAlgorithm SHA256
+          Write-Host "sys sign: $($sig.Status)"
+          New-Item -ItemType Directory -Force pkg | Out-Null
+          Copy-Item out\caihongtouch.sys, caihongtouch.inf pkg\ -Force
+          New-FileCatalog -Path pkg -CatalogFilePath pkg\caihongtouch.cat -CatalogVersion 2 | Out-Null
+          $sig2 = Set-AuthenticodeSignature -FilePath pkg\caihongtouch.cat -Certificate $cert -HashAlgorithm SHA256
+          Write-Host "cat sign: $($sig2.Status)"
+          Copy-Item pkg\caihongtouch.cat out\ -Force
+          Copy-Item install-touch.ps1, touch-install.cmd out\ -Force
+          Write-Host '--- out ---'; Get-ChildItem out
+
       - name: Package driver
         shell: pwsh
         working-directory: scripts\stage3-drivers\probe
@@ -59,4 +83,11 @@ jobs:
         with:
           name: chprobe-arm64
           path: scripts/stage3-drivers/probe/out/*
+          if-no-files-found: error
+
+      - name: Upload caihongtouch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihongtouch-arm64
+          path: scripts/stage3-drivers/touch/out/*
           if-no-files-found: error
