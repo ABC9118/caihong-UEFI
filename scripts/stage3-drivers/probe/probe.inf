@@ -1,0 +1,42 @@
+; chprobe.inf - root-enumerated KMDF System-class driver (mirrors rm9 rm9hid.inf shape)
+[Version]
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+DriverVer   = 12/21/2026,1.0.0.0
+CatalogFile = probe.cat
+PnpLockdown = 1
+
+[Manufacturer]
+%MfgName% = Standard, NTarm64
+
+[Standard.NTarm64]
+%DevName% = ChProbe_Install, ROOT\CHPROBE
+
+[ChProbe_Install.NT]
+CopyFiles = ChProbe.Files
+
+[ChProbe.Files]
+probe.sys
+
+[ChProbe_Install.NT.Services]
+AddService = chprobe, 0x00000002, ChProbe_Service
+
+[ChProbe_Service]
+DisplayName    = %SvcDesc%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START
+ErrorControl   = 1
+ServiceBinary  = %13%\probe.sys
+
+[ChProbe_Install.NT.Wdf]
+KmdfService = chprobe, ChProbe_Wdf
+
+[ChProbe_Wdf]
+KmdfLibraryVersion = 1.31
+
+[Strings]
+ProviderName = "caihong"
+MfgName      = "caihong"
+DevName      = "caihong KMDF probe (loop test)"
+SvcDesc      = "caihong probe driver"

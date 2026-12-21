@@ -22,6 +22,7 @@ if exist "%BASE%stage.txt" set /p STAGE=<"%BASE%stage.txt"
 
 if "%STAGE%"=="00" call "%BASE%recon.cmd" "%LOG%"
 if "%STAGE%"=="01" call "%BASE%gpu.cmd"   "%LOG%"
+if "%STAGE%"=="02" call "%BASE%probe.cmd" "%LOG%"
 
 rem Reboot ONLY if we were explicitly told to (drop reboot.txt from Android). Never
 rem auto-reboots, so it can't cause a boot loop on its own.
