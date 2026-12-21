@@ -1,7 +1,9 @@
 @echo off
-setlocal
-rem caihongprobe build - LLVM clang + lld-link, ARM64 WDM, read-only probe.
-cd /d "%~dp0"
+setlocal enabledelayedexpansion
+rem caihongprobe build - WDM ARM64 read-only probe, MSVC cl (same toolchain as chprobe).
+rem clang is NOT usable here: the WDK wdm.h REGISTER macros use MSVC token-pasting
+rem (pasting formed '&Register') - the touch driver avoids it by shipping its own
+rem freestanding header, this one needs the real headers, so we use cl.
 set "W10=C:\PROGRA~2\Windows Kits\10"
 set "WV="
 for /f "delims=" %%v in ('dir /b /ad /o-n "%W10%\Include" 2^>nul') do (
@@ -9,27 +11,28 @@ for /f "delims=" %%v in ('dir /b /ad /o-n "%W10%\Include" 2^>nul') do (
 )
 if not defined WV ( echo [ERR] WDK km headers not found & exit /b 1 )
 
-set "CLANG="
-for /f "delims=" %%c in ('where clang 2^>nul') do if not defined CLANG set "CLANG=%%c"
-if not defined CLANG if exist "C:\Program Files\LLVM\bin\clang.exe" set "CLANG=C:\Program Files\LLVM\bin\clang.exe"
-if not defined CLANG ( echo [ERR] clang not found on runner & exit /b 1 )
-set "LLD="
-for /f "delims=" %%c in ('where lld-link 2^>nul') do if not defined LLD set "LLD=%%c"
-if not defined LLD if exist "C:\Program Files\LLVM\bin\lld-link.exe" set "LLD=C:\Program Files\LLVM\bin\lld-link.exe"
-if not defined LLD ( echo [ERR] lld-link not found & exit /b 1 )
+set "VSWHERE=C:\PROGRA~2\Microsoft Visual Studio\Installer\vswhere.exe"
+"%VSWHERE%" -latest -products * -property installationPath > "%TEMP%\_vs_probe.txt" 2>nul
+set "VS="
+set /p VS=<"%TEMP%\_vs_probe.txt"
+if not defined VS ( echo [ERR] VS not found & exit /b 1 )
+set "VCVARS=%VS%\VC\Auxiliary\Build\vcvarsamd64_arm64.bat"
+if not exist "%VCVARS%" ( echo [ERR] %VCVARS% missing & exit /b 1 )
+call "%VCVARS%" >nul
+if errorlevel 1 ( echo [ERR] vcvars failed & exit /b 1 )
 
 if not exist out mkdir out
-"%CLANG%" --target=aarch64-pc-windows-msvc -std=c11 -O2 -ffreestanding -fno-stack-protector ^
-  -fno-exceptions -fno-plt -fno-lto -mno-outline-atomics -mgeneral-regs-only ^
-  -D_ARM64_ -DARM64 -DNTDDI_VERSION=0x0A00000C -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DDBG=1 ^
-  -I"%W10%\Include\%WV%\km" -I"%W10%\Include\%WV%\shared" ^
-  -c caihongprobe.c -o out\caihongprobe.obj
+cl /nologo /kernel /GS- /W3 /O2 /Zi /c /EHs- /EHa- /D_ARM64_ /DARM64 /D_WIN64 ^
+   /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /DPOOL_NX_OPTIN=1 /DDBG=1 ^
+   /I"%W10%\Include\%WV%\km" /I"%W10%\Include\%WV%\shared" ^
+   /Fout\ caihongprobe.c
 if errorlevel 1 ( echo [ERR] compile failed & exit /b 1 )
 
-"%LLD%" /DRIVER:WDM /SUBSYSTEM:NATIVE,10.0 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 ^
-  /OUT:out\caihongprobe.sys /PDB:out\caihongprobe.pdb out\caihongprobe.obj ^
+link /nologo /DRIVER:WDM /SUBSYSTEM:NATIVE,10.0 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 ^
+  /DYNAMICBASE /OUT:out\caihongprobe.sys /PDB:out\caihongprobe.pdb out\caihongprobe.obj ^
   /LIBPATH:"%W10%\Lib\%WV%\km\arm64" ntoskrnl.lib hal.lib BufferOverflowFastFailK.lib libcntpr.lib
 if errorlevel 1 ( echo [ERR] link failed & exit /b 1 )
+
 copy /y caihongprobe.inf out\ >nul
 echo [OK] built out\caihongprobe.sys
 exit /b 0

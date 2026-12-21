@@ -59,6 +59,7 @@ static REGION Regions[] = {
 
 static PFILE_OBJECT gLogFile;
 static LARGE_INTEGER gLogPos = {0};
+static NTSTATUS RemoveDevice(PDEVICE_OBJECT D, PIRP Irp);
 
 static VOID LogStr(PCSTR S)
 {
@@ -71,6 +72,19 @@ static VOID LogStr(PCSTR S)
   ZwWriteFile(gLogFile, NULL, NULL, NULL, &iosb, (PVOID)S, (ULONG)a.Length, &gLogPos, NULL);
   gLogPos.QuadPart += (LONGLONG)a.Length;
   RtlFreeUnicodeString(&path);
+}
+
+static VOID LogU64(PCSTR Label, ULONG64 V)
+{
+  static const char hx[] = "0123456789ABCDEF";
+  char b[64];
+  ULONG n = 0, i;
+  PCSTR p = Label;
+  while (*p && n < 32) { b[n++] = *p++; }
+  b[n++] = '='; b[n++] = '0'; b[n++] = 'x';
+  for (i = 0; i < 16; i++) { b[n++] = hx[(UINT)((V >> (60 - i * 4)) & 0xF)]; }
+  b[n++] = '\r'; b[n++] = '\n'; b[n] = 0;
+  LogStr(b);
 }
 
 static VOID LogReg(ULONG Off, ULONG Val)
@@ -154,6 +168,9 @@ static NTSTATUS DispatchPnp(PDEVICE_OBJECT D, PIRP Irp)
   PIO_STACK_LOCATION sl = IoGetCurrentIrpStackLocation(Irp);
   NTSTATUS st = STATUS_SUCCESS;
   UNREFERENCED_PARAMETER(D);
+  if (sl->MajorFunction == IRP_MJ_PNP && sl->MinorFunction == IRP_MN_REMOVE_DEVICE) {
+    return RemoveDevice(D, Irp);
+  }
   if (sl->MajorFunction == IRP_MJ_PNP && sl->MinorFunction == IRP_MN_START_DEVICE) {
     OpenLog();
     if (gLogFile) {
@@ -182,14 +199,27 @@ static NTSTATUS DispatchStub(PDEVICE_OBJECT D, PIRP Irp)
 static NTSTATUS AddDevice(PDRIVER_OBJECT Drv, PDEVICE_OBJECT PDO)
 {
   PDEVICE_OBJECT fdo = NULL;
-  NTSTATUS st = IoCreateDevice(Drv, 0, NULL, FILE_DEVICE_UNKNOWN, 0, FALSE, &fdo);
-  if (NT_SUCCESS(st)) {
-    DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_INFO_LEVEL, "caihongprobe: FDO created\r\n");
-    st = IoAttachDeviceToDeviceStackSafe(fdo, PDO, &fdo) ? STATUS_SUCCESS : STATUS_SUCCESS;
-    fdo->Flags |= DO_DIRECT_IO;
-    fdo->Flags &= ~DO_DEVICE_INITIALIZING;
-  }
-  return st;
+  PDEVICE_OBJECT top;
+  NTSTATUS st = IoCreateDevice(Drv, sizeof(PDEVICE_OBJECT), NULL, FILE_DEVICE_UNKNOWN, 0, FALSE, &fdo);
+  if (!NT_SUCCESS(st)) return st;
+  top = IoAttachDeviceToDeviceStack(fdo, PDO);
+  if (!top) { IoDeleteDevice(fdo); return STATUS_NO_SUCH_DEVICE; }
+  *(PDEVICE_OBJECT *)fdo->DeviceExtension = top;
+  fdo->Flags |= DO_DIRECT_IO;
+  fdo->Flags &= ~DO_DEVICE_INITIALIZING;
+  DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_INFO_LEVEL, "caihongprobe: FDO attached to PDO %p\r\n", PDO);
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS RemoveDevice(PDEVICE_OBJECT D, PIRP Irp)
+{
+  PDEVICE_OBJECT top = *(PDEVICE_OBJECT *)D->DeviceExtension;
+  Irp->IoStatus.Status = STATUS_SUCCESS;
+  Irp->IoStatus.Information = 0;
+  IoDetachDevice(top);
+  IoDeleteDevice(D);
+  IoCompleteRequest(Irp, IO_NO_INCREMENT);
+  return STATUS_SUCCESS;
 }
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT Drv, PUNICODE_STRING Reg)
