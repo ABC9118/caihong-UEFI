@@ -225,4 +225,4 @@
          - GPIO162 页 `+0xA2000=0x1, +0xA2004=0, +0xA2008=0x742, +0xA200C=0`
          - `SPMI base=0x000000000C42D000`：12 字全为 `0x00000004`（平值，原样记录，含义待核）
          - `PMICSTAT base=0x000000000C4C0000`：12 字全为 `0x00000000`（平值，原样记录，含义待核）
-      8. **下一轮（v1.0.0.8）**：`5c94c07` 只加最后一块 `SE4 (0x00A90000, map 0x4000, Se4Offs 12)`，放 Regions 末尾；它是唯一未验证/可能未上电的块（若 BSOD，则前面的 TLMM/SPMI/PMICSTAT 结论仍由 v1.0.0.7 保留）。CI build-drivers **run #27 / id 50826067978**（head `5c94c07`，in_progress）。等 #27 成功 → 更新 boot.wim → 推 ESP → 用户手动启动 PE。
+      8. **下一轮（v1.0.0.8）**：`5c94c07` 只加最后一块 `SE4 (0x00A90000, map 0x4000, Se4Offs 12)`，放 Regions 末尾；它是唯一未验证/可能未上电的块（若 BSOD，则前面的 TLMM/SPMI/PMICSTAT 结论仍由 v1.0.0.7 保留）。CI build-drivers **run #27 / id 50826067978**（head `5c94c07`）**success**（artifact `17448926499`；sys md5 `238D9EED…`、inf `0CC9E399…`、cat `DA049BE4…`）。已注入 `boot.wim.next`（993,149,786 B，md5 `adb2988a96d351d3e71644a98b3e51b2`，DriverStore 无 `caihongtouch`）并推 ESP `/sources/boot.wim`，双端 md5 一致（22:52）。待用户手动启动 PE 拍 `CAIHONG-v4`：看末尾 `---- region SE4 base=0x0000000000A90000` 及 12 行值；若 0x124 则证实 SE4 在 PE 未上电。
