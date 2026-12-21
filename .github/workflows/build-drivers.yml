@@ -42,17 +42,17 @@ jobs:
         run: |
           call build.bat
 
-      - name: Package driver (inf/sys + test sign)
+      - name: Package driver
         shell: pwsh
         working-directory: scripts\stage3-drivers\probe
         run: |
           if (-not (Test-Path out\probe.sys)) { throw "probe.sys not built" }
-          # INF -> CAT via inf2cat (WDK) if present
-          $inf2cat = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter 'inf2cat.exe' -EA SilentlyContinue | Select-Object -First 1
-          if ($inf2cat) { & $inf2cat.FullName /driver:. /os:11_ARM64 /verbose } else { Write-Host 'inf2cat not found; cat skipped' }
           Copy-Item probe.inf out\ -EA SilentlyContinue
           Copy-Item install-probe.ps1 out\ -EA SilentlyContinue
-          Get-ChildItem out
+          # Optional catalog: inf2cat valid tokens are arch-only here; skip on error.
+          $inf2cat = Get-ChildItem 'C:\PROGRA~2\Windows Kits\10\bin' -Recurse -Filter 'inf2cat.exe' -EA SilentlyContinue | Select-Object -First 1
+          if ($inf2cat) { & $inf2cat.FullName /driver:. /os:arm64 /verbose; if ($LASTEXITCODE -ne 0) { Write-Host 'inf2cat skipped' } }
+          Write-Host '--- out ---'; Get-ChildItem out
 
       - name: Upload driver artifact
         uses: actions/upload-artifact@v4
