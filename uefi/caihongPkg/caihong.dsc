@@ -108,6 +108,9 @@
   # ChipInfo 协议（本开源构建无厂商 DXE → Not Found，Type1/4/17 全缺）；本库用
   # caihong 真值直填：Family SM8650-AB、Type4 Max/Current 3302MHz、Type17 LPDDR5 8448MT/s。
   SmBiosTableLib|caihongPkg/Library/CaiHongSmBiosTableLib/CaiHongSmBiosTableLib.inf
+  # RfsProtectionLib no-op（iter3.52，P1 降噪）：Qcom 版构造器每 boot 报
+  # "PrepareRfsProtection: Failed to Locate SCM Protocol!"（缺私有 SCM 协议；无 modem 需求）。
+  RfsProtectionLib|caihongPkg/Library/CaiHongRfsProtectionLib/CaiHongRfsProtectionLib.inf
   # RamManagerLib 板级覆盖（iter3.10）：开源 FdtRamManagerLib（BSD，移植自
   # conasg/pad2-os 同设备工程）——GetUsableMemoryRanges 从 ABL 保存的 FDT
   # 发现 RAM，替代厂商 RamManagerLib（其实现消费无开源发布方的 RAM Partition

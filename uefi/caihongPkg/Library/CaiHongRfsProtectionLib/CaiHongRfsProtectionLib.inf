@@ -1,0 +1,24 @@
+## @file
+#  caihong no-op RfsProtectionLib (iter3.52, P1 noise kill).
+#  The QcomPkg original's constructor needs the proprietary QCOM SCM protocol to
+#  hand MPSS EFS pages to ADSP/MPSS ("PrepareRfsProtection: Failed to Locate SCM
+#  Protocol!" on every boot). caihong has no modem in use -> nothing to protect.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongRfsProtectionLib
+  FILE_GUID                      = 5B7E2C41-9D3A-4C88-A6F1-1B2C3D4E5F60
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = RfsProtectionLib|DXE_DRIVER
+  CONSTRUCTOR                    = PrepareRfsProtection
+
+[Sources]
+  CaiHongRfsProtectionLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
