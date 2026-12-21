@@ -121,6 +121,30 @@ STATIC UINT32  mChUfsSavedS2cr    = 0;
 STATIC BOOLEAN mChUfsDbrPending   = FALSE;
 STATIC EFI_EVENT mChUfsEbsEvent   = NULL;
 
+//
+// iter3.46 —— EBS 存储安全 + 看门狗续命（设备无关编写；WP 默认关闭，待 caihong LUN dump 校准后启用）。
+//   证据：0Re0-8192/rm9-windows-arm64 src/muchain/MuChain.c（同 SM8650，已真机验证）：
+//     - UFS QUERY UPIU：byte0=0x16(QUERY_REQ)、byte3=tag、byte5=(READ?0x01:SET?0x81)、
+//       byte12=function(5=READ_FLAG,6=SET_FLAG)、byte13=IDN；fPowerOnWPEn=IDN 3，置位即只读到下次复位；
+//       成功判据 = 描述符 OCS(Utrd[2]&0xFF)==0；flag/attr 值在 response UPIU 的 Rsp[23]（与我方
+//       ChUfsWakeFromPowerDown 读 bCurrentPowerMode 的 Rsp[23] 一致）。
+//     - **绝不在 EBS hook 里 AllocatePages**（rm9 mInEbs 守卫）→ 我方把 one-shot UPIU 缓冲改为常驻。
+//     - Gunyah 看门狗 SMC：GH_WDT_PING=0x86000007 / GH_WDT_CONTROL=0x86000005(Arg1 2=DISABLE,3=ENABLE)；
+//       硬件上限 ~32s。rm9 LONGRUN keep-alive：EBS 时留活 + PING 给 Windows 新窗口（挂死→复位回 Android=安全）。
+//
+//   安全默认：CH_UFS_WP_LUN_MASK=0 —— **一个 LUN 都不锁**。因为 caihong 上 windows=sda17 与 Android
+//   同在 LUN0（见 stage3-peripheral-bringup-plan §3），设备级 fPowerOnWPEn 若误盖 boot LUN 会连 Windows
+//   自己的写也挡死。真正 caihong 首防线是镜像里的 SanPolicy=4（已烘进构建）；本 WP 钩子为 dump 确认拓扑后
+//   再按位启用的第二层。**WP 关闭时也照常发看门狗 PING（不触碰存储，安全）**。
+//
+#ifndef CH_UFS_WP_LUN_MASK
+#define CH_UFS_WP_LUN_MASK  0x00U     // bit i = lock LUN i via fPowerOnWPEn at EBS; 0 = none (safe default)
+#endif
+
+STATIC EFI_EXIT_BOOT_SERVICES   mChOrigExitBs = NULL;   // 被包装的原 gBS->ExitBootServices
+STATIC BOOLEAN                  mChWdtPinged  = FALSE;  // 观测：EBS 里是否发过 GH_WDT_PING
+STATIC EFI_PHYSICAL_ADDRESS     mChQBuf       = 0;       // 常驻 2 页 one-shot UPIU 缓冲（EBS 期无分配）
+
 typedef struct {
   VOID  *Addr;
   UINTN  Bytes;
@@ -508,7 +532,6 @@ ChUfsRawOneShot (
   )
 {
   EFI_PHYSICAL_ADDRESS BufPhys = 0;
-  EFI_STATUS St;
   UINT32   *Utrd;
   UINT8    *Ucd;
   UINT64   UcdPhys;
@@ -517,10 +540,12 @@ ChUfsRawOneShot (
   if (ReqLen > 128 || RspLen > 256) {
     return EFI_INVALID_PARAMETER;
   }
-  St = gBS->AllocatePages (AllocateAnyPages, EfiBootServicesData, 2, &BufPhys);
-  if (EFI_ERROR (St)) {
-    return St;
+  // iter3.46: use the driver-persistent buffer. Never AllocatePages here — this path
+  //   runs from the EBS wrapper too, where the heap is being torn down (rm9 mInEbs guard).
+  if (mChQBuf == 0) {
+    return EFI_NOT_READY;
   }
+  BufPhys = mChQBuf;
   Utrd    = (UINT32 *)(UINTN)BufPhys;
   Ucd     = (UINT8 *)(UINTN)(BufPhys + 0x1000);
   UcdPhys = BufPhys + 0x1000;
@@ -559,17 +584,14 @@ ChUfsRawOneShot (
 
   MmioWrite32 ((UINTN)(CH_UFS_MMIO_BASE + CH_HC_UTRLRSR), 0);
   if ((Dbr & 1U) != 0) {
-    gBS->FreePages (BufPhys, 2);
     return EFI_TIMEOUT;
   }
   if ((Utrd[2] & 0xFFU) != 0) {
-    gBS->FreePages (BufPhys, 2);
     return EFI_DEVICE_ERROR;
   }
   if (RspUpiu != NULL && RspLen > 0) {
     CopyMem (RspUpiu, Ucd + 128, RspLen);
   }
-  gBS->FreePages (BufPhys, 2);
   return EFI_SUCCESS;
 }
 
@@ -752,6 +774,93 @@ ChUfsOnExitBootServices (
   ChUfsQuiesceHardware ();
 }
 
+//
+// iter3.46: UFS QUERY FLAG (read/set) via the persistent one-shot buffer.
+//   rm9-verified byte layout (0Re0-8192/rm9-windows-arm64 MuChain.c:863). SET_FLAG has no value
+//   byte (set == 1). Response flag value at Rsp[23] (== our wake path's bCurrentPowerMode offset).
+//
+STATIC EFI_STATUS
+ChUfsQueryFlag (
+  IN  UINT8  Idn,        // 3 = fPowerOnWPEn
+  IN  UINT8  Opcode,     // 5 = READ_FLAG, 6 = SET_FLAG
+  IN  UINT8  LunSel,     // UNIT descriptor selector = LUN index
+  OUT UINT8  *Val        // may be NULL
+  )
+{
+  UINT8       Req[32];
+  UINT8       Rsp[64];
+  EFI_STATUS  St;
+
+  ZeroMem (Req, sizeof (Req));
+  Req[0]  = 0x16;                          // QUERY_REQ UPIU
+  Req[3]  = 0x5A;                          // task tag
+  Req[5]  = (Opcode == 5) ? 0x01 : 0x81;   // standard read / write request
+  Req[12] = Opcode;                        // query function
+  Req[13] = Idn;                           // IDN
+  Req[14] = LunSel;                        // selector = LUN
+  Req[15] = 0x01;                          // length = 1
+  St = ChUfsRawOneShot (Req, 32, Rsp, 64, 3000000);
+  if (!EFI_ERROR (St) && Val != NULL) {
+    *Val = Rsp[23];
+  }
+  return St;
+}
+
+//
+// iter3.46: Gunyah hypervisor watchdog keep-alive via AArch64 SMC (rm9 LONGRUN path). Raw `smc #0`
+//   (no ArmSmcLib dependency, matching this file's inline-asm style). Best-effort: if the platform
+//   exposes no GH_WDT the SMC just returns an error in x0 and nothing else changes.
+//   GH_WDT_PING function ID = 0x86000007 (x0).
+//
+STATIC VOID
+ChUfsGhWdtPing (
+  VOID
+  )
+{
+  UINT64  X0 = 0x86000007ULL;   // GH_WDT_PING
+  UINT64  X1 = 0;
+  UINT64  X2 = 0;
+  UINT64  X3 = 0;
+  __asm__ volatile ("smc #0" : "+r" (X0), "+r" (X1), "+r" (X2), "+r" (X3) : : "memory");
+  DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: GH_WDT_PING ret=0x%lx\n", X0));
+}
+
+//
+// iter3.46: wrapper for gBS->ExitBootServices. Runs at the very start of EBS (kernel fully loaded,
+//   boot services still live) — before the EVT_SIGNAL quiesce — so the UFS QUERY + SMC are valid.
+//   (a) Gunyah watchdog: leave it armed + PING (hung Windows -> resets to Android = safe, no hot idle);
+//   (b) optional fPowerOnWPEn on CH_UFS_WP_LUN_MASK LUNs (default 0 = none; SanPolicy=4 is primary guard).
+//
+STATIC EFI_STATUS EFIAPI
+ChUfsExitBsWrap (
+  IN EFI_HANDLE  ImageHandle,
+  IN UINTN       MapKey
+  )
+{
+  if (CH_UFS_WP_LUN_MASK != 0) {
+    UINT8  V;
+    for (UINT8 Lun = 0; Lun < 6; ++Lun) {
+      if ((CH_UFS_WP_LUN_MASK & (1U << Lun)) == 0) {
+        continue;
+      }
+      EFI_STATUS Q = ChUfsQueryFlag (3, 6, Lun, &V);
+      (VOID)Q; (VOID)V;
+      DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS SET fPowerOnWPEn LUN%u %r\n", Lun, Q));
+    }
+  } else {
+    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS WP mask=0 (no LUN locked); SanPolicy=4 is the primary guard\n"));
+  }
+
+  ChUfsGhWdtPing ();
+  mChWdtPinged = TRUE;
+
+  // Chain to the real ExitBootServices (restore pointer + recompute the table CRC).
+  gBS->ExitBootServices = mChOrigExitBs;
+  gBS->Hdr.CRC32 = 0;
+  gBS->CalculateCrc32 (gBS, gBS->Hdr.HeaderSize, &gBS->Hdr.CRC32);
+  return mChOrigExitBs (ImageHandle, MapKey);
+}
+
 STATIC EFI_STATUS
 ChUfsStart (
   OUT EFI_HANDLE *UfsControllerHandle
@@ -801,6 +910,16 @@ ChUfsStart (
   }
   mChUfsInitialized = TRUE;
 
+  // iter3.46: allocate the driver-persistent one-shot UPIU buffer now (below 4GB, never freed),
+  //   so both the wake sequence and the EBS WP query can issue UPIUs without heap allocation.
+  if (mChQBuf == 0) {
+    EFI_PHYSICAL_ADDRESS Qa = 0;
+    if (!EFI_ERROR (ChUfsAllocBelow4G (EfiBootServicesData, 2, &Qa))) {
+      mChQBuf = Qa;
+      ZeroMem ((VOID *)(UINTN)mChQBuf, 0x2000);
+    }
+  }
+
   // 4. Quiesce before any OS runs.
   Status = gBS->CreateEvent (
                   EVT_SIGNAL_EXIT_BOOT_SERVICES,
@@ -846,6 +965,16 @@ ChUfsStart (
   if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
     ChUfsQuiesceHardware ();
     return Status;
+  }
+
+  // iter3.46: wrap gBS->ExitBootServices for the Gunyah watchdog keep-alive + optional
+  //   fPowerOnWPEn (mask). Guarded so a re-wrap never double-saves the original.
+  if (mChOrigExitBs == NULL) {
+    mChOrigExitBs = gBS->ExitBootServices;
+    gBS->ExitBootServices = ChUfsExitBsWrap;
+    gBS->Hdr.CRC32 = 0;
+    gBS->CalculateCrc32 (gBS, gBS->Hdr.HeaderSize, &gBS->Hdr.CRC32);
+    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: ExitBootServices wrapped (WP mask=0x%x)\n", (UINT32)CH_UFS_WP_LUN_MASK));
   }
 
   *UfsControllerHandle = Handle;
