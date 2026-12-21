@@ -1,0 +1,86 @@
+name: fv-analyze
+# One-off analysis job: parse the Lenovo TB710FU UEFI image (mu-p1-win11.bin, a 4 MiB
+# EFI firmware volume found at EFI\WOA\ on that device) and publish the FFS dump + any
+# ACPI tables found inside, disassembled. Reference material for caihong bring-up.
+on:
+  workflow_dispatch:
+
+jobs:
+  parse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: acpica/setup-acpa@v1
+        with:
+          release: "20250717"
+
+      - name: Install parser
+        run: pip install --quiet uefi-firmware
+
+      - name: Parse the firmware volume
+        run: |
+          set -x
+          mkdir -p fv-out
+          python - <<'PY'
+          from uefi_firmware import UefiFirmware
+          import json, os
+          data = open('tools/ref/lenovo-uefi/mu-p1-win11.bin','rb').read()
+          print('size', len(data))
+          fw = UefiFirmware(data)
+          print('parsed as', fw.type_name, 'result', fw.process())
+          os.makedirs('fv-out/tree', exist_ok=True)
+          def walk(node, depth=0, idx=0):
+              pad = '  ' * depth
+              t = getattr(node, 'type_name', '?')
+              name = getattr(node, 'name', '') or ''
+              guid = getattr(node, 'guid', '') or ''
+              size = len(getattr(node, 'body', b'') or b'')
+              print(f"{pad}- {t} {guid} {name} bytes={size}")
+              body = getattr(node, 'body', b'') or b''
+              if size:
+                  fn = f'fv-out/tree/d{depth}_{idx}_{(guid or t).replace("/","_")[:36]}.bin'
+                  open(fn, 'wb').write(body)
+              for i, c in enumerate(getattr(node, 'entries', []) or []):
+                  walk(c, depth + 1, i)
+          walk(fw)
+          PY
+      - name: Look for ACPI tables and interesting module names
+        run: |
+          set -x
+          python - <<'PY'
+          import re, os, pathlib
+          blob = pathlib.Path('tools/ref/lenovo-uefi/mu-p1-win11.bin').read_bytes()
+          for sig in (b'DSDT', b'FACP', b'APIC', b'GTDT', b'MCFG', b'IORT', b'PPTT', b'SSDT', b'UEFI', b'BOOT'):
+              offs = [m.start() for m in re.finditer(re.escape(sig), blob)][:8]
+              if offs:
+                  print(sig.decode(), [hex(o) for o in offs])
+          names = sorted({m.group(0).decode() for m in re.finditer(rb'[ -~]{6,60}', blob)
+                          if re.search(rb'(?i)(Dxe|Acpi|Smbios|Pptt|Ufs|Qup|Gpio|Xpu|Clock|Ddr|Touch|Panel|Keypad|Ram|Fvb|Bds)', m.group(0))})
+          pathlib.Path('fv-out/strings.txt').write_text('\n'.join(names[:4000]))
+          print('name strings kept:', len(names))
+          PY
+      - name: Disassemble any ACPI tables carved out
+        run: |
+          set -e
+          mkdir -p fv-out/aml
+          found=0
+          for f in fv-out/tree/*.bin; do
+            [ -s "$f" ] || continue
+            sig=$(head -c4 "$f" 2>/dev/null || true)
+            case "$sig" in
+              DSDT|SSDT|FACP|APIC|GTDT|MCFG|IORT|PPTT|UEFI|SPCR|DBG2|BGRT|MSDM)
+                cp "$f" "fv-out/aml/$(basename "$f" .bin).aml"
+                iasl -d "fv-out/aml/$(basename "$f" .bin).aml" || true
+                found=$((found+1));;
+            esac
+          done
+          echo "acpi tables carved: $found"
+          ls -la fv-out/aml | head -20
+
+      - name: Upload fv dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: fv-dump
+          path: fv-out/
+          if-no-files-found: warn

@@ -107,6 +107,11 @@ for s in SSDT_input SSDT_gpu; do
   fi
 done
 
+# PPTT (iter3.53): generated, not iasl-compiled - it is a raw ACPI data table and our
+# topology is measured (4 clusters / 8 CPUs / MADT uid 0..7). See tools/acpi/gen_pptt.py.
+python3 "$REPO_ROOT/tools/acpi/gen_pptt.py" "Platforms/OnePlus/caihongPkg/AcpiTables/PPTT.aml"
+test -f "Platforms/OnePlus/caihongPkg/AcpiTables/PPTT.aml" || { echo "ERROR: PPTT.aml not produced" >&2; exit 1; }
+
 log "preparing the python environment"
 if [ ! -x "$WORK/.venv/bin/python" ]; then
   python3 -m venv "$WORK/.venv"

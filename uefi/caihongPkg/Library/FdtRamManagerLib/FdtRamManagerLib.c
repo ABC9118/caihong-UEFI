@@ -147,8 +147,13 @@ GetUsableMemoryRanges (
   Fdt      = (VOID *)(UINTN)Handoff[2];
   FdtBytes = Handoff[3];
   if (Fdt == NULL || FdtBytes < 40 || FdtCheckHeader (Fdt) != 0) {
-    DEBUG ((DEBUG_ERROR, "FdtRamManagerLib: invalid saved FDT\n"));
-    return EFI_COMPROMISED_DATA;
+    /* iter3.53: NOT_FOUND, not COMPROMISED_DATA. caihong's ABL hands x0/x1 over as
+     * non-DTB values (log: "abl x0=0xB684A000 ... saved=0x0"), so there is simply no
+     * saved FDT here - that is "absent", not "corrupted". Out params are already
+     * NULL/0 above, so the upstream ManageRam cleanup stays safe either way; this
+     * only stops the boot log from reporting a false data-integrity failure. */
+    DEBUG ((DEBUG_ERROR, "FdtRamManagerLib: no saved FDT in handoff (x0 was not a DTB)\n"));
+    return EFI_NOT_FOUND;
   }
 
   AddrCells = FdtAddressCells (Fdt, 0);
