@@ -70,6 +70,15 @@ bcdedit /store S:\EFI\Microsoft\Boot\BCD /default {Windows}
 守卫原则：**任何探测失败 = 完全不改现有行为**（PE 仍能进，绝不影响已跑通的阶段2）。此驱动等按键链路证实后再写、再上 CI。
 
 
+## 2.6 winload 版本 / KEP 26300 校验点（⚠️ 整机首启必查）
+LTSC 完整版 = **build 26300**，其 `winload.efi` 的 codebase semester 可能不同于阶段2 PE（28000，检出为 **Bromine**）。
+- Mu-Silicium `KernelErrataPatcherLib/Winload.h` 覆盖 semester：Legacy / Germanium / Vibranium / Selenium / **Bromine(0x4D0)** / **Krypton(0x860)** / **Rubidium(0x9D0)**——**按目标指令模式匹配，非按 build 号**。
+- 26300 通常落在已覆盖的早期 semester，但**必须实测确认**：KEP 在 BdsDxe 里（早于 Windows），输出进 **固件日志 `caihong-log.txt`**，不是 Windows 日志。查这两行之一：
+  - `[WINLOAD] Detected Codebase Semester = X` ✅（X∈{Selenium,Bromine,Krypton,Rubidium}）
+  - `[WINLOAD] Failed to Detect Codebase Semester!` ❌ → 整机不过/多核挂。
+- **兜底**：若 Failed，在 `scripts/build.sh` 里对 `Winload.h` 追加 26300 semester 条目（TransferToKernelOffset + TargetInstruction，从 install.wim 的 winload.efi 反推或照 giulia 26300 值），CI 重建。
+> 顺序：刷 `windows-ntfs.raw` → 整机首启 → 读 `caihong-log.txt` 先看这行，再看是否进登录界面（recon 环 §2.1/控制平面）。
+
 ## 3. 内核墙风险与待办（Task4，giulia 卡在这里）
 giulia 把镜像成功 apply 后，**完整 Windows 内核启动即挂死**（无 ntbtlog、无 dump、USB 不枚举、黑屏）。PE 能到 cmd 但整机不行——差别在整机加载的驱动/平台依赖远多于 PE。对照 rm9（完整 Windows 可用）与 giulia 自查，SM8650 完整 Windows 起内核大概率需要：
 

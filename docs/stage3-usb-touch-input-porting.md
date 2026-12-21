@@ -27,6 +27,10 @@ usbreplay_part.c 用的是 **SM8650 公共基址**，caihong 大概率一致：
 - **VBUS/session 的关键招（这正是我们卡“VBUS 在 ADSP-UCSI”的解）**：QSCRATCH 里**软件强制** `HS_PHY_CTRL = UTMI_OTG_VBUS_VALID | SESSVLD_SEL`（`Q+0x10 = 0x10100000`）、`SS_PHY_CTRL`（`Q+0x30 = 0x01000000`）、`U+0xF820C=0x80000000`（glue）→ **不等 ADSP 给 VBUS，直接 override**。设备模式用这套起 gadget。
 - rm9 也读 UCSI 连接态（`RtrConnStatus` 经 ADSP glink `mMgD`）做观测，但**初始化不依赖它**。
 
+### B.0 ✅ 已实现（iter3.47，CI 编过）：`CaiHongUsbPhy` DXE 驱动
+`uefi/caihongPkg/Drivers/CaiHongUsbPhy/`（已入 `DXE.inc`+`caihong.dsc`）：驱动入口重放 **rm9 `UsbPhyPrep`** —— usb30/usb3phy GDSC、TCSR clkref、phy aux/comaux/pipe、eUSB2 BCR 脉冲 + `mUrEusb2` 表(28)、USB3/DP BCR 脉冲、`mUrQmp` 表(176)、轮询 QMP `PCS_STATUS(S+0x1C14)` 归 0。基址/偏移全用上面 SM8650 公共值；**EUD detect `0x0C278000` 已跳过**（该区未在 MemoryMapLib 映射，避免未映射写触发外部 abort）。
+- 作用 = **把 USB PHY 按 Android 方式拉起来留给 Windows**，是 B1（设备模式 link）与 B2（host 键鼠）的共同前置。属**骨架**：首启须真机核 `PCS_STATUS`/时序，再决定是否需要 EUD 位与 host 切换。
+
 ### B1. 设备模式（PC link，先做，风险低）
 复刻 `UsbReplay()`：eUSB2 + QMP PHY 上电/BCR/初始化（表 `mUrEusb2/mUrQmp` 见下）→ dwc3 soft reset → core init → `set_prtcap(DEVICE)`（`GCTL U+0xC110=0x00102000`）→ QSCRATCH VBUS override → `DCFG`(U+0xC700)/`DEVTEN`(U+0xC708)/`DALEPENA`(U+0xC720) → `DCTL.RUN_STOP`(U+0xC704=0x80F00000)。成功判据：`GEVNTCOUNT0(U+0xC40C)>0` / `DSTS(U+0xC70C)` 变化 / PC 出现枚举。
 - **`mUrEusb2` / `mUrQmp` = SM8650 PHY 初始化寄存器序列**，从 `usbreplay_tables.inc` 取——同 SoC，caihong **大概率可原样复用**（需设备核对 PCS_STATUS `S+0x1C14` 归 0）。
