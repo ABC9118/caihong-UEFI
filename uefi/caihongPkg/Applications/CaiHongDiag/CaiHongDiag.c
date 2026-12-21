@@ -67,7 +67,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage3-iter3.49"
+#define DIAG_VERSION  "3.1-stage3-iter3.50"
 
 //
 // 导出区（证据 dt-live）：
@@ -712,6 +712,28 @@ FlushLogToFile (VOID)
       File->SetPosition (File, 0);
       Length = mLogTotal;
       Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
+
+      // iter3.50: append the CaiHongDebugLib console ring (Log_Buffer @0xA7605000,
+      //   magic "CHLB") so the boot trace (driver loads / errors / EBS) is in the file.
+      {
+        volatile UINT32 *H = (volatile UINT32 *)(UINTN)0xA7605000ULL;
+        if (H[0] == 0x43484C42U) {                 // CHLB
+          UINT32  head = H[1], dsize = H[3];
+          if (dsize > 0 && dsize <= 0x7FF0) {
+            UINTN   n = (head <= dsize) ? head : dsize;
+            CHAR8  *tmp = NULL;
+            if (!EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, n + 32, (VOID **)&tmp))) {
+              CopyMem (tmp, "\n===== CONSOLE RING =====\n", 24);
+              CopyMem (tmp + 24, (VOID *)(UINTN)(0xA7605000ULL + 16), n);
+              File->SetPosition (File, mLogTotal);
+              Length = n + 24;
+              File->Write (File, &Length, tmp);
+              gBS->FreePool (tmp);
+            }
+          }
+        }
+      }
+
       File->Flush (File);
       File->Close (File);
       LogAscii("log tee: flushed to ESP \\caihong-log.txt\n");

@@ -128,6 +128,12 @@
   HandleParsingLib|ShellPkg/Library/UefiHandleParsingLib/UefiHandleParsingLib.inf
   AcpiViewCommandLib|ShellPkg/Library/UefiShellAcpiViewCommandLib/UefiShellAcpiViewCommandLib.inf
 
+  # iter3.50 (A): buffered DebugLib -> mirrors console into Log_Buffer ring @0xA7605000
+  #   so the boot trace is readable via adb (\caihong-log.txt) instead of photos.
+  #   GLOBAL change (every module links it). If a boot regresses, comment this line to
+  #   revert to BaseDebugLibSerialPort.
+  DebugLib|caihongPkg/Library/CaiHongDebugLib/CaiHongDebugLib.inf
+
 [Components]
   # 板级模块全部来自上游 include 链：
   #   LanaiPkg.dsc.inc -> QcomPkg.dsc.inc -> SiliciumPkg.dsc.inc

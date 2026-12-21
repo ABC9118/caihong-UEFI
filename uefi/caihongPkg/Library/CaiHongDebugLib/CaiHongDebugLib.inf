@@ -1,0 +1,27 @@
+##
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+#  Buffered DebugLib: mirrors DebugPrint/DebugAssert into the Log_Buffer RAM ring
+#  so the boot console is readable over adb via \caihong-log.txt (replaces
+#  BaseDebugLibSerialPort). See CaiHongDebugLib.c.
+#
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongDebugLib
+  FILE_GUID                      = 9C3F7A21-5B84-4E0D-9A6C-1F7D2B8E4A55
+  MODULE_TYPE                    = LIBRARY
+  LIBRARY_CLASS                  = DebugLib
+
+[Sources]
+  CaiHongDebugLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel  ## CONSUMES
