@@ -1,0 +1,58 @@
+name: build-drivers
+# Build caihong ARM64 KMDF drivers on GitHub Actions (host needs no WDK).
+# Runner has VS2026(18) + ARM64 cl + SDK + signtool but NO WDK -> install it first.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/stage3-drivers/**'
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure WDK (km headers + KMDF libs)
+        shell: pwsh
+        run: |
+          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
+          function HasKmdf { (Get-ChildItem "$w10\Include" -Recurse -Filter 'wdm.h' -EA SilentlyContinue | Where-Object { $_.FullName -match '\\km\\' }).Count -gt 0 }
+          if (HasKmdf) { Write-Host 'WDK already present'; exit 0 }
+          Write-Host '--- attempt 1: winget Microsoft.WindowsWDK ---'
+          try { winget install -e --id Microsoft.WindowsWDK --accept-package-agreements --accept-source-agreements --silent } catch { Write-Host "winget err: $_" }
+          if (HasKmdf) { Write-Host 'WDK installed via winget'; exit 0 }
+          Write-Host '--- attempt 2: direct WDK bootstrapper (10.0.26100) silent ---'
+          $exe = "$env:TEMP\wdk.exe"
+          try {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2243416' -OutFile $exe -EA Stop
+            Start-Process -FilePath $exe -ArgumentList '/features','OptionId.WindowsDesktopDrivers','OptionId.MDETools','/quiet','/norestart' -Wait
+          } catch { Write-Host "direct err: $_" }
+          if (HasKmdf) { Write-Host 'WDK installed via bootstrapper'; exit 0 }
+          Write-Host '::error:: WDK install failed. Debug: list %W10% versions and try the exact WDK fwlink for the runner SDK version.'
+          Get-ChildItem "$w10\Include" -Directory | ForEach-Object { $_.Name }
+          exit 1
+
+      - name: Build chprobe (KMDF ARM64)
+        shell: cmd
+        working-directory: scripts\stage3-drivers\probe
+        run: |
+          call build.bat
+
+      - name: Package driver (inf/sys + test sign)
+        shell: pwsh
+        working-directory: scripts\stage3-drivers\probe
+        run: |
+          if (-not (Test-Path out\probe.sys)) { throw "probe.sys not built" }
+          # INF -> CAT via inf2cat (WDK) if present
+          $inf2cat = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter 'inf2cat.exe' -EA SilentlyContinue | Select-Object -First 1
+          if ($inf2cat) { & $inf2cat.FullName /driver:. /os:11_ARM64 /verbose } else { Write-Host 'inf2cat not found; cat skipped' }
+          Copy-Item probe.inf out\ -EA SilentlyContinue
+          Copy-Item install-probe.ps1 out\ -EA SilentlyContinue
+          Get-ChildItem out
+
+      - name: Upload driver artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chprobe-arm64
+          path: scripts/stage3-drivers/probe/out/*
+          if-no-files-found: error

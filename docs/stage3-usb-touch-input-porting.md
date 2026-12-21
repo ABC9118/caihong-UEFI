@@ -64,3 +64,21 @@ rm9hid 模型（`drivers/rm9hid/rm9hid.inf` + `guest/hidinstall.ps1`）：
 - 起草设备模式 USB link（B1）的固件驱动模块骨架（复用上面基址 + QSCRATCH VBUS override，PHY 表待设备核对）+ PC 侧 rm9link 式脚本。
 - 触控路线乙的 ACPI I2C/触控 `_HID` 描述模板（IC 定了再填 `_CID`/中断）。
 - **GPU 真加速**（另见 stage3-peripheral-bringup-plan §0.1 更新）：Turnip/freedreno 仅 Linux/Android；Windows 无公开 Adreno 750 驱动；唯一线索是 8 Gen 3 平板「已驱动 GPU」的社媒帖——需核实其作者/方法/是否泄露的骁龙 X 系 A7xx Windows 驱动可移植。
+
+## F. 内核调试命脉：UEFI USB + WinDbg NET（task 3，驱动开发的先决）
+所有外设驱动迭代都要靠内核调试。Lanai `docs/NTDBG.md` 给的 SM8650 方法是 **WinDbg NET 过 USB**：`bcdedit /store <ESP>\BCD /dbgsettings NET BUSPARAMS:1 KEY:1.2.3.4 HOSTIP:169.254.255.255 PORT:50000 NODHCP` + `/set {default} debug on`，"Windows 用固件的 USB 协议调试"。落地拆解：
+
+- **两条通道，选其一先做**：
+  1. **设备模式（推荐先做）**：Windows 用 EDK2 的 **`UsbKd`（USB Kernel Debug）**，把平板当 USB 网卡/调试器 function 暴露给 PC，PC 端 WinDbg NET 直连。依赖：固件 DWC3 处于 **device/gadget 模式** + `UsbKdDxe`/`KdUsb` + 网络栈。**rm9 的 rm9link 就是这个思路**（device function + PC UsbDk）。→ 接上 B1。
+  2. **主机模式**：平板当 host，插一个 **USB 转以太网 dongle**（AX88772/RTL8153 等 EDK2 已支持的 CDC-NCM），固件 XHCI+NIC 栈提供 NET，Windows 用 EDK2 network→KD NET。依赖：`XhciDxe` + host 态 dwc3 + NIC。→ 接上 B2。
+- **固件侧还缺的件**：
+  - device 模式：把 `CaiHongUsbPhy` 之后加 **DWC3 gadget 运行**（rm9 `UsbReplay` 那套 DCFG/DEVTEN/RUN + VBUS override），并链入 **`UsbKdDxe`/`UsbMassStorage`**（Mu/MdeModulePkg 有 `NetworkPkg`、`MdeModulePkg/.../UsbKd`？实际 EDK2 有 `SecurityPkg`? KD USB 在 `MdeModulePkg/Bus/Usb/UsbKd`? 需确认存在性）+ `DpcDxe`/网络栈（`NetworkPkg`）。
+  - host 模式：链入 **`XhciDxe`（MdeModulePkg）** + host 态切换序列（待 Android ftrace）+ NIC（CDC-NCM `UsbCdcNcm`/`NetworkPkg/...`）。
+  - **ACPI/DT 需描述 dwc3 节点 + QSCRATCH**，且 **别在 EBS 后把 PHY/GDSC 关掉**（CaiHongUfsHc 的 quiesce 只管 UFS，不碰 USB，OK）。
+- **顺序建议**：先 device 模式（不依赖外接 dongle，PC 用 UsbDk），因为 rm9 已验证；打通 = 拿到 `{default} debug on` + `/dbgsettings NET` 后 WinDbg 连上 = 正式进入驱动开发节奏。
+- **主机侧**：PC 装 **UsbDk**（rm9 `tools/pc-link` 用）或 Windows 自带，把平板 USB 当网卡；WinDbg X 里 Configure Kernel Debug → Net → 对上 KEY/PORT。
+
+## G. 本轮落地状态
+- **CaiHongUsbPhy**（B.0）：PHY 预初始化，已 CI 编过（iter3.47）= B1/B2 的共同前置。
+- **A 节控制平面 + recon.ps1**：已实现（无输入操作环 + 全量缺口抓取）。
+- **驱动编写 CI 化**：正把 KMDF ARM64 构建搬到 **GitHub Actions**（见仓库 `.github/workflows/build-drivers.yml`，runner 工具链先经 `probe-driver-runner.yml` 实测）。

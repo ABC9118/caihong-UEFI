@@ -1,36 +1,44 @@
 @echo off
 rem ============================================================================
-rem  CHPROBE build - minimal KMDF ARM64 kernel driver, mirrors rm9's rm9hid build
-rem  (raw cl/link, no VS project). Proves the whole write->sign->load->deploy loop
-rem  AND that a Windows driver can issue an SMC to feed the Gunyah watchdog.
-rem  REQUIRES: Windows Driver Kit (WDK) installed + VS with "C++ ARM64 build tools".
+rem  chprobe build - minimal KMDF ARM64 kernel driver (mirrors rm9 rm9hid raw cl/link).
+rem  Auto-discovers WDK version, KMDF version, and VS via vswhere (works on GH runner
+rem  VS18 and local VS). Proves the write->sign->load->deploy loop + is the template
+rem  for every real peripheral driver. Needs: WDK (km headers/libs) + VS ARM64 build tools.
 rem ============================================================================
-setlocal
-set "WDK=C:\Program Files (x86)\Windows Kits\10"
-set "WV=10.0.26100.0"
-set "KV=1.31"
+setlocal enabledelayedexpansion
+set "W10=C:\Program Files (x86)\Windows Kits\10"
 
-rem find vcvarsamd64_arm64 for whatever VS year is present (2022/2026/...)
-set "VCVARS="
-for %%Y in (2026 2022) do for %%E in (Community Professional Enterprise) do (
-  if exist "C:\Program Files\Microsoft Visual Studio\%%Y\%%E\VC\Auxiliary\Build\vcvarsamd64_arm64.bat" (
-    set "VCVARS=C:\Program Files\Microsoft Visual Studio\%%Y\%%E\VC\Auxiliary\Build\vcvarsamd64_arm64.bat"
-  )
+rem --- discover an SDK/WDK version that has km headers ---
+set "WV="
+for /f "delims=" %%v in ('dir /b /ad /o-n "%W10%\Include" 2^>nul') do (
+  if not defined WV if exist "%W10%\Include\%%v\km\wdm.h" set "WV=%%v"
 )
-if "%VCVARS%"=="" ( echo [ERR] vcvarsamd64_arm64.bat not found - install VS ARM64 build tools & exit /b 1 )
-if not exist "%WDK%\Include\%WV%\km\wdm.h" ( echo [ERR] WDK km headers missing at %WDK%\Include\%WV%\km - install the WDK & exit /b 1 )
+if not defined WV ( echo [ERR] WDK km headers not found under %W10% - install the WDK & exit /b 1 )
+
+rem --- discover a KMDF version dir for arm64 ---
+set "KV="
+for /f "delims=" %%k in ('dir /b /ad /o-n "%W10%\Lib\wdf\kmdf\arm64" 2^>nul') do ( if not defined KV set "KV=%%k" )
+if not defined KV ( echo [ERR] KMDF arm64 libs not found - install WDK with KMDF & exit /b 1 )
+for /f "tokens=1,2 delims=." %%a in ("%KV%") do ( set "KM=%%a" & set "Km=%%b" )
+echo [cfg] WDK=%WV% KMDF=%KV% (major=%KM% minor=%Km%)
+
+rem --- locate VS via vswhere ---
+set "VS="
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" ( echo [ERR] vswhere missing & exit /b 1 )
+for /f "delims=" %%p in ('"%VSWHERE%" -latest -products * -property installationPath 2^>nul') do ( if not defined VS set "VS=%%p" )
+if not defined VS ( echo [ERR] Visual Studio not found & exit /b 1 )
+set "VCVARS=%VS%\VC\Auxiliary\Build\vcvarsamd64_arm64.bat"
+if not exist "%VCVARS%" ( echo [ERR] %VCVARS% missing - install "C++ ARM64 build tools" & exit /b 1 )
 call "%VCVARS%" >nul
 if errorlevel 1 ( echo [ERR] vcvars failed & exit /b 1 )
 
 if not exist out mkdir out
-cl /nologo /kernel /GS- /W3 /O2 /Zi /c /EHs- /EHa- /D_ARM64_ /DARM64 /D_WIN64 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /DPOOL_NX_OPTIN=1 /DDBG=0 /DKMDF_VERSION_MAJOR=1 /DKMDF_VERSION_MINOR=%KV% ^
-   /I"%WDK%\Include\%WV%\km" /I"%WDK%\Include\%WV%\shared" /I"%WDK%\Include\wdf\kmdf\%KV%" /Fo:out\ probe.c
+cl /nologo /kernel /GS- /W3 /O2 /Zi /c /EHs- /EHa- /D_ARM64_ /DARM64 /D_WIN64 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /DWINVER=0x0A00 /DPOOL_NX_OPTIN=1 /DDBG=0 /DKMDF_VERSION_MAJOR=%KM% /DKMDF_VERSION_MINOR=%Km% ^
+   /I"%W10%\Include\%WV%\km" /I"%W10%\Include\%WV%\shared" /I"%W10%\Include\wdf\kmdf\%KV%" /Fo:out\ probe.c
 if errorlevel 1 ( echo [ERR] compile failed & exit /b 1 )
 link /nologo /DRIVER:WDM /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /NODEFAULTLIB /MACHINE:ARM64 /OUT:out\probe.sys /PDB:out\probe.pdb out\probe.obj ^
-   /LIBPATH:"%WDK%\Lib\%WV%\km\arm64" /LIBPATH:"%WDK%\Lib\wdf\kmdf\arm64\%KV%" ntoskrnl.lib hal.lib WdfDriverEntry.lib WdfLdr.lib ntstrsafe.lib BufferOverflowFastFailK.lib libcntpr.lib
+   /LIBPATH:"%W10%\Lib\%WV%\km\arm64" /LIBPATH:"%W10%\Lib\wdf\kmdf\arm64\%KV%" ntoskrnl.lib hal.lib WdfDriverEntry.lib WdfLdr.lib ntstrsafe.lib BufferOverflowFastFailK.lib libcntpr.lib
 if errorlevel 1 ( echo [ERR] link failed & exit /b 1 )
-
 echo [OK] built out\probe.sys
-echo [next] sign it:   signtool sign /fd sha256 /n "CHTEST" out\probe.sys   (test cert)
-echo [next] test-signing must be ON on the guest:  bcdedit /set {default} testsigning on
 exit /b 0
