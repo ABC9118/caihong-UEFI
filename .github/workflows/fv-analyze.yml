@@ -11,9 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: acpica/setup-acpa@v1
-        with:
-          release: "20250717"
+      - name: iasl (same method as build-uefi deps)
+        run: |
+          set -e
+          if ! command -v iasl >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq acpica-tools || true
+          fi
+          command -v iasl >/dev/null 2>&1 || (curl -LfsSLo /tmp/acpica.tar.gz "https://github.com/acpica/acpica/releases/download/R06_30_2024/acpica-R06_30_2024-linux-x86_64.tar.gz" && sudo tar -C /usr/local/bin -xzf /tmp/acpica.tar.gz --wildcards '*/iasl' --strip-components=1 2>/dev/null) || true
+          iasl -v | head -3 || echo "iasl unavailable; AML disassembly will be skipped"
 
       - name: Install parser
         run: pip install --quiet uefi-firmware
