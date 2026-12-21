@@ -26,7 +26,7 @@ jobs:
           cd acpi/asl
           echo "=== iasl compile all .asl/.dsl candidates ==="
           fail=0
-          for f in DSDT_caihong_candidate.dsl SSDT_input.asl; do
+          for f in DSDT_caihong_candidate.dsl SSDT_input.asl SSDT_gpu.asl; do
             [ -f "$f" ] || continue
             echo "--- $f ---"
             iasl -p "${f%.*}_out" "$f" || fail=1
