@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: '构建目标：RELEASE（默认）或 DEBUG（DEBUG 启用帧内日志通道 FrameBufferSerialPortLib）'
+        description: '构建目标：DEBUG（默认，启用帧内日志通道 FrameBufferSerialPortLib）或 RELEASE'
         required: false
-        default: 'RELEASE'
+        default: 'DEBUG'
 
 permissions:
   contents: read
