@@ -211,6 +211,14 @@ ChUfsCoherentIdentity (VOID)
 
   CbAddr = (UINTN)(CH_SMMU_BASE + (UINTN)(Pages + Cb) * PageSize);
   MmioWrite32 (CbAddr + 0x00U, 0U);
+  // iter3.79 关键修正：ACTLR = 0x23 = CPTABLE_REFILL_EN(bit0)|PAGEABLE_REFILL_EN
+  //   (bit1)|**ACPDCOHERENT(bit5)** —— QCOM SMMU-500 的设备侧一致性开关在 CB
+  //   ACTLR bit5（Linux qcom_iommu.c 每个域都置位；Android UFS IO coherent 的
+  //   真因）。sheng 的 "ACTLR==3 never modified" 判据只适用于他们的 PCIe/WiFi
+  //   流；#128 实证：CB6 全套 sheng 寄存器配好、S2CR 绑定成功（COH 行
+  //   flags=0xF S2CR=0x6），Windows 仍 0xED —— 缺的就是这一位（固件驱动自带
+  //   cache 维护所以无感，Windows storufs 假定平台一致）。
+  MmioWrite32 (CbAddr + 0x04U, 0x00000023U);                                    // ACTLR: refill|ACPDCOHERENT
   MmioWrite32 ((UINTN)(CH_SMMU_BASE + PageSize + 0x800U + 4U * Cb), 1U);
   MmioWrite32 ((UINTN)(CH_SMMU_BASE + PageSize + 4U * Cb), 0x0001F300U);
   MmioWrite32 (CbAddr + 0x10U, 0x00000060U);
@@ -240,15 +248,11 @@ ChUfsCoherentIdentity (VOID)
   }
   Flags |= 4;
 
-  // CR0（base+0x00）：确保 EN|CA|UAC
+  // CR0（base+0x00）：iter3.79 撤销 EN|CA|UAC 写——#128 实证 CR0pre==CR0post
+  //   （bit0 CLIENTPD 等为 RO，写被硬件忽略），且 Linux 权威布局里根本没有
+  //   我以为的 EN/CA 位。只留观测。
   V = MmioRead32 ((UINTN)CH_SMMU_BASE);
   ChStashPut (0x400, V);
-  if ((V & 1U) == 0U) {
-    MmioWrite32 ((UINTN)CH_SMMU_BASE, V | 0x31U);
-    MemoryFence ();
-    V = MmioRead32 ((UINTN)CH_SMMU_BASE);
-    Flags |= 8;
-  }
   ChStashPut (0x404, V);
   ChStashPut (0x408, Cb);
   ChStashPut (0x40C, Slot | (SmrNew ? 0x10000U : 0U));
