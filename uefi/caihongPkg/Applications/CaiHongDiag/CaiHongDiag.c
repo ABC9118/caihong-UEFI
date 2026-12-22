@@ -98,6 +98,13 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   //   0x171C0010/0x171C0014 全部解码（word1=0x47000070 与 rd0 IIDR 同值），
   //   无异常——候选转正（双证：giulia 硬件表 stride 0x40000 + 本机活体解码）。
   { "GICR rd1 @0x171C0000 (live-verified)", 0x171C0000, 0x40,   "giulia stride 0x40000 + run#30 live decode verified" },
+  // iter3.71 V2M probe —— 决定性实验：sheng(能开 Win 的 SM8550) MADT 带 GICv2m
+  //   frame @0x17110000（SPI_BASE 0x320/COUNT 0x20/flags1），我们照抄后 #121
+  //   PE 反而更早死（winload 段）；本机 DT 无 v2m 声明、Android iomem 无 V2M 行。
+  //   若本行读取 hang=硬件无 v2m → 即 #121 死因（HAL 探 0x17110000 总线异常），
+  //   下轮 MADT 撤 0x0D 条目（GICR 保留）；若读出值存活 → 看语义（count/base 按
+  //   GIC-700 TRIF 页重排）。APSS_HM 0x17000000/0x2000000 已映射，页面级安全。
+  { "GICV2M @0x17110000 (iter3.71 probe)",   0x17110000, 0x40,   "sheng MADT 0x0D; SM8650 existence UNTESTED - halt here = v2m absent" },
   // GICR rd1 @0x171A0000 —— 迭代 3.5 移除（真机证据 evidence §M）：
   // 该窗口是 stride 0x20000 推断候选（非 DT 逐字地址）。run#19 真机读
   // 0x171A0000 触发同步外部异常（Synchronous Exception at CaiHongDiag+0x27D0，
