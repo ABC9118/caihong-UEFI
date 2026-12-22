@@ -23,7 +23,7 @@ schema = 1
 [menu]
 title        = "选择系统"
 default      = "windows"
-timeout      = 8
+timeout      = 15
 timeout_text = "自动启动 %d 秒"
 language     = "zh_CN"
 uefi_probe   = false   # never auto-add extra entries: the manifest is the list

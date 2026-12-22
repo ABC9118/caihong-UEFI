@@ -6,3 +6,5 @@ build/
 *.tmp
 *.bak
 uefi/.work/
+__pycache__/
+tools/menu/*.generated
