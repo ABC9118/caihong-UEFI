@@ -287,4 +287,4 @@
 ## 2026-12-22 菜单回滚（rollback-menu）
 - SimpleInit 在 #107 UEFI 下启动即异常：停在 "initializing"，屏幕报 Synchronous Exception at 0xCC94BEE4，未见菜单。
 - 已恢复 ESP：\EFI\BOOT\BOOTAA64.EFI = bootmgfw.efi（md5 06676e8fc3e6e1bc9408dd99e1cd0399，与主体一致），Windows/PE 直启路径不变。
-- SimpleInit 保留在 \EFI\CAIHONG\SimpleInitMain.efi；下一步计划：取证（整屏异常 dump，CI 归档 ELF 符号）→ 二分（空 cfg / 最小 BootApp）→ 决策继续调 SimpleInit 或转自制极简 BootMenu.efi。
+- SimpleInit 保留在 \EFI\CAIHONG\SimpleInitMain.efi；下一步计划：取证（整屏异常 dump，CI 归档 ELF 符号）→ 二分（空 cfg / 最小 BootApp）→ 决策继续调 SimpleInit 或转自制极简 BootMenu.efi。 **回滚已验证**：2026-12-22 abc5475 启动 PE 成功，直启链路恢复。
