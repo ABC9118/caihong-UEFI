@@ -61,7 +61,9 @@ body = bytearray()
 # node 0: SMMUv1/v2, no mappings, at offset 40 + 2*4 = 48
 smmu_off = HDR + 4 + 2 * 4
 smmu_body = (struct.pack("<Q", SMMU_BASE) + u32(0)  # its_handle: 0 = no ITS
-             + u32(0)      # model: generic, discover via IIDR
+             + u32(2)      # model: 2 = ARM MMU-500 (qcom,qsmmu-v500; iter3.65 —
+                           #   model 0/generic made the Windows HAL misprogram the
+                           #   stream table on #115: hang moved EARLIER than #114)
              + u32(0)      # flags
              + u32(0))
 smmu_node = node_header(4, 24 + len(smmu_body), 0, 0) + smmu_body
