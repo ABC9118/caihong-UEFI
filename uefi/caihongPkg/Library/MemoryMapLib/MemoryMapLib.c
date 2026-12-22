@@ -120,9 +120,15 @@ gMemoryDescriptor[] = {
   //   唯一来源。代价 = bootmgr ramdisk 会落 4GB+ → UFS identity DMA 过不了
   //   → 预期复发 Check Condition → iter3.40 给 UFS CB0 打 S2 L1 补丁（见
   //   PlatformSec.c 探针）。MMU 映射不变。
-  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
-  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
-  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
+  // iter3.75 再翻 Reserv（测试对象改 **完整 Windows**，PE 因 wim 连续大块死
+  //   0xc0000017 与此线无关）：giulia 440MB 全 sub-4GB PE 跑到 cmd + run#70-72
+  //   时代 >4GB ramdisk 读=Check Condition 双证 → 32-bit 窗为实。本表高段隐藏
+  //   后 Windows 可见 ~1.3GB 低段，Mm 非页池天然全在 <4GB → storufs 直址可行。
+  //   #125 探针定案 GICR=HAL 0x20000 步进行走踩本机 0x171A0000 洞（RD 帧全活、
+  //   布局 0x40000 非标），MADT 已回 #114 原 728B。
+  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
+  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
+  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
 
   // 高 DDR 调试区（>4GB）：iter3.26 修正地址笔误 A→B（iomem-live 实测
   // bfe5c0000/bfe800000；原 0xAFE5C0000 系 pad2-os 表转录错位，位于高段中部，
