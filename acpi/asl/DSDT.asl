@@ -134,5 +134,22 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
          * needed for boot; isolate UFS0 first. (SMMU PNP0C02 claim + UART QCOM8056
          * are unrelated to storufs; re-add one at a time only after boot works.)
          */
+
+        /* iter3.64: re-add SMMU PNP0C02 claim (giulia recipe) paired with the
+         * generated IORT. The iter3.55 revert rationale is void — the spinner
+         * regression it blamed was the GH_WDT SMC EBS bug (fixed iter3.57).
+         * PNP0C02 reserves apps_smmu MMIO so the OS does not treat it as free
+         * and gives HAL/SMMU stack visibility (IORT node base 0x15000000). */
+        Device (SMMU)
+        {
+            Name (_HID, EisaId ("PNP0C02"))
+            Name (_UID, 0x0A)
+            Name (_CCA, One)
+            Name (_CRS, ResourceTemplate ()
+            {
+                Memory32Fixed (ReadOnly, 0x15000000, 0x00100000)
+            })
+            Method (_STA, 0, NotSerialized) { Return (0x0B) }
+        }
     }
 }

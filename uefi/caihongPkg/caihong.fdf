@@ -73,6 +73,8 @@ READ_LOCK_STATUS   = TRUE
   INF RuleOverride = ACPITABLE caihongPkg/AcpiTables/AcpiTables.inf
 
   # IORT DT: dropped (iter3.51 P0) - caihong DT has no /soc/iort/UFS node to patch
+  # iter3.64: static IORT.aml (tools/acpi/gen_iort.py) ships via AcpiTables.inf
+  #   instead: SMMUv1/2 node + named \_SB.UFS0 SID 0x60 (Windows DMA remap).
 
   # Device Tree
   # 红acted DTB 的策展与嵌入待定（caihong-device-tree-redacted.tar 在库根）；
