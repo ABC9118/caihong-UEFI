@@ -1237,7 +1237,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   //   ≈34-48GiB）里 EfiConventionalMemory 是否真实/完整。打印点必须在寄存器
   //   大 dump 之前，否则 24KB ring 装不下 MEMORY MAP 段（#110 实证缺失）。
   {
-    STATIC EFI_MEMORY_DESCRIPTOR  mDiagMap[512];
+    STATIC EFI_MEMORY_DESCRIPTOR  mDiagMap[1024];
     EFI_MEMORY_DESCRIPTOR  *D;
     UINTN  Size, DescSize, Count, N, ConvPages, ConvHiPages;
     UINT32 Key, MapHandle;
@@ -1253,14 +1253,14 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
         D = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)mDiagMap + N * DescSize);
         if (D->Type == EfiConventionalMemory) {
           ConvPages += (UINTN)D->NumberOfPages;
-          if (D->PhysicalAddress >= 0x100000000ULL) {
+          if (D->PhysicalStart >= 0x100000000ULL) {
             ConvHiPages += (UINTN)D->NumberOfPages;
           }
         }
         // 只落盘：conv 全部 + 高段（>=4GB）任意类型，控制体积。
-        if ((D->Type == EfiConventionalMemory) || (D->PhysicalAddress >= 0x100000000ULL)) {
+        if ((D->Type == EfiConventionalMemory) || (D->PhysicalStart >= 0x100000000ULL)) {
           LogAscii("MM ");
-          LogHex64 (D->PhysicalAddress);
+          LogHex64 (D->PhysicalStart);
           LogAscii(" P");
           LogHex32 ((UINT32)D->NumberOfPages);
           LogAscii(" T");
