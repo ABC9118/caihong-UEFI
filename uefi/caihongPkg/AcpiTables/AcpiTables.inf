@@ -38,7 +38,11 @@
   #   四连内容变体在 PE 里全部“转圈前死”——HAL 解析 IORT 即触发 apps_smmu
   #   @0x15000000 的同步外部异常（run#62 实证 Sec 后 SMMU 时钟被门控，DXE MMIO
   #   不可读；Windows 侧更晚但仍死）。gen_iort.py 保留作时钟修复后的备用件。
-  #   本迭代改走 _DMA：DSDT \_SB 与 UFS0 双挂 QWordMemory(Producer,0..0xFFFFFFFF,TRA=0)
-  #   窗口，让 loader/HAL 把非页池/缓冲压在 <4GB 可直址低段（规范 ACPI6.6 §6.2.4）。
+  #   iter3.69 的 _DMA 已被 iter3.70 撤销（#120 转圈前死=_DMA 存在本身即触发物）。
+  #   iter3.70 核心：MADT 尾三结构换成 sheng 能开机配方——GICD(0x0C)+GICR(0x0E)
+  #   +GIC MSI frame/GICv2m(0x0D)，删 ITS(0x0F)。sheng=小米平板6S Pro SM8550，
+  #   同 GIC-700 家族（GICD 0x17100000/R 0x17180000/ITS 0x17140000/v2m 0x17110000），
+  #   其出厂可启动 WoA 固件不装 IORT/不写 _DMA、高段 RAM 全暴露——UFS GSI 中断
+  #   经 GICv2m 帧投递（#114 转圈 3 分钟挂=完成中断从未到达，非 DMA 窗口）。
   # MCFG 暂不打包：PCIe0 交接时未上电（run#30 活体 ECAM 读=同步外部异常），
   # Windows 枚举未上电 ECAM 会触发异常——随 MuChain PCIe0 上电序列一并启用。

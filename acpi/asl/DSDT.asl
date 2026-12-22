@@ -121,25 +121,10 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
                 }
             })
 
-            /* iter3.69 _DMA (ACPI 6.6 §6.2.4): UFS host masters can only reach
-             * <4GB physical (Android dma-ranges; #114 = nonpaged pool lands in the
-             * 34-48GiB segment, DMA silently stalls). Producer descriptor =
-             * child-side decodable range; TRA=0 identity. Replaces the IORT/SMMU
-             * route (IORT presence = pre-spinner death x4, SMMU clock-gated). */
-            Method (_DMA, 0, NotSerialized)
-            {
-                Name (DMAB, ResourceTemplate ()
-                {
-                    QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed, NonCacheable, ReadWrite,
-                        0x0000000000000000, // Granularity
-                        0x0000000000000000, // Range Minimum
-                        0x00000000FFFFFFFF, // Range Maximum
-                        0x0000000000000000, // Translation Offset
-                        0x0000000100000000, // Length
-                        , , , )
-                })
-                Return (DMAB)
-            }
+            /* iter3.70: _DMA REVERTED. #120 (IORT removed + _DMA 0..0xFFFFFFFF on
+             * UFS0) died PRE-spinner again -> _DMA presence is itself a trigger
+             * (same class as IORT). Sheng reference (bootable SM8550 WoA, same GIC
+             * family) ships NO _DMA and NO IORT at all - see MADT note below. */
 
             Device (DEV0)
             {
