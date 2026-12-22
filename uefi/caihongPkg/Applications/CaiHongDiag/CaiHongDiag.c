@@ -1240,7 +1240,8 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     STATIC EFI_MEMORY_DESCRIPTOR  mDiagMap[1024];
     EFI_MEMORY_DESCRIPTOR  *D;
     UINTN  Size, DescSize, Count, N, ConvPages, ConvHiPages;
-    UINT32 Key, MapHandle;
+    UINTN  Key;
+    UINT32 MapHandle;
     Size = sizeof (mDiagMap);
     Key = 0; MapHandle = 0; DescSize = 0;
     if (!EFI_ERROR (gBS->GetMemoryMap (&Size, mDiagMap, &Key, &DescSize, &MapHandle)) && DescSize > 0) {
