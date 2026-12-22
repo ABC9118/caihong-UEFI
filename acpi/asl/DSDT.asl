@@ -108,7 +108,18 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
              * with PRISTINE inbox storufs (Qualcomm init path ON) the ICE window is
              * required — 0x3000 makes the driver write an out-of-range ICE VA
              * (= BSOD 0x50 write, P1=bad kernel VA, P2=1). _ADR 0x08/GSI 0x129 stay factory. */
-            Name (_CCA, One)
+            /* iter3.80 (#130 experiment): _CCA 1 -> 0 on UFS0. All three SMMU
+             * coherency rounds (#127/128/129) programmed successfully (COH flags=0x7,
+             * S2CR=0x6, GFSR=0) yet PE still dies 0xED/0xC000014F — and each of those
+             * CB configs was M=0 bypass, so no translated coherent path was ever given.
+             * This is the cheap discriminator: _CCA=0 tells Windows the host is
+             * NON-coherent, which forces StorPort/storufs to do explicit cache
+             * clean/invalidate on every transfer instead of relying on hardware
+             * coherency. If 0xED clears -> the failure was missing cache maintenance
+             * (then decide: keep non-coherent driver path, or go for real M=1 identity
+             * page in Sec). If identical -> data path is wrong for another reason and
+             * the coherency theory is fully dead. */
+            Name (_CCA, Zero)
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }
 
