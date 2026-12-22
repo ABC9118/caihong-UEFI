@@ -1597,6 +1597,38 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
         Line(Tmp);
         LogAscii("  [v4] SMR/S2CR/BLK/banks dumped (see log)\n");
       }
+      // iter3.78 +0x400 块：UFS coherent identity（sheng g735 配方）结果。
+      //   St[256]=CR0 pre, St[257]=CR0 post, St[258]=Cb, St[259]=Slot(|0x10000
+      //   =新建 SMR), St[260]=S2CR post, St[261]=GFSR, St[262]=flags
+      //   (bit1=槽, bit0=CB, bit2=已编程, bit3=CR0 被我们置位, bit4=SMR 新建)。
+      //   期望：flags=0xF 或 0x1F，CR0 post bit0/bit4/bit5=1，S2CR post=Cb。
+      {
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  COH CR0pre=");
+        FmtHex32(Hex, St[256]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" CR0post=");
+        FmtHex32(Hex, St[257]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" Cb=");
+        FmtHex32(Hex, St[258]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" Slot=");
+        FmtHex32(Hex, St[259]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" S2CR=");
+        FmtHex32(Hex, St[260]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" GFSR=");
+        FmtHex32(Hex, St[261]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" flags=");
+        FmtHex32(Hex, St[262]); StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+        Line(Tmp);
+        LogAscii("  COH CR0pre="); LogHex32(St[256]);
+        LogAscii(" CR0post=");     LogHex32(St[257]);
+        LogAscii(" Cb=");          LogHex32(St[258]);
+        LogAscii(" Slot=");        LogHex32(St[259]);
+        LogAscii(" S2CR=");        LogHex32(St[260]);
+        LogAscii(" GFSR=");        LogHex32(St[261]);
+        LogAscii(" flags=");       LogHex32(St[262]);
+        LogAscii("\n");
+      }
     } else {
       Line(L"  stash ABSENT (CHSM magic not found - Sec stash not written)\n");
       LogAscii("  stash ABSENT\n");

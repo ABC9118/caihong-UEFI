@@ -51,6 +51,7 @@
 #include <Library/PlatformSecLib.h>
 #include <Library/ArmSmmuDetachLib.h>
 #include <Library/IoLib.h>
+#include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 
 #define CH_SMMU_BASE        0x15000000ULL
@@ -126,6 +127,134 @@ STATIC VOID ChStashSids (IN UINTN Off)
     }
   }
   while (n < 16) { ChStashPut (Off + (n << 2), 0xFFFFFFFF); n++; }
+}
+
+// iter3.78: sheng SetupPcie0SmmuCoherentIdentity 移植（SM8550 DXE 驱动，
+// g735_smmu_identity 真机验证配方，Windows 侧 WiFi/PCIe 靠它跑通）。
+// #127 证据链：UFS SMR 保留后 900E 快崩变干净 0xED/STATUS_UNRECOGNIZED_VOLUME
+// （=I/O 完成但 NTFS 看到坏数据）——保留的 ABL CB 是 M=0/TTBR=0 空壳，UFS
+// 流量没有一致属性。本函数把 UFS SID 0x60 重绑到专用 inactive CB：
+//   SCTLR=0 -> CBA2R=1 -> CBAR=0x0001F300（S1+S2 bypass + MEMATTR WB-RWA）
+//   -> TCR2=0x60 -> TTBR0/1=0 -> TCR=0x80A000A0 -> CONTEXTIDR/MAIR=0
+//   -> SCTLR=0x0A5F00E0（coherent M=0 override）-> S2CR[slot]=Cb
+//   -> 全局 TLBGSYNC(0x70 触发/0x74 轮询)。最后 CR0 |= EN|CA|UAC(0x31)：
+//   CA(bit4)=bypass 流 Normal-WB 一致、UAC(bit5)=未匹配流旁路而非终止
+//   （USB/SD/CAM 拆掉的流靠它继续活）。全程 Sec 时点（SMMU 可读已证）。
+STATIC VOID
+ChUfsCoherentIdentity (VOID)
+{
+  UINT32  Flags = 0;
+  UINT32  Id0, Id1, SmrCount, Banks, PageSize, Pages, Cb, Slot, I, V;
+  UINTN   CbAddr;
+  BOOLEAN SmrNew = FALSE;
+
+  ChStashPut (0x400, 0); ChStashPut (0x404, 0); ChStashPut (0x408, 0);
+  ChStashPut (0x40C, 0); ChStashPut (0x410, 0); ChStashPut (0x414, 0);
+  ChStashPut (0x418, 0);
+
+  Id0 = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20));
+  Id1 = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x24));
+  SmrCount = Id0 & 0xFF;
+  Banks    = Id1 & 0xFF;
+  PageSize = (Id1 & (1U << 31)) ? 0x10000U : 0x1000U;
+  Pages    = 1U << (((Id1 >> 28) & 7U) + 1U);
+  if ((SmrCount == 0) || (SmrCount > 1024) || (Banks < 4) || (Banks > 128)) {
+    ChStashPut (0x418, Flags);
+    return;
+  }
+
+  // UFS 现有 SMR 槽（mask-aware）；没有则占一个 invalid 槽重建
+  Slot = 0xFFFFFFFFU;
+  for (I = 0; I < SmrCount; I++) {
+    UINT32 Smr = MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x800 + (I << 2)));
+    UINT32 Mask;
+    if ((Smr & (1U << 31)) == 0) { continue; }
+    Mask = (Smr >> 16) & 0xFFFF;
+    if (((CH_SID_UFS & ~Mask) & 0xFFFF) == ((Smr & 0xFFFF) & ~Mask)) {
+      Slot = I;
+      break;
+    }
+  }
+  if (Slot == 0xFFFFFFFFU) {
+    for (I = 0; I < SmrCount; I++) {
+      if ((MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x800 + (I << 2))) & (1U << 31)) == 0) {
+        Slot   = I;
+        SmrNew = TRUE;
+        break;
+      }
+    }
+  }
+  if (Slot == 0xFFFFFFFFU) {
+    ChStashPut (0x418, Flags);
+    return;
+  }
+  Flags |= 2;
+
+  // inactive CB（sheng 判据全等）
+  Cb = 0xFFFFFFFFU;
+  for (I = 1; I < Banks; I++) {
+    CbAddr = (UINTN)(CH_SMMU_BASE + (UINTN)(Pages + I) * PageSize);
+    V = ChProbeRead32 (CbAddr);
+    if ((V == 0xFFFFFFFFU) || ((V & 0x61U) != 0)) { continue; }
+    if (ChProbeRead32 (CbAddr + 0x04) != 3U) { continue; }
+    if (ChProbeRead32 (CbAddr + 0x58) != 0U) { continue; }
+    if (ChProbeRead32 ((UINTN)(CH_SMMU_BASE + PageSize + 4U * I)) != 0U) { continue; }
+    if (ChProbeRead32 ((UINTN)(CH_SMMU_BASE + PageSize + 0x800U + 4U * I)) != 0U) { continue; }
+    Cb = I;
+    break;
+  }
+  if (Cb == 0xFFFFFFFFU) {
+    ChStashPut (0x418, Flags);
+    return;
+  }
+  Flags |= 1;
+
+  CbAddr = (UINTN)(CH_SMMU_BASE + (UINTN)(Pages + Cb) * PageSize);
+  MmioWrite32 (CbAddr + 0x00U, 0U);
+  MmioWrite32 ((UINTN)(CH_SMMU_BASE + PageSize + 0x800U + 4U * Cb), 1U);
+  MmioWrite32 ((UINTN)(CH_SMMU_BASE + PageSize + 4U * Cb), 0x0001F300U);
+  MmioWrite32 (CbAddr + 0x10U, 0x00000060U);
+  MmioWrite32 (CbAddr + 0x20U, 0U);
+  MmioWrite32 (CbAddr + 0x24U, 0U);
+  MmioWrite32 (CbAddr + 0x28U, 0U);
+  MmioWrite32 (CbAddr + 0x2CU, 0U);
+  MmioWrite32 (CbAddr + 0x30U, 0x80A000A0U);
+  MmioWrite32 (CbAddr + 0x34U, 0U);
+  MmioWrite32 (CbAddr + 0x38U, 0U);
+  MmioWrite32 (CbAddr + 0x3CU, 0U);
+  MemoryFence ();
+  MmioWrite32 (CbAddr + 0x00U, 0x0A5F00E0U);
+  MemoryFence ();
+  MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0xC00 + (Slot << 2)), Cb);
+  MemoryFence ();
+  if (SmrNew) {
+    MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0x800 + (Slot << 2)), 0x80000000U | CH_SID_UFS);
+    MemoryFence ();
+    Flags |= 16;
+  }
+
+  // 全局 TLBGSYNC
+  MmioWrite32 ((UINTN)(CH_SMMU_BASE + 0x70U), 0U);
+  for (I = 0; I < 100000U; I++) {
+    if ((MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x74U)) & 1U) == 0U) { break; }
+  }
+  Flags |= 4;
+
+  // CR0（base+0x00）：确保 EN|CA|UAC
+  V = MmioRead32 ((UINTN)CH_SMMU_BASE);
+  ChStashPut (0x400, V);
+  if ((V & 1U) == 0U) {
+    MmioWrite32 ((UINTN)CH_SMMU_BASE, V | 0x31U);
+    MemoryFence ();
+    V = MmioRead32 ((UINTN)CH_SMMU_BASE);
+    Flags |= 8;
+  }
+  ChStashPut (0x404, V);
+  ChStashPut (0x408, Cb);
+  ChStashPut (0x40C, Slot | (SmrNew ? 0x10000U : 0U));
+  ChStashPut (0x410, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00 + (Slot << 2))));
+  ChStashPut (0x414, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x48)));
+  ChStashPut (0x418, Flags);
 }
 
 VOID
@@ -331,4 +460,7 @@ DoneProbe:
   ChStashPut (0xD0, 0);   // Bypassed (iter3.33 counter; unused in 3.34)
   ChStashPut (0xD4, 0);   // Kept     (ditto)
   ChStashPut (0xD8, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00)));
+
+  // ---- iter3.78: UFS coherent identity CB（sheng g735 配方，结果 stash +0x400 块）----
+  ChUfsCoherentIdentity ();
 }
