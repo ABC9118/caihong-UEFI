@@ -147,7 +147,11 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
             Name (_CCA, One)
             Name (_CRS, ResourceTemplate ()
             {
-                Memory32Fixed (ReadOnly, 0x15000000, 0x00100000)
+                /* iter3.66: 1MB->6MB. MMU-500 CB array = GR0+0x80000,
+                 * 71 CBs x 64KB -> needs ~0x4F0000; DT reg (1MB) only covers
+                 * GR0 + first 8 CBs. HAL touching CB16+ through a 1MB mapping
+                 * faults -> #115/#116 pre-spinner death candidate. */
+                Memory32Fixed (ReadOnly, 0x15000000, 0x00600000)
             })
             Method (_STA, 0, NotSerialized) { Return (0x0B) }
         }
