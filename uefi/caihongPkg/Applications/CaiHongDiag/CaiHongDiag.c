@@ -253,6 +253,22 @@ LogHex32 (IN UINT32 Value)
   LogWrite(Buf, 11);
 }
 
+STATIC
+VOID
+LogHex64 (IN UINT64 Value)
+{
+  CHAR8  Buf[20];
+  CONST CHAR8 Hex[] = "0123456789ABCDEF";
+  UINTN i;
+  Buf[0] = '0'; Buf[1] = 'x';
+  for (i = 0; i < 16; i++) {
+    Buf[2 + i] = (CHAR8)Hex[(Value >> ((15 - i) * 4)) & 0xF];
+  }
+  Buf[18] = '\n';
+  Buf[19] = '\0';
+  LogWrite(Buf, 19);
+}
+
 //
 // 屏幕分页：每 34 行停 1.6 秒（自动轮播，无需输入）。
 //
@@ -1214,6 +1230,51 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     LogAscii("FD base 0xA7100000 size 0x400000 (uefi-gate)\n");
   } else {
     Line(L"  !! export region unavailable (Display_Reserved missing/too small)\n");
+  }
+
+  // ---------- 4b. iter3.62: 活体内存图早量打印（0x50 storport 内存图假设）----------
+  //   目的：Windows 拿到的 MAT 高段（>=4GB，DT 视图为 0x880000000..0xC00000000
+  //   ≈34-48GiB）里 EfiConventionalMemory 是否真实/完整。打印点必须在寄存器
+  //   大 dump 之前，否则 24KB ring 装不下 MEMORY MAP 段（#110 实证缺失）。
+  {
+    STATIC EFI_MEMORY_DESCRIPTOR  mDiagMap[512];
+    EFI_MEMORY_DESCRIPTOR  *D;
+    UINTN  Size, DescSize, Count, N, ConvPages, ConvHiPages;
+    UINT32 Key, MapHandle;
+    Size = sizeof (mDiagMap);
+    Key = 0; MapHandle = 0; DescSize = 0;
+    if (!EFI_ERROR (gBS->GetMemoryMap (&Size, mDiagMap, &Key, &DescSize, &MapHandle)) && DescSize > 0) {
+      Count = Size / DescSize;
+      ConvPages = 0; ConvHiPages = 0;
+      LogAscii("== MEMMAP live entries=");
+      LogHex32 ((UINT32)Count);
+      LogAscii("\n");
+      for (N = 0; N < Count; N++) {
+        D = (EFI_MEMORY_DESCRIPTOR *)((UINT8 *)mDiagMap + N * DescSize);
+        if (D->Type == EfiConventionalMemory) {
+          ConvPages += (UINTN)D->NumberOfPages;
+          if (D->PhysicalAddress >= 0x100000000ULL) {
+            ConvHiPages += (UINTN)D->NumberOfPages;
+          }
+        }
+        // 只落盘：conv 全部 + 高段（>=4GB）任意类型，控制体积。
+        if ((D->Type == EfiConventionalMemory) || (D->PhysicalAddress >= 0x100000000ULL)) {
+          LogAscii("MM ");
+          LogHex64 (D->PhysicalAddress);
+          LogAscii(" P");
+          LogHex32 ((UINT32)D->NumberOfPages);
+          LogAscii(" T");
+          LogHex32 ((UINT32)D->Type);
+        }
+      }
+      LogAscii("== MEMMAP conv total pages=");
+      LogHex32 ((UINT32)ConvPages);
+      LogAscii(" hi=");
+      LogHex32 ((UINT32)ConvHiPages);
+      LogAscii("\n");
+    } else {
+      LogAscii("== MEMMAP GetMemoryMap FAILED\n");
+    }
   }
 
   // ---------- 5. 安全段寄存器导出 ----------
