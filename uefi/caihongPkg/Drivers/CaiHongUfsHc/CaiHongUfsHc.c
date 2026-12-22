@@ -804,6 +804,20 @@ ChUfsOnExitBootServices (
   //   no runtime log/ntbtlog was ever written -> the SMC likely never returned from EL3,
   //   hanging ExitBootServices. b4ffd07 (PING only) never hung. Keep only the proven
   //   GH_WDT_PING (0x86000007) for now; find a non-hanging way to stop the watchdog later.
+  //
+  // iter3.60 (full-Windows handoff): TB321FU (working SM8650) leaves GCC_UFS_AHB_CBCR =
+  //   0x80000003 (HW control restored) at handoff, but ChUfsStart switched it to SW
+  //   control ((Ahb & ~BIT1) | BIT0) and the iter3.54 no-quiesce EBS never writes it back
+  //   -> our handoff shows 0x1 (probe v1.0.0.10, #107 PE). Restore the saved ABL value at
+  //   EBS (clock keeps running, domain returns to HW control). SMMU CB70 quirk is left
+  //   as-is (SCTLR=0 -> identity, matches effective TB behavior). This is the only delta.
+  if (mChUfsAhbModified) {
+    MmioWrite32 ((UINTN)CH_GCC_UFS_AHB_CBCR, mChUfsSavedAhb);
+    __asm__ volatile ("dsb sy" ::: "memory");
+    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: EBS restore AHB CBCR=0x%x\n", mChUfsSavedAhb));
+    mChUfsAhbModified = FALSE;
+  }
+
   ChUfsGhWdtPing ();
 }
 
