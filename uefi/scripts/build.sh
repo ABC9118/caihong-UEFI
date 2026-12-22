@@ -112,13 +112,15 @@ done
 python3 "$REPO_ROOT/tools/acpi/gen_pptt.py" "Platforms/OnePlus/caihongPkg/AcpiTables/PPTT.aml"
 test -f "Platforms/OnePlus/caihongPkg/AcpiTables/PPTT.aml" || { echo "ERROR: PPTT.aml not produced" >&2; exit 1; }
 
-# IORT REMOVED (iter3.69): four content variants (#115 1MB PNP0C02 / #116 model=2 /
-# #117 6MB / #118 no PNP0C02) ALL died pre-spinner in PE - the mere presence of IORT
-# makes the Windows kernel/HAL touch apps_smmu @0x15000000, which is clock-gated after
-# Sec (run#62: synchronous external abort, ESR EC=0x25). gen_iort.py stays in the tree
-# for the day the SMMU access is fixed. DMA fix now = ACPI _DMA window (DSDT UFS0/_SB,
-# QWordMemory Producer 0..0xFFFFFFFF TRA=0) so the loader keeps buffers in <4GB DRAM.
-rm -f "Platforms/OnePlus/caihongPkg/AcpiTables/IORT.aml"
+# IORT RE-ENABLED (iter3.81): the #115-#118 "IORT kills boot" runs used a table whose
+# byte layout did not match the ACPI spec (24-byte six-u32 node header, type 4 for the
+# SMMU node, wrong named-component body, 24-byte ID mapping). gen_iort.py was rewritten
+# against the acpica actbl2.h structures (16-byte node header, 20-byte mapping, type 3
+# SMMU / model 3 MMU-500, named component \_SB.UFS0 SID 0x60). Reference: the working
+# OnePlus Pad 2 Pro (erhai, SM8750) WoA firmware publishes an IORT generated from its
+# XBL DT via IortDtDxe, i.e. inbox storufs works on QCOM with IORT present.
+python3 "$REPO_ROOT/tools/acpi/gen_iort.py" "Platforms/OnePlus/caihongPkg/AcpiTables/IORT.aml"
+test -f "Platforms/OnePlus/caihongPkg/AcpiTables/IORT.aml" || { echo "ERROR: IORT.aml not produced" >&2; exit 1; }
 
 log "preparing the python environment"
 if [ ! -x "$WORK/.venv/bin/python" ]; then

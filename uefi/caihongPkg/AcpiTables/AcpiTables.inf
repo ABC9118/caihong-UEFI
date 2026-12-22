@@ -34,10 +34,13 @@
   # PPTT 由 tools/acpi/gen_pptt.py 生成（iter3.53）：1 package + 4 cluster + 8 processor，
   # 数值全部来自本机实测拓扑与 MADT GICC uid 0..7；暂不含 Type1 缓存节点（cache 未实测）。
   ASL|PPTT.aml
-  # IORT 已撤（iter3.69 定案）：#115(1MB) / #116(model2) / #117(6MB) / #118(无PNP0C02)
-  #   四连内容变体在 PE 里全部“转圈前死”——HAL 解析 IORT 即触发 apps_smmu
-  #   @0x15000000 的同步外部异常（run#62 实证 Sec 后 SMMU 时钟被门控，DXE MMIO
-  #   不可读；Windows 侧更晚但仍死）。gen_iort.py 保留作时钟修复后的备用件。
+  # IORT re-enabled (iter3.81): the old #115-#118 tables did not follow the ACPI IORT
+  #   layout (24-byte node header, SMMU node written as type 4 = SMMUv3, wrong named
+  #   body, 24-byte ID mapping). gen_iort.py now follows acpica actbl2.h exactly:
+  #   SMMU node type 3 / model 3 (MMU-500) @0x15000000 span 0x100000, named component
+  #   \_SB.UFS0 with ID mapping SID 0x60 -> SMMU node. Working reference: OnePlus Pad 2
+  #   Pro (erhai, SM8750) WoA firmware ships IORT (IortDtDxe from its XBL DT).
+  ASL|IORT.aml
   #   iter3.69 的 _DMA 已被 iter3.70 撤销（#120 转圈前死=_DMA 存在本身即触发物）。
   #   iter3.70 核心：MADT 尾三结构换成 sheng 能开机配方——GICD(0x0C)+GICR(0x0E)
   #   +GIC MSI frame/GICv2m(0x0D)，删 ITS(0x0F)。sheng=小米平板6S Pro SM8550，

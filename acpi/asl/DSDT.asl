@@ -108,6 +108,12 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
              * with PRISTINE inbox storufs (Qualcomm init path ON) the ICE window is
              * required — 0x3000 makes the driver write an out-of-range ICE VA
              * (= BSOD 0x50 write, P1=bad kernel VA, P2=1). _ADR 0x08/GSI 0x129 stay factory. */
+            /* iter3.81 (#131, erhai comparison): window 0x1C000 -> 0x23000. Live DT
+             * /soc/ufshc@1d84000 reg = {0x1D84000+0x3000, 0x1D88000+0x8000, 0x1D90000+0x9000,
+             * 0x1DA4000+0x1000, 0x1DA5000+0x2000} -> highest end 0x1DA7000 = base+0x23000.
+             * The old 0x1C000 stopped at 0x1DA0000 and omitted the hwkm block
+             * (0x1DA4000..0x1DA7000). The working OnePlus Pad 2 Pro (erhai) DSDT uses
+             * exactly 0x01D84000/0x23000, so use the full DT footprint. */
             /* iter3.80 (#130 experiment): _CCA 1 -> 0 on UFS0. All three SMMU
              * coherency rounds (#127/128/129) programmed successfully (COH flags=0x7,
              * S2CR=0x6, GFSR=0) yet PE still dies 0xED/0xC000014F — and each of those
@@ -119,13 +125,16 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
              * (then decide: keep non-coherent driver path, or go for real M=1 identity
              * page in Sec). If identical -> data path is wrong for another reason and
              * the coherency theory is fully dead. */
-            Name (_CCA, Zero)
+            /* iter3.81 (#131, erhai comparison): _CCA back to One. #130 proved the flag
+             * is a no-op on ARM64 StorPort (no non-coherent cache-maintenance path) and
+             * the reference WoA device (OnePlus Pad 2 Pro / erhai, SM8750) ships One. */
+            Name (_CCA, One)
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }
 
             Name (_CRS, ResourceTemplate ()
             {
-                Memory32Fixed (ReadWrite, 0x01D84000, 0x0001C000)
+                Memory32Fixed (ReadWrite, 0x01D84000, 0x00023000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
                     0x00000129,
