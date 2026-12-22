@@ -700,8 +700,23 @@ ChUfsSetupSmmuBypass (
   mChUfsSavedS2cr = MmioRead32 ((UINTN)(CH_SMMU_GR0_BASE + 0xC00 + 4 * Slot));
 
   // S2CR_TYPE_BYPASS 直写优先；失败回退 Qualcomm bypass_quirk CB 路径。
+  // iter3.61: 二次尝试 ARM SMMU v2 布局（qsmmu-v500 GR0 为 v2 寄存器：
+  //   S2CR Type[1:0]，0b01=bypass；iter3.51 按 v3 布局写 [17:16] 被拒）。
+  //   真 bypass 才能活到 Windows：PE wim 无 smmu.sys，交班 S2CR 原样继承，
+  //   storufs 直连物理 DMA 不再依赖 CB70 quirk 语义。
+  BOOLEAN  BypassOk = FALSE;
   MmioWrite32 ((UINTN)(CH_SMMU_GR0_BASE + 0xC00 + 4 * Slot), (1U << 16) | 0xFFU);
   if (((MmioRead32 ((UINTN)(CH_SMMU_GR0_BASE + 0xC00 + 4 * Slot)) >> 16) & 3U) == 1U) {
+    BypassOk = TRUE;
+    DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: SMMU bypass via [17:16] layout slot %u\n", Slot));
+  } else {
+    MmioWrite32 ((UINTN)(CH_SMMU_GR0_BASE + 0xC00 + 4 * Slot), 0x1U);
+    if ((MmioRead32 ((UINTN)(CH_SMMU_GR0_BASE + 0xC00 + 4 * Slot)) & 3U) == 1U) {
+      BypassOk = TRUE;
+      DEBUG ((DEBUG_ERROR, "CaiHongUfsHc: SMMU bypass via v2 [1:0] layout slot %u\n", Slot));
+    }
+  }
+  if (BypassOk) {
     MmioWrite32 ((UINTN)(CH_SMMU_GR0_BASE + 0x800 + 4 * Slot), BIT31 | CH_UFS_SMMU_SID);
   } else {
     UINT32 Cb = NumCb - 1U;
