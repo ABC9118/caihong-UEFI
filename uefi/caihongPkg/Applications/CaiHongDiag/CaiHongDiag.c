@@ -105,6 +105,18 @@ STATIC CONST REG_WINDOW mSafeWindows[] = {
   //   下轮 MADT 撤 0x0D 条目（GICR 保留）；若读出值存活 → 看语义（count/base 按
   //   GIC-700 TRIF 页重排）。APSS_HM 0x17000000/0x2000000 已映射，页面级安全。
   { "GICV2M @0x17110000 (iter3.71 probe)",   0x17110000, 0x40,   "sheng MADT 0x0D; SM8650 existence UNTESTED - halt here = v2m absent" },
+  // iter3.74 GICR discovery 逐帧探针——#124 定案：MADT 只要含 0x0E(GICR) 条目就
+  //   转圈前死（v2m 无罪：#124 无 v2m 仍死；#114 无 GICR 到转圈）。HAL 按发现窗
+  //   0x17180000+0x200000 步进 0x40000 遍历 RD0..RD7（run#19 前科：未解码 RD 帧
+  //   =同步外部异常）。本六窗替 HAL 先踩雷：固件死在 rdN 行=N 号 RD 不存在/
+  //   未上电（则撤 GICR 条目，中断改走它法）；全活=GICR 杀手在 HAL 语义层，
+  //   转 #114 原表回基线。
+  { "GICR rd2 @0x17200000", 0x17200000, 0x40, "discovery walk probe" },
+  { "GICR rd3 @0x17240000", 0x17240000, 0x40, "discovery walk probe" },
+  { "GICR rd4 @0x17280000", 0x17280000, 0x40, "discovery walk probe" },
+  { "GICR rd5 @0x172C0000", 0x172C0000, 0x40, "discovery walk probe" },
+  { "GICR rd6 @0x17300000", 0x17300000, 0x40, "discovery walk probe" },
+  { "GICR rd7 @0x17340000", 0x17340000, 0x40, "discovery walk probe" },
   // GICR rd1 @0x171A0000 —— 迭代 3.5 移除（真机证据 evidence §M）：
   // 该窗口是 stride 0x20000 推断候选（非 DT 逐字地址）。run#19 真机读
   // 0x171A0000 触发同步外部异常（Synchronous Exception at CaiHongDiag+0x27D0，
