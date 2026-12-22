@@ -1,0 +1,70 @@
+# caihong 单菜单唯一真源 (Single Boot Menu source of truth)
+#
+# Design: caihong-单菜单定案.md (2026-12-22). One graphical menu, one choice.
+# This file is the ONLY thing humans edit; tools/menu/gen_menu_cfg.py compiles
+# it into ESP \simpleinit.uefi.cfg for BigfootACA/simple-init. Never hand-edit
+# the generated cfg.
+#
+# Field notes:
+#   kind = "efi-app"         -> SimpleInit mode 9, extra.efi_file = image
+#   kind = "android-handoff" -> SimpleInit mode 9, image = thin ANDROID.EFI shim
+#                               (shim calls our firmware's private handoff
+#                               protocol; see G2 in the design doc)
+#   kind = "efistub"         -> SimpleInit mode 8, extra.kernel/dtb/cmdline
+#   enabled = false          -> not bootable, hidden; placeholder for a later gate
+#
+# Order below is display order: Android first (default once G2 passes), then
+# Linux, then Windows. For the current PE-verified milestone only Windows is
+# enabled: Android waits for G2 (native handoff shim), Linux waits for its
+# UKI/rootfs to land on ESP.
+
+schema = 1
+
+[menu]
+title        = "选择系统"
+default      = "windows"
+timeout      = 8
+timeout_text = "自动启动 %d 秒"
+language     = "zh_CN"
+uefi_probe   = false   # never auto-add extra entries: the manifest is the list
+uefi_bootmenu = false  # never mix in firmware BootXXXX entries (no 2nd choice)
+dark         = true
+show_background = true
+background   = ""
+
+[logger]
+file_output = "@part_esp:\\simpleinit.log"
+use_console = false
+
+[locates.part_esp]
+by_gpt_name = "esp"
+
+[[entry]]
+id      = "android"
+name    = "ColorOS"
+kind    = "android-handoff"
+image   = "\\EFI\\Android\\ANDROID.EFI"
+icon    = "distributor-logo-android.svg"
+enabled = false
+show    = false
+preserves = ["dtb", "initrd", "vbmeta_state"]
+
+[[entry]]
+id      = "linux"
+name    = "Linux"
+kind    = "efistub"
+image   = "\\EFI\\Linux\\debian\\vmlinuz_efi"
+fallback = "previous"
+icon    = "linux.svg"
+enabled = false
+show    = false
+
+[[entry]]
+id      = "windows"
+name    = "Windows 11"
+kind    = "efi-app"
+image   = "\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
+icon    = "distributor-logo-windows.svg"
+enabled = true
+show    = true
+preserve_rt = true

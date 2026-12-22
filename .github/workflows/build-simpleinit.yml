@@ -1,0 +1,110 @@
+name: build-simpleinit
+
+# Builds the single graphical boot menu (BigfootACA/simple-init, AARCH64 UEFI
+# application) from pinned upstream sources. The binary is NOT committed to
+# this repo (GPL-3.0 upstream, firmware repo is BSD-2-Clause-Patent); it is
+# deployed to ESP as \EFI\BOOT\BOOTAA64.EFI by tools/menu/README notes.
+#
+# Trigger: manual only (workflow_dispatch).
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'BigfootACA/simple-init commit to build'
+        required: false
+        default: '3d66a6e78d519dd050fbebde4db6c5ac933f9aa4'
+
+permissions:
+  contents: read
+
+jobs:
+  simpleinit:
+    # Ubuntu 22.04 matches the upstream-tested toolchain (python3.10 + distutils,
+    # gcc 11 for BaseTools, gettext msgfmt). Do not bump without checking edk2.
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout (for provenance only)
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies (Ubuntu official sources)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential uuid-dev iasl nasm \
+            gcc-aarch64-linux-gnu gcc-arm-none-eabi libc6-dev-arm64-cross \
+            gettext python3 python3-venv python3-distutils
+
+      - name: Fetch pinned simple-init + edk2
+        env:
+          SIMPLEINIT_REF: ${{ github.event.inputs.ref }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git clone https://github.com/BigfootACA/simple-init.git
+          cd simple-init
+          git checkout -q "$SIMPLEINIT_REF"
+          git submodule update --init --recursive --depth 1
+          git clone https://github.com/tianocore/edk2.git edk2
+          cd edk2
+          # Pinned edk2 used by the nabu/SimpleInit AARCH64 recipe (2022-11-11).
+          git checkout -q fff6d81270b57ee786ea18ad74f43149b9f03494
+          git submodule update --init --recursive --depth 1
+
+      - name: Build AARCH64 UEFI application
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/simple-init"
+          bash scripts/build-edk2.sh AARCH64
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/simple-init/build-edk2/Build/SimpleInit/RELEASE_GCC5/AARCH64"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$SRC/SimpleInitMain.efi" "$RUNNER_TEMP/out/SimpleInitMain.efi"
+          test -s "$RUNNER_TEMP/out/SimpleInitMain.efi"
+          # KernelFdtDxe.efi is only needed for SimpleInit linux mode; keep it
+          # with the artifact for the future Linux entry.
+          if [ -f "$SRC/KernelFdtDxe.efi" ]; then
+            cp "$SRC/KernelFdtDxe.efi" "$RUNNER_TEMP/out/KernelFdtDxe.efi"
+          fi
+          {
+            echo "simple-init ref: ${{ github.event.inputs.ref }}"
+            echo "edk2 ref: fff6d81270b57ee786ea18ad74f43149b9f03494"
+            echo "size: $(stat -c %s "$RUNNER_TEMP/out/SimpleInitMain.efi")"
+            sha256sum "$RUNNER_TEMP/out/SimpleInitMain.efi"
+          } | tee "$RUNNER_TEMP/out/SimpleInitMain.sha256"
+
+      - name: Summary
+        run: |
+          {
+            echo "### SimpleInit AARCH64 build"
+            echo '```'
+            cat "$RUNNER_TEMP/out/SimpleInitMain.sha256"
+            echo '```'
+            echo "- Upstream: https://github.com/BigfootACA/simple-init (GPL-3.0), commit \`${{ github.event.inputs.ref }}\`"
+            echo "- edk2: \`fff6d81270b57ee786ea18ad74f43149b9f03494\`"
+            echo "- Deploy: \`SimpleInitMain.efi\` -> ESP \`\\EFI\\BOOT\\BOOTAA64.EFI\`; menu config from tools/menu/bootmanifest.toml"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SimpleInit AARCH64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: simpleinit-aarch64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/out/SimpleInitMain.efi
+            ${{ runner.temp }}/out/SimpleInitMain.sha256
+            ${{ runner.temp }}/out/KernelFdtDxe.efi
+          retention-days: 30
+
+      - name: Upload build log (optional)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simpleinit-buildlog-${{ github.sha }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/simple-init/build-edk2/Build/BUILDLOG_SimpleInit.txt
+          retention-days: 30
