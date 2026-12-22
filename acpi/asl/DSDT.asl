@@ -135,25 +135,8 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
          * are unrelated to storufs; re-add one at a time only after boot works.)
          */
 
-        /* iter3.64: re-add SMMU PNP0C02 claim (giulia recipe) paired with the
-         * generated IORT. The iter3.55 revert rationale is void — the spinner
-         * regression it blamed was the GH_WDT SMC EBS bug (fixed iter3.57).
-         * PNP0C02 reserves apps_smmu MMIO so the OS does not treat it as free
-         * and gives HAL/SMMU stack visibility (IORT node base 0x15000000). */
-        Device (SMMU)
-        {
-            Name (_HID, EisaId ("PNP0C02"))
-            Name (_UID, 0x0A)
-            Name (_CCA, One)
-            Name (_CRS, ResourceTemplate ()
-            {
-                /* iter3.66: 1MB->6MB. MMU-500 CB array = GR0+0x80000,
-                 * 71 CBs x 64KB -> needs ~0x4F0000; DT reg (1MB) only covers
-                 * GR0 + first 8 CBs. HAL touching CB16+ through a 1MB mapping
-                 * faults -> #115/#116 pre-spinner death candidate. */
-                Memory32Fixed (ReadOnly, 0x15000000, 0x00600000)
-            })
-            Method (_STA, 0, NotSerialized) { Return (0x0B) }
-        }
+        /* iter3.67 REVERTED again (see iter3.64/3.66 history above): #115 (1MB)
+         * and #117 (6MB) both died pre-spinner in PE; bisection now isolates the
+         * PNP0C02 claim vs the IORT table itself. IORT stays shipped (gen_iort). */
     }
 }
