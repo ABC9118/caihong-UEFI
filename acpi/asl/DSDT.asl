@@ -103,14 +103,18 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
         {
             Name (_HID, "QCOM24A5")
             Name (_UID, Zero)
-            /* iter3.59: match TB321FU working patched-storufs setup: _CCA One + 0x3000 window (only UFSHCI regs). */
+            /* iter3.63: TB321FU factory reference dump = 0x01D84000/**0x1C000** (covers
+             * ICE 0x1D88000). iter3.59 shrank to 0x3000 for the flags0-换体 PE line;
+             * with PRISTINE inbox storufs (Qualcomm init path ON) the ICE window is
+             * required — 0x3000 makes the driver write an out-of-range ICE VA
+             * (= BSOD 0x50 write, P1=bad kernel VA, P2=1). _ADR 0x08/GSI 0x129 stay factory. */
             Name (_CCA, One)
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }
 
             Name (_CRS, ResourceTemplate ()
             {
-                Memory32Fixed (ReadWrite, 0x01D84000, 0x00003000)
+                Memory32Fixed (ReadWrite, 0x01D84000, 0x0001C000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
                     0x00000129,
