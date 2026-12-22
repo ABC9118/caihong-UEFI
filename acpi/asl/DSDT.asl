@@ -103,13 +103,15 @@ DefinitionBlock ("DSDT.aml", "DSDT", 2, "CAIHG ", "CAIHDMI ", 0x20261220)
         {
             Name (_HID, "QCOM24A5")
             Name (_UID, Zero)
-            Name (_CCA, One)
+            /* iter3.56: rm9 (same SM8650, working Windows storufs) uses _CCA Zero;
+             * our UFS SMMU is detached/bypassed (see SMMUGR0 dump), so direct DMA is non-coherent. */
+            Name (_CCA, Zero)
 
             Method (_STA, 0, NotSerialized) { Return (0x0F) }
 
             Name (_CRS, ResourceTemplate ()
             {
-                Memory32Fixed (ReadWrite, 0x01D84000, 0x0001C000)
+                Memory32Fixed (ReadWrite, 0x01D84000, 0x00015000)
                 Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
                 {
                     0x00000129,
