@@ -134,7 +134,13 @@ PlatformInitialize (VOID)
   // iter3.34: revert to the run#67-surviving detach. Lanai-proven skip
   // list; no S2CR[0] write, no SMR clearing, no per-stream bypass (see
   // header for why TYPE=1 kills this SMMU).
-  CONST UINT16 MdpStreams[] = { 0x1C00, 0x1C01, 0x1C04, 0x1C06 };
+  // iter3.76: +0x0060 (UFS) —— sheng SkipStreams 实测配方（其 Sec 明文把 0x0060
+  //   UFS Storage 列入 skip：让 UFS 流留在 ABL 建好的 CB 上=一致点 TBU 在路，
+  //   run#67 PRE 实证本机 ABL 交接时 UFS 0x60 ATTACHED）。#126 证据链：高段已藏
+  //   （DMA 全 <4GB）后仍 "转圈 2 秒→灰屏→900E DLOAD"=快速数据损坏崩溃形态，
+  //   非超时——正是我们把 UFS 拆成 unmatched 裸旁路（非 coherent）的后果。
+  //   显示流名单保持 Lanai 验证版（不抄 sheng 的 0x1C03/0x2801/0x2C01 差异项）。
+  CONST UINT16 MdpStreams[] = { 0x1C00, 0x1C01, 0x1C04, 0x1C06, 0x0060 };
 
   // ---- pre snapshot (ABL state) ----
   ChStashPut (0x00, (UINT32)CH_STASH_MAGIC);
@@ -308,9 +314,10 @@ DoneProbe:
   ArmSmmuDetach (MdpStreams, ARRAY_SIZE (MdpStreams));
 
   // ---- post snapshot ----
-  ChStashPut (0x68, ChCountValidSmrs ());   // expect 1 (MDP only)
+  // iter3.76 起 expect 2+（MDP 组 + UFS 0x60 均保留；#126 时代是 1，UFS 被拆）
+  ChStashPut (0x68, ChCountValidSmrs ());
   ChStashPut (0x6C, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0xC00)));
-  ChStashPut (0x70, ChS2crForSid (CH_SID_UFS));   // FFFFFFFF (SMR gone)
+  ChStashPut (0x70, ChS2crForSid (CH_SID_UFS));   // iter3.76: 非 FFFFFFFF=UFS SMR 保留（一致性线生效）；仍 FFFFFFFF=skip 语义不符，需查 ArmSmmuDetach 实现
   ChStashPut (0x74, ChS2crForSid (CH_SID_MDP));   // S2 entry kept
   ChStashSids (0x78);
   ChStashPut (0xB8, MmioRead32 ((UINTN)(CH_SMMU_BASE + 0x20)));
