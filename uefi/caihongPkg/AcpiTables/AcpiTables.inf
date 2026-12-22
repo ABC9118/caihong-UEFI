@@ -34,10 +34,11 @@
   # PPTT 由 tools/acpi/gen_pptt.py 生成（iter3.53）：1 package + 4 cluster + 8 processor，
   # 数值全部来自本机实测拓扑与 MADT GICC uid 0..7；暂不含 Type1 缓存节点（cache 未实测）。
   ASL|PPTT.aml
-  # IORT 由 tools/acpi/gen_iort.py 生成（iter3.64）：SMMUv1/2 节点（apps_smmu
-  #   @0x15000000，model=generic）+ named component \_SB.UFS0 SID 0x60。
-  #   目的：Windows HAL/smmu 栈按 IORT 编程 SMMU 并重映射 storufs DMA（本平台
-  #   UFS DMA 窗口 <4GB，RAM 高段 34-48GiB 不可直址——#108..#114 转圈链根因）。
-  ASL|IORT.aml
+  # IORT 已撤（iter3.69 定案）：#115(1MB) / #116(model2) / #117(6MB) / #118(无PNP0C02)
+  #   四连内容变体在 PE 里全部“转圈前死”——HAL 解析 IORT 即触发 apps_smmu
+  #   @0x15000000 的同步外部异常（run#62 实证 Sec 后 SMMU 时钟被门控，DXE MMIO
+  #   不可读；Windows 侧更晚但仍死）。gen_iort.py 保留作时钟修复后的备用件。
+  #   本迭代改走 _DMA：DSDT \_SB 与 UFS0 双挂 QWordMemory(Producer,0..0xFFFFFFFF,TRA=0)
+  #   窗口，让 loader/HAL 把非页池/缓冲压在 <4GB 可直址低段（规范 ACPI6.6 §6.2.4）。
   # MCFG 暂不打包：PCIe0 交接时未上电（run#30 活体 ECAM 读=同步外部异常），
   # Windows 枚举未上电 ECAM 会触发异常——随 MuChain PCIe0 上电序列一并启用。
