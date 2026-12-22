@@ -48,9 +48,11 @@ static ULONG TlmmOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
 static ULONG SpmiOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 /* v1.0.0.9 diagnostics: what does Windows storufs actually see at handoff? */
-static ULONG SmmuG0Offs[] = { 0x000,0x004,0x008,0x00c,0x020,0x024,0x048,0x800,0x804,0x808,0x80c,0x810,0x814,0x818,0xc00,0xc04,0xc08,0xc0c,0xc10,0xc14,0xc18 };
-static ULONG SmmuCb0Offs[]= { 0x000,0x004,0x010,0x020,0x024,0x030,0x034,0x038,0x040,0x044,0x050,0x054,0x058 };
-static ULONG UfsHcOffs[]  = { 0x000,0x004,0x008,0x00c,0x010,0x014,0x020,0x024,0x030,0x034,0x050,0x054,0x058,0x060,0x070,0x074,0x078,0x080 };
+/* v1.0.0.10 focused handoff-state dump (~36 lines): GCC clocks + SMMU key slots + UFSHC */
+static ULONG GccUfsOffs[] = { 0x018,0x024,0x068,0x074,0x000,0x004 };
+static ULONG SmmuG0Offs[] = { 0x000,0x020,0x024,0x800,0x804,0x810,0x9a8,0xc00,0xc04,0xc10,0xda8 };
+static ULONG SmmuCb0Offs[]= { 0x000,0x004,0x010,0x020,0x024,0x030,0x058 };
+static ULONG UfsHcOffs[]  = { 0x000,0x008,0x020,0x024,0x030,0x034,0x050,0x054,0x058,0x060,0x070,0x080,0x0e4 };
 
 /*
  * Regions. In WinPE the GPU/GMU/MDP/SMMU clock+power domains are OFF, and reading
@@ -64,22 +66,10 @@ static ULONG UfsHcOffs[]  = { 0x000,0x004,0x008,0x00c,0x010,0x014,0x020,0x024,0x
  * v1.0.0.8 adds SE4 (GENI QUPv1 SE4 0x00A90000) LAST: the only unproven/potentially unclocked block.
  */
 static REGION Regions[] = {
-  /* TLMM GPIO block base is 0x0F100000 (GPIO161 = base + 0xA1000 = 0x0F1A1000,
-   * same as tb710touch; live /proc/iomem: pinctrl region 0x0F000000..0x0FFFFFF).
-   * Was mistyped 0x00F10000 (outside TLMM) -> SEA -> 0x124 on 2026-12-21 test. */
-  { "TLMM   ", 0x0F100000ULL, 0x000C0000, {0}, 24 },
-  /* SPMI PMIC arbiter cnfg region: live /proc/iomem 0c42d000-0c430fff "spmi-0 cnfg",
-   * always-on PMIC domain (same block Android uses for PON/GPIO key reads). */
-  { "SPMI   ", 0x0C42D000ULL, 0x00004000, {0}, 12 },
-  /* SPMI interrupt controller block: live /proc/iomem 0c4c0000-0c4cffff "spmi-0 intr". */
-  { "PMICSTAT", 0x0C4C0000ULL, 0x00010000, {0}, 12 },
-  /* QUPv3_1 SE4 GENI SPI used by NT36532 touch (DT 0xA90000, DT SPI 0x165=357).
-   * LAST on purpose: may be unclocked in PE (touch driver path) -> if this BSODs,
-   * everything above has already been captured by earlier runs. */
-  { "SE4    ", 0x00A90000ULL, 0x00004000, {0}, 12 },
-  { "SMMUGR0", 0x15000000ULL, 0x00001000, {0}, 21 },
-  { "SMMUCB0", 0x15080000ULL, 0x00001000, {0}, 13 },
-  { "UFSHC  ", 0x01D84000ULL, 0x00004000, {0}, 18 },
+  { "GCCUFS ", 0x00177000ULL, 0x00001000, {0}, 6 },
+  { "SMMUKEY", 0x15000000ULL, 0x00001000, {0}, 11 },
+  { "SMMUCB0", 0x15080000ULL, 0x00001000, {0}, 7 },
+  { "UFSHC  ", 0x01D84000ULL, 0x00004000, {0}, 13 },
 };
 
 static PFILE_OBJECT gLogFile;
@@ -137,7 +127,8 @@ static VOID ProbeRegion(REGION *R)
   ULONG *offs = NULL;
   ULONG i;
 
-  if (R->Base == 0x15000000ULL) { offs = SmmuG0Offs; }
+  if (R->Base == 0x00177000ULL) { offs = GccUfsOffs; }
+  else if (R->Base == 0x15000000ULL) { offs = SmmuG0Offs; }
   else if (R->Base == 0x15080000ULL) { offs = SmmuCb0Offs; }
   else if (R->Base == 0x01D84000ULL) { offs = UfsHcOffs; }
   else switch (R->Name[0]) {
