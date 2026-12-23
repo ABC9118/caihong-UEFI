@@ -10,6 +10,7 @@
 
 ## 操作指南（how-to）
 
+- `ci.md` — CI 清单与政策（workflow 触发/产物/依赖链/保留期约定）
 - `stage1d-flash-package-prep.md` — 刷写包准备/EDL 门控（阶段 1D）
 - `stage2-prep.md` — 阶段 2 准备（ACPI 嵌入接线 iter3.20–3.22 裁决）
 - `stage2b-acpi-batch1.md` — ACPI 批 1（MADT/FADT/GTDT staged + 补丁脚本 + 审计工具）
