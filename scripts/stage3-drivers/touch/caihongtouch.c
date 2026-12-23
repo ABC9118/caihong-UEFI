@@ -288,6 +288,7 @@ static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
                       FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
     if (NT_SUCCESS(st) && h != NULL) {
         ZwWriteFile(h, NULL, NULL, NULL, &iosb, E->LogBuf, E->LogLen, NULL, NULL);
+        ZwFlushBuffersFile(h, &iosb);   /* make the step marker survive a hard crash (900E dump) */
         ZwClose(h);
     }
 }
@@ -1090,11 +1091,25 @@ static VOID GccWr(PTOUCH_DEV_EXT E, ULONG off, ULONG v) {
     WriteReg32((volatile ULONG *)(E->GccBase + off), v);
 }
 
+/* Each step is flushed to C:\Windows\caihongtouch.log BEFORE the risky access, so a
+ * 900E dump tells us the exact access that faulted (caihong XPU-locks some clock regs). */
+static VOID BringUpMark(PTOUCH_DEV_EXT E, const char *tag) {
+    LogAppendStr(E, "BU "); LogAppendStr(E, tag); LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
+}
+
+static VOID BringUpVal(PTOUCH_DEV_EXT E, const char *label, ULONG v) {
+    LogAppendStr(E, "BU "); LogAppendStr(E, label); LogAppendStr(E, "=0x"); LogAppendHex(E, v, 8);
+    LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
+}
+
 static BOOLEAN TouchBringUpSe4(PTOUCH_DEV_EXT E) {
     PHYSICAL_ADDRESS pa;
-    ULONG t, i, vote, cmd, cfg;
+    ULONG t, i, vote, cmd, cfg, v;
     BOOLEAN clkOk = FALSE;
 
+    BringUpMark(E, "S0 enter");
     if (E->GccBase == NULL) {
         pa.QuadPart = (LONGLONG)GCC_PHYS;
         E->GccBase = (PUCHAR)MmMapIoSpaceEx(pa, GCC_MAP_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
@@ -1104,58 +1119,76 @@ static BOOLEAN TouchBringUpSe4(PTOUCH_DEV_EXT E) {
         E->TlmmSpiBase = (PUCHAR)MmMapIoSpaceEx(pa, 0x4000u, PAGE_READWRITE | PAGE_NOCACHE);
     }
     if (E->GccBase == NULL || E->TlmmSpiBase == NULL) {
-        LogAppendStr(E, "bringup: map fail\r\n");
-        LogFlushToFile(E);
+        BringUpMark(E, "S1 map-FAIL");
         return FALSE;
     }
+    BringUpMark(E, "S1 maps-ok");
 
+    /* ---- read-only probes ---- */
+    BringUpMark(E, "S2a READ 0x52008");
     vote = GccRd(E, GCC_QUP1_VOTE);
-    LogAppendStr(E, "gcc before vote=0x"); LogAppendHex(E, vote, 8);
-    LogAppendStr(E, " s4=0x"); LogAppendHex(E, GccRd(E, 0x183BCu), 8);
-    LogAppendStr(E, " rcg=0x"); LogAppendHex(E, GccRd(E, GCC_S4_RCG + 4u), 8);
-    LogAppendStr(E, "\r\n");
+    BringUpVal(E, "S2a vote", vote);
+    BringUpMark(E, "S2b READ 0x183bc");
+    v = GccRd(E, 0x183BCu);
+    BringUpVal(E, "S2b s4cbcr", v);
+    BringUpMark(E, "S2c READ 0x183cc");
+    cfg = GccRd(E, GCC_S4_RCG + 4u);
+    BringUpVal(E, "S2c rcgcfg", cfg);
+    BringUpMark(E, "S2d READ 0x52020");
+    v = GccRd(E, GCC_GPLL0_EN);
+    BringUpVal(E, "S2d gpll0en", v);
 
-    /* vote GPLL0 + QUP1 wrap clocks + SE4 branch */
-    GccWr(E, GCC_GPLL0_EN, GccRd(E, GCC_GPLL0_EN) | 1u);
+    /* ---- W1: GPLL0 vote bit ---- */
+    BringUpMark(E, "W1 WRITE 0x52020");
+    GccWr(E, GCC_GPLL0_EN, v | 1u);
+    BringUpVal(E, "W1 rb", GccRd(E, GCC_GPLL0_EN));
+
+    /* ---- W2: QUP1 wrap + SE4 branch vote ---- */
+    BringUpMark(E, "W2 WRITE 0x52008");
     GccWr(E, GCC_QUP1_VOTE, vote | GCC_QUP1_VOTE_BITS);
+    BringUpVal(E, "W2 rb", GccRd(E, GCC_QUP1_VOTE));
+    BringUpMark(E, "W2b poll halts");
     for (t = 0; t < 2000u; t++) {
-        clkOk = TRUE;
+        BOOLEAN ok = TRUE;
         for (i = 0; i < 5u; i++) {
-            if ((GccRd(E, g_GccHaltRegs[i]) & 0x80000000u) != 0u) { clkOk = FALSE; break; }
+            if ((GccRd(E, g_GccHaltRegs[i]) & 0x80000000u) != 0u) { ok = FALSE; break; }
         }
-        if (clkOk) break;
+        if (ok) break;
         KeStallExecutionProcessor(10);
     }
-    LogAppendStr(E, "gcc clocks "); LogAppendStr(E, clkOk ? "ON" : "TIMEOUT");
-    LogAppendStr(E, " vote=0x"); LogAppendHex(E, GccRd(E, GCC_QUP1_VOTE), 8);
-    LogAppendStr(E, " s4=0x"); LogAppendHex(E, GccRd(E, 0x183BCu), 8);
-    LogAppendStr(E, "\r\n");
+    v = GccRd(E, 0x183BCu);
+    BringUpVal(E, "W2b s4cbcr", v);
+    clkOk = ((v & 0x80000000u) == 0u);   /* CLK_OFF clear => SE4 branch really running */
 
-    /* SE4 source: BI_TCXO 19.2 MHz, div 1 */
-    cmd = GccRd(E, GCC_S4_RCG);
-    if ((cmd & 0x80000000u) != 0u) GccWr(E, GCC_S4_RCG, cmd | 2u);   /* root off -> enable root */
+    /* ---- W3: SE4 RCG -> BI_TCXO 19.2 MHz, div 1 ---- */
+    BringUpMark(E, "W3a WRITE 0x183cc CFG");
     GccWr(E, GCC_S4_RCG + 4u, 0x1u);
-    GccWr(E, GCC_S4_RCG, GccRd(E, GCC_S4_RCG) | 1u);                 /* CMD_UPDATE */
+    BringUpMark(E, "W3b WRITE 0x183c8 CMD");
+    cmd = GccRd(E, GCC_S4_RCG);
+    GccWr(E, GCC_S4_RCG, (cmd | 1u) & ~0x0u);
     for (t = 0; t < 5000u; t++) {
         if ((GccRd(E, GCC_S4_RCG) & 1u) == 0u) break;
         KeStallExecutionProcessor(1);
     }
-    cfg = GccRd(E, GCC_S4_RCG + 4u);
-    LogAppendStr(E, "rcg after cfg=0x"); LogAppendHex(E, cfg, 8);
-    LogAppendStr(E, " cmd=0x"); LogAppendHex(E, GccRd(E, GCC_S4_RCG), 8);
-    LogAppendStr(E, "\r\n");
+    BringUpVal(E, "W3 rcgcfg", GccRd(E, GCC_S4_RCG + 4u));
+    BringUpVal(E, "W3 rcgcmd", GccRd(E, GCC_S4_RCG));
 
-    /* TLMM GPIO48..51 -> qup1_se4 (func 1, 6 mA, no pull); GPIO162 -> plain gpio input */
+    /* ---- W4: TLMM GPIO48..51 -> qup1_se4 (func 1, 6 mA, no pull) ---- */
+    BringUpMark(E, "W4 WRITE tlmm 48-51");
     for (i = 0; i < 4u; i++) {
         WriteReg32((volatile ULONG *)(E->TlmmSpiBase + i * 0x1000u), 0x84u);
     }
-    if (E->Gpio162Base != NULL) WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x0u);
-    LogAppendStr(E, "tlmm g48=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x0000u)), 8);
+    LogAppendStr(E, "BU W4 g48=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x0000u)), 8);
     LogAppendStr(E, " g49=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x1000u)), 8);
     LogAppendStr(E, " g50=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x2000u)), 8);
     LogAppendStr(E, " g51=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x3000u)), 8);
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
+
+    /* ---- W5: GPIO162 -> plain gpio input ---- */
+    BringUpMark(E, "W5 WRITE gpio162 cfg");
+    if (E->Gpio162Base != NULL) WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x0u);
+    BringUpMark(E, "W6 done");
     return clkOk;
 }
 
@@ -1179,11 +1212,13 @@ static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
     }
     if (E->SmmuBase == NULL) { LogAppendStr(E, "smmu: map fail\r\n"); return FALSE; }
 
+    BringUpMark(E, "M2 READ smmu idr");
     idr0 = SmmuRd(E, 0x20u); idr1 = SmmuRd(E, 0x24u); idr2 = SmmuRd(E, 0x28u);
     LogAppendStr(E, "smmu idr0=0x"); LogAppendHex(E, idr0, 8);
     LogAppendStr(E, " idr1=0x"); LogAppendHex(E, idr1, 8);
     LogAppendStr(E, " idr2=0x"); LogAppendHex(E, idr2, 8);
     LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
     if ((idr0 & (1u << 30)) == 0u || (idr2 & (1u << 12)) == 0u) {
         LogAppendStr(E, "smmu: not AArch64 S1 capable\r\n");
         return FALSE;
@@ -1197,6 +1232,7 @@ static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
     }
     if (count > 128u) count = 128u;
     bank = banks - 1u;
+    BringUpMark(E, "M3 scan SMR/S2CR");
     for (i = 0; i < count; i++) {
         smr = SmmuRd(E, 0x800u + 4u * i);
         if ((smr & 0x80000000u) == 0u) { if (slot == 0xFFFFFFFFu) slot = i; continue; }
@@ -1213,6 +1249,7 @@ static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
             }
         }
     }
+    BringUpMark(E, "M4 READ cb regs");
     cb = (pages + bank) * 4096u;
     sctlr = SmmuRd(E, cb);
     cbar = SmmuRd(E, 0x1000u + 4u * bank);
@@ -1224,6 +1261,7 @@ static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
     }
     if (slot == 0xFFFFFFFFu) { LogAppendStr(E, "smmu: no free stream match group\r\n"); return FALSE; }
     if (!bankReady) {
+        BringUpMark(E, "M5 WRITE bypass bank");
         SmmuWr(E, cb, 0u);
         SmmuWr(E, 0x1800u + 4u * bank, 1u);
         SmmuWr(E, 0x1000u + 4u * bank, 0x10000u);
@@ -1233,6 +1271,7 @@ static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
         return FALSE;
     }
     if (!reuse) {
+        BringUpMark(E, "M6 WRITE stream S2CR/SMR");
         SmmuWr(E, 0xc00u + 4u * slot, bank);
         if (SmmuRd(E, 0xc00u + 4u * slot) != bank) { LogAppendStr(E, "smmu: s2cr readback failed\r\n"); return FALSE; }
         SmmuWr(E, 0x800u + 4u * slot, 0x80000000u | SE4_SMMU_SID);
@@ -1245,6 +1284,7 @@ static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
     LogAppendStr(E, " bank="); LogAppendHex(E, bank, 2);
     LogAppendStr(E, reuse ? " (reused)" : "");
     LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
     (VOID)dma; (VOID)bytes;
     return TRUE;
 }
@@ -1279,8 +1319,18 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
         E->DmaPa = (ULONG)MmGetPhysicalAddress(E->DmaVa).QuadPart;
     }
 
-    /* SM8650 SE4 bring-up (tb710touch relied on Lenovo UEFI for this; caihong UEFI never does it) */
-    (VOID)TouchBringUpSe4(E);
+    /* SM8650 SE4 bring-up (tb710touch relied on Lenovo UEFI for this; caihong UEFI never does it).
+     * Staged + flushed log: if an XPU-locked register write/read faults (900E dump), the last
+     * "BU ..." marker in C:\Windows\caihongtouch.log identifies the exact access. */
+    {
+        BOOLEAN bu = TouchBringUpSe4(E);
+        LogAppendStr(E, bu ? "bringup RESULT ok\r\n" : "bringup RESULT failed\r\n");
+        LogFlushToFile(E);
+        if (!bu) {
+            E->Running = 0;
+            return STATUS_SUCCESS;   /* never touch SE4/SMMU without the SE4 clock */
+        }
+    }
     (VOID)TouchSmmuBypass(E, E->DmaPa, DMA_ALLOC_SIZE);
     LogFlushToFile(E);
 
