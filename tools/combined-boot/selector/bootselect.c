@@ -1,4 +1,4 @@
-/* caihong 合体 BOOT 选择器（M2-v4：逃逸窗限时武装 VBAR + 私有栈）
+/* caihong 合体 BOOT 选择器（M2-v5：正确 EL 分派 + DAIF 掩窗 + x0=DTB 透传）
  *
  * 版本史（全部有真机实证背书）：
  *   M1.5 (2ed81a73)：76B 手写 asm，无栈、不写内存、不碰 VBAR —— 双 target 可用。
@@ -11,6 +11,13 @@
  *     异常/中断 → chv_abort_go → 跳回 shim 重入 SEC → 死循环 → 看门狗 DLOAD
  *     （default-android 的安卓支路也被劫持表殃及：FIQ/pending 异常在 ABL 交
  *     接态本由 ABL 自己的表兜住，v3 把它们导进了我们的跳板）。
+ *   M2-v4.2 (6ac8e2a)：default-android 卡 ABL 橙色警告屏、default-uefi 900E，
+ *     反汇编逐条定案两桩（v5 全修）：
+ *       A) CurrentEL 分派整体高一档（读值=EL<<2，代码把 #4 当 EL2 用）
+ *          → EL1 交棒下 mrs vbar_el2 = 非法指令，arm/disarm/abort_go 全灭
+ *          → default-uefi 必 900E，且异常兜底自身同病。
+ *       B) 安卓支路 x0 清零 → 内核丢 DTB 早死在出画前 → 屏停橙色警告。
+ *          arm64 boot 协议：x0 = DTB（ABL 原交值），x1-x3 = 0。
  *
  * v4 设计不变量：
  *   1) VBAR 只在逃逸窗口那 ~3 秒内指向我们的表（keys 件 target=1 时）；
@@ -21,6 +28,8 @@
  *      表头恒定相对寻址，不依赖链接器函数排布。
  *   4) SEL_KEYS=0 诊断件 = 旧 76B nokeys 语义逐条复刻（只多 mov x1），零写、
  *      零 VBAR、零 SP 改动；SEL_PROBE=1 探针件再 +1 条 str。两件事各测各的。
+ *   5) 逃逸窗全程 DAIF 全掩（arm 起效、disarm/abort_go 恢复原值）：任何
+ *      pending/新到中断都不会打进我们的表；进 shim/stext 前 DAIF 必已复原。
  *
  * 运行环境：ABL 把 kernel 段整体加载到某基址后跳 Image 入口；Image 的 code1
  * 被改成 B 到本文件（krel = SEL_KREL）。原厂内核尚未执行 relocate_kernel，
@@ -189,6 +198,9 @@ static uint32_t keys_escape_window(void)
 
 /* ---- 异常向量（arm 期才生效；当前 EL 8 项 → 全量恢复后跳 shim；
  * 低 EL 项内核未启动不可能命中，wfi 兜卫生）。.org 钉死数据槽偏移。 ---- */
+/* v5 起 CurrentEL 分派铁律：读出值 = EL<<2（EL1→4 / EL2→8 / EL3→12）。
+ * 必须 #4→vbar_el1、#8→vbar_el2、其余→vbar_el3。v4.2 之前映射整体高了一档
+ * （EL1 去碰 vbar_el2 = 非法指令 → 交棒 EL 下必 900E，6ac8e2a 反汇编坐实）。 */
 __asm__(
 	".section .text.vectors, \"ax\"\n"
 	".balign 2048\n"
@@ -216,23 +228,30 @@ __asm__(
 	"add x8, x8, #0x880\n"         /* ldp imm7 只有 ±512B，必须先加基偏移 */
 	"ldp x9, x10, [x8]\n"          /* x9=ABL x0, x10=shim 运行时地址 */
 	"ldp x11, x12, [x8, #16]\n"    /* x11=原 VBAR, x12=原 SP */
+	"ldr x13, [x8, #32]\n"         /* x13=原 DAIF */
 	"mrs x8, CurrentEL\n"
 	"cmp x8, #4\n"
-	"b.eq 1f\n"
-	"b.lo 2f\n"
+	"b.eq chv_ag_el1\n"
+	"cmp x8, #8\n"
+	"b.eq chv_ag_el2\n"
 	"msr vbar_el3, x11\n"
-	"b 3f\n"
-	"1:msr vbar_el2, x11\n"
-	"b 3f\n"
-	"2:msr vbar_el1, x11\n"
-	"3:mov sp, x12\n"
+	"b chv_ag_go\n"
+"chv_ag_el2:\n"
+	"msr vbar_el2, x11\n"
+	"b chv_ag_go\n"
+"chv_ag_el1:\n"
+	"msr vbar_el1, x11\n"
+"chv_ag_go:\n"
+	"msr daif, x13\n"              /* 解除窗口的全掩码 */
+	"mov sp, x12\n"
 	"mov x0, x9\n"
 	"br  x10\n"
 "chv_halt:\n"
-	"1: wfi\n"
-	"	b 1b\n"
+	"chv_halt_loop:\n"              /* 命名局部标签：数字标签会撞别处的 1f */
+	"wfi\n"
+	"	b chv_halt_loop\n"
 	".org chv_vectors + 0x880\n"
-	".skip 0x20\n"                 /* 数据槽：880 X0 / 888 SHIM / 890 VBAR / 898 SP */
+	".skip 0x30\n"                 /* 880 X0 / 888 SHIM / 890 VBAR / 898 SP / 8A0 DAIF */
 	".previous\n"
 );
 #endif /* SEL_KEYS */
@@ -279,14 +298,18 @@ __attribute__((section(".text._start"))) __attribute__((naked)) void _start(void
 #if SEL_KEYS
 extern const unsigned char chv_vectors[]; /* 链接地址 == 槽内偏移（combine 原样嵌入） */
 
-/* 武装：存 ABL x0 / shim 地址 / 原 VBAR，然后才把 VBAR 指到我们的表。 */
+/* 武装：掩中断 → 存 ABL x0 / shim 地址 / 原 VBAR / 原 DAIF → 再把 VBAR 指
+ * 到我们的表。EL 分派按 v5 铁律（#4→EL1 / #8→EL2 / 其余→EL3）。 */
 static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 {
 	__asm__ volatile(
 		"mrs x9, CurrentEL\n"
+		"mrs x12, daif\n"
+		"msr daifset, #0xf\n"      /* 尽早全掩：pending IRQ/FIQ/SError 不再进任何表 */
 		"cmp x9, #4\n"
-		"b.eq 1f\n"
-		"b.lo 2f\n"
+		"b.eq 2f\n"                /* EL1 */
+		"cmp x9, #8\n"
+		"b.eq 1f\n"                /* EL2 */
 		"mrs x10, vbar_el3\n"
 		"b 3f\n"
 		"1:mrs x10, vbar_el2\n"
@@ -296,9 +319,11 @@ static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 		"add x11, x11, #0x880\n"
 		"stp %1, %2, [x11]\n"
 		"str x10, [x11, #16]\n"    /* 0x890 原 VBAR */
+		"str x12, [x11, #32]\n"    /* 0x8A0 原 DAIF */
 		"cmp x9, #4\n"
+		"b.eq 5f\n"
+		"cmp x9, #8\n"
 		"b.eq 4f\n"
-		"b.lo 5f\n"
 		"msr vbar_el3, %0\n"
 		"b 6f\n"
 		"4:msr vbar_el2, %0\n"
@@ -307,27 +332,29 @@ static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 		"6:\n"
 		:
 		: "r"(tbl), "r"(ablx0), "r"(shim)
-		: "x9", "x10", "x11", "memory");
+		: "x9", "x10", "x11", "x12", "memory");
 }
 
-/* 解除武装：恢复原 VBAR（正常走完窗口的路径）。 */
+/* 解除武装：恢复原 VBAR + 原 DAIF（正常走完窗口 / 提前收工的路径）。 */
 static inline void disarm_protection(uintptr_t tbl)
 {
 	__asm__ volatile(
 		"ldr x10, [%0, #0x890]\n"
+		"ldr x11, [%0, #0x8A0]\n"
 		"mrs x9, CurrentEL\n"
 		"cmp x9, #4\n"
+		"b.eq 2f\n"
+		"cmp x9, #8\n"
 		"b.eq 1f\n"
-		"b.lo 2f\n"
 		"msr vbar_el3, x10\n"
 		"b 3f\n"
 		"1:msr vbar_el2, x10\n"
 		"b 3f\n"
 		"2:msr vbar_el1, x10\n"
-		"3:\n"
+		"3:msr daif, x11\n"
 		:
 		: "r"(tbl)
-		: "x9", "x10", "memory");
+		: "x9", "x10", "x11", "memory");
 }
 
 /* 恢复交接态原 SP 并立即跳走：恢复之后到目标入口之间【零指令、零访存】，
@@ -385,8 +412,10 @@ void selector_main(void)
 			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
 		}
-		__asm__ volatile("mov x0, xzr\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
-				 :: : "x0", "x1", "x2", "x3");
+		/* 进安卓：x0 必须【原样保留 ABL 交来的 DTB 地址】（arm64 boot 协议）；
+		 * v4.2 清零 x0 → 内核找不到 DTB 早死，屏停在 ABL 橙色警告（实测）。 */
+		__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
+				 :: "r"(x0) : "x0", "x1", "x2", "x3");
 		restore_sp_and_jump(tbl, base + ANDROID_STEXT);
 	}
 #endif
@@ -396,9 +425,9 @@ void selector_main(void)
 		jump(base + SHIM_KREL);
 	}
 
-	/* 进原厂内核前把 x0-x3 清 0（标准 loader 跳入约定，内核自行找 DTB）。 */
-	__asm__ volatile("mov x0, xzr\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
-			 :: : "x0", "x1", "x2", "x3");
+	/* 进原厂内核：x0 = ABL 交棒的原 DTB 指针（协议要求），x1-x3 = 0。 */
+	__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
+			 :: "r"(x0) : "x0", "x1", "x2", "x3");
 	jump(base + ANDROID_STEXT);
 
 	for (;;)
