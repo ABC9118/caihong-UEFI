@@ -263,7 +263,7 @@ fastboot getvar all
 ```powershell
 # 仅示例：必须先获得明确授权，并确认 sde 分区号与大小
 C:\Users\ABC32\Downloads\tools\adb.exe shell "dd if=/dev/block/sde40 bs=1M count=8 of=/sdcard/hyp_b.img && sha256sum /sdcard/hyp_b.img"
-C:\Users\ABC32\Downloads\tools\adb.exe pull /sdcard/hyp_b.img C:\Users\ABC32\caihong-woa-readonly\device-readonly\gunyah\hyp_b.img
+C:\Users\ABC32\Downloads\tools\adb.exe pull /sdcard/hyp_b.img C:\Users\ABC32\caihong-woa-readonly\镜像\gunyah\hyp_b.img
 C:\Users\ABC32\Downloads\tools\adb.exe shell rm /sdcard/hyp_b.img
 ```
 

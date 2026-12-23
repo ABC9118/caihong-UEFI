@@ -13,7 +13,7 @@
 脚本已就绪：`tools/winbuild/make-image.ps1`（语法已校验）。**需管理员 PowerShell 运行**（本机 shell 非提权，UAC 自动提权不稳）：
 ```
 # 以管理员身份打开 PowerShell，然后：
-powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\ABC32\caihong-woa-readonly\tools\winbuild\make-image.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\ABC32\caihong-woa-readonly\工具\winbuild\make-image.ps1"
 ```
 产出 VHD（40GB 定长）→ 去 512B 页脚 → raw。**大文件一律放 `D:\agent工作区\winbuild\`（D: 剩 114GB；C: 已不足）**。
 - ⚠️ 空间坑：`make-image.ps1` 原设计是「40GB VHD + 再复制一份 40GB raw」= 80GB，C: 放不下（现剩 ~37GB），

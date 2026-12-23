@@ -6,7 +6,7 @@ design. Staged ACPI node: `acpi/asl/SSDT_gpu.asl` (compiled by `build-acpi`).
 
 ## 0. BREAKTHROUGH (2026-12-21) — same-SoC Adreno 750 WDDM driver WITH SOURCE exists
 
-From `联想小新/woa初版驱动.zip` (tb710 = same SM8650 SoC as caihong), folder `tb710gpu/`:
+From `厂商/联想小新/woa初版驱动.zip` (工作区仓外; tb710 = same SM8650 SoC as caihong), folder `tb710gpu/`:
 - **`Adreno750.inf` binds `ACPI\QCOM0750`** (+ vendor `ACPI\TB710GPU`). => caihong GPU
   device `_HID` must be **QCOM0750** (the earlier QCOM8075 guess was the SM8550-era ID).
 - **`Adreno750.sys` is a WDDM 2.7 display+3D miniport** (`DxgkDdiAddDevice/StartDevice/

@@ -14,7 +14,7 @@
 | A/B 槽位 | 当前活动槽 = **`_b`**（`ro.boot.slot_suffix=_b`） |
 | 关键分区 | `boot_a=sde13`、`boot_b=sde48`、`uefi_a=sde1`、`uefi_b=sde36`、`abl_a=sde10`、`abl_b=sde45`、`misc=sda3`、ESP=`sda15`、Windows=`sda17` |
 | boot 分区可写性 | **已推翻旧结论**：`sde`（LUN4）块层 `ro=0`，2026-12-23 实测从 Android rooted `dd` 写 boot_b 的 0x23F1000 处 4 KiB → `drop_caches` 后读回一致；还原零后**整分区 sha256 与原厂完全相同**（e4890b8e…）。所以“只能 fastboot/EDL 写、dd 被静默丢弃”是错的，**免电脑改默认项成立**（尚未验证的只剩“断电重启后仍生效”这一点） |
-| 原厂 boot 备份 | **已有**：`device-readonly/boot-dtb/boot_b.img`，201,326,592 B（整分区），`ANDROID!` v4，`kernel_size=35,899,904`，arm64 Image（`ARMd` 魔数） |
+| 原厂 boot 备份 | **已有**：`镜像/boot-dtb-20261220/boot_b.img`（工作区，仓外），201,326,592 B（整分区），`ANDROID!` v4，`kernel_size=35,899,904`，arm64 Image（`ARMd` 魔数） |
 | 我们的 UEFI 镜像 | `Mu-caihong-diagnostic-*.img`：`ANDROID!` v4，`kernel=670,303`（= BootShim + FD），由 `uefi/scripts/build.sh` 的 `caihong.toml [boot_shim]+[boot_image]` 产出 → 现在靠 `fastboot boot` 加载 |
 | ESP 现状 | 0.9 GB，**仅剩 10 MB**（`sources/boot.wim` 占 986 MB）；已含 `EFI\CAIHONG\SimpleInitMain.efi`（8.2 MB）、`simpleinit.uefi.cfg`、`bootmgfw.efi` |
 | UEFI 内已有菜单 | `simpleinit.uefi.cfg`：`boot.title="选择系统"`、`default="windows"`、`timeout=15`，且**已预留 android 条目**（`mode=9`、`efi_file=\EFI\Android\ANDROID.EFI`、当前 `enabled=false`） |
@@ -60,7 +60,7 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 
 **默认项怎么改（不需要电脑）**：请求页在 boot LUN 上，Android 写不进去；但 **我们的 UEFI 有 UFS 驱动（`CaiHongUfsHc`）**，所以在 SimpleInit 菜单里加一项“设为默认：Android / Windows”，由 UEFI 直接写请求页扇区并回读校验 —— 这条是 mojito 用 EDL 才能做的事，我们能做成设备端可改。
 
-**回滚**：`fastboot flash boot_b device-readonly\boot-dtb\boot_b.img`（原厂整分区镜像已在手，解锁态 + fastboot 可用，**不需要 EDL**）。
+**回滚**：`fastboot flash boot_b 镜像\boot-dtb-20261220\boot_b.img`（原厂整分区镜像已在手，解锁态 + fastboot 可用，**不需要 EDL**）。
 
 风险与缓解：
 
@@ -147,7 +147,7 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 
 | 事实 | 值 / 证据 |
 |---|---|
-| 两槽同镜像 | `boot_a`(sde13) 与 `boot_b`(sde48) **sha256 完全一致** = `e4890b8e56832c75a9a6f8d583c8dbb3d120464a9e725aa4bd15afc412ee0ee9`；`device-readonly/boot-dtb/boot_b.img` 与之也一致（之前“备份可疑”是我按错字段偏移解析所致，文件本身没问题） |
+| 两槽同镜像 | `boot_a`(sde13) 与 `boot_b`(sde48) **sha256 完全一致** = `e4890b8e56832c75a9a6f8d583c8dbb3d120464a9e725aa4bd15afc412ee0ee9`；`镜像/boot-dtb-20261220/boot_b.img` 与之也一致（之前“备份可疑”是我按错字段偏移解析所致，文件本身没问题） |
 | 分区尺寸 | 192 MiB = 201,326,592 B |
 | boot 头 v4 字段位置 | `kernel_size @0x08`、`header_size @0x14 = 1584`、`header_version @0x28 = 4`（与 mojito 脚本一致；ramdisk 相关字段本机为 0/未用，GKI 的 ramdisk 在 `init_boot`） |
 | 原厂内核段 | 文件 `0x1000` 起，`kernel_size = 35,899,904`（0x223CA00），是**原始 arm64 Image**（首 2 字节 `MZ`，非 gzip）；`image_size`（内存跨度 span）= `0x23F0000`；`code1 = 0x1470EBF0` → stext krel `0x1C3AFC4` |

@@ -2,7 +2,7 @@
 
 > 版本：2026-12-21 v1（全新重做）
 > 状态：**本计划取代**此前的阶段 1C/2/3/4 路线、`docs/archive/roadmap.md`、`docs/stage3-peripheral-bringup-plan.md`、`docs/stage4-gpu-bringup-prep.md` 中的优先级与推进顺序。旧文档保留为资料与证据索引，不再作为执行顺序依据。
-> 依据：两个私有仓库当前 HEAD（`caihong-woa` `a955d7a`、`caihong-woa-info` `5b7a05b`）、本地 `release-repo/` 全部文档与脚本、`C:\Users\ABC32\caihong-woa-readonly\联想小新\` 资料包（12 个 zip，703 MB）、2026-12-21 真机 adb（root）实测、GitHub 公开仓库与网页检索。
+> 依据：两个私有仓库当前 HEAD（`caihong-woa` `a955d7a`、`caihong-woa-info` `5b7a05b`）、本地 `仓库/caihong-woa/` 全部文档与脚本、`C:\Users\ABC32\caihong-woa-readonly\厂商\联想小新\` 资料包（12 个 zip，703 MB）、2026-12-21 真机 adb（root）实测、GitHub 公开仓库与网页检索。
 > **2026-12-23 状态注记（memory-bootstrap 加）**：优先级与边界仍生效；§2 现状快照（基于 `a955d7a`/`5b7a05b`）与部分待办已被 12-22→12-23 进展超越——完整 Windows 已进桌面（PROJECT-STATE §7 #67）、触控/按键部署链就绪（#68）、合体 boot M0–M2 落地 + 请求页切换真机实证（#69）、selector v5（#70）、输入/GPU/多系统三分析收编 docs/（#71/#72）。**当前进度与前沿一律以 `docs/PROJECT-STATE.md` §0/§4.3 为准。**
 
 ---
@@ -76,7 +76,7 @@
 | USB PHY | `CaiHongUsbPhy` iter3.47 真机崩（XPU 拦 GCC/TCSR 裸写）→ iter3.48 下线，源码保留 | 同上 |
 | Windows 镜像 | `windows-ntfs.raw` 已备（42.9 GB，裸 NTFS）；未刷 sda17 | `docs/stage3-install-boot-plan.md`、本计划 §1.2 |
 | ESP 控制面 | `scripts/stage3-esp-bootstrap/caihong/`（run/recon/gpu）已烘进镜像（SetupComplete → CaiHongLoop） | 本轮 mmap 验证 raw 内含 `SanPolicy`、`SetupComplete.cmd`；`CaiHongLoop` 字符串未直接命中（需首启验证） |
-| 联想 TB710FU 包 | 12 zip 全量分析；驱动源码/二进制在 `%TEMP%\qwenwork\woa-all\woa-drivers\`（原包在 `联想小新\`） | `docs/lenovo-tb710fu-package-analysis.md` |
+| 联想 TB710FU 包 | 12 zip 全量分析；驱动源码/二进制在 `%TEMP%\qwenwork\woa-all\woa-drivers\`（原包在工作区 `厂商/联想小新/`） | `docs/lenovo-tb710fu-package-analysis.md` |
 | 证据库 | 01–76 证据整理完毕；info 库 HEAD `5b7a05b` | — |
 
 ### 2.3 同 SoC / 同类参考项目（本轮重新核对）
@@ -147,7 +147,7 @@
 1. **禁止无人值守运行完整 Windows**：rm9 曾因无热管理把电池烤鼓（`rm9 docs/safety-lessons.md` §1）。首启前必须具备：短时人工看守 + 温度监测手段 + 看门狗/热保护方案（至少能断电/回 Android）。无保护前最多做几分钟的有人值守测试。
 2. **存储防线**：
    - 只写 `sda17 (windows)` 与 `sda15 (esp)`；严禁触碰 `sda13/14/16`、`sde*`（Android 启动链）、`sdb/sdc/sdd/sdf`。
-   - 保留 `sda`/`sde` GPT 头尾备份（info 库 `sda-gpt-backup-20261220/`）；改动前先校验备份。
+   - 保留 `sda`/`sde` GPT 头尾备份（工作区 `回滚/sda-gpt-backup-20261220/`，仓外）；改动前先校验备份。
    - 镜像已烘 `SanPolicy=4`（本轮 mmap 验证 raw 含 `SanPolicy` 与 `SetupComplete.cmd`；`CaiHongLoop` 需首启确认）。
    - 固件侧 UFS 上电写保护（目标 `CH_UFS_WP_LUN_MASK=0x10`，锁 LUN4；默认禁用，经真机验证后启用）+ `NOWP.TXT` 旁路。
 3. **XPU**：UEFI 不裸写 GCC/TCSR 外设时钟（已实测崩）。需要时钟就查 SCM/QUP 协议或留给 Windows 驱动。

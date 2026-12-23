@@ -8,7 +8,7 @@ It writes nothing to the device.
   Android LUNs (documented rm9 accident, `docs/boot-routes-comparison.md:117`), which
   forced EDL recovery. This gate makes that detectable *before* it is unrecoverable.
 * Backups of record: `scripts/stage0-backup/01-fastboot-backup-critical.bat` and the
-  existing untracked set `sda-gpt-backup-20261220/` (info workspace). Copy those `.img`
+  existing untracked set `回滚/sda-gpt-backup-20261220/` (workspace, outside repos). Copy those `.img`
   files next to this script as `<lun>-head.img` / `<lun>-tail.img` so the comparison has
   a reference.
 * Exit code 0 = GATE PASS, non-zero = do not boot a full Windows install yet.

@@ -170,7 +170,7 @@ $fastboot = 'C:\Users\ABC32\Downloads\tools\fastboot.exe'
 只有在 `fastboot getvar` 证明支持 `fastboot boot`，且 Actions 产物已由用户确认后，才允许：
 
 ```powershell
-& $fastboot boot "C:\Users\ABC32\caihong-woa-readonly\release-repo\build\uefi\Mu-caihong-diagnostic-<sha>.img"
+& $fastboot boot "C:\Users\ABC32\caihong-woa-readonly\仓库\caihong-woa\build\uefi\Mu-caihong-diagnostic-<sha>.img"
 ```
 
 要求：

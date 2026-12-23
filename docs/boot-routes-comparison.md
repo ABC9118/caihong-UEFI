@@ -154,7 +154,7 @@
 
 - 本地只写 `*.asl`、`*.tdl`、`*.yml`、`*.md`、`*.csv`、Python/PowerShell/Shell 脚本和小型证据文本。
 - 2026-12-18 实测项目总占用约 **303.76 MiB**：`device-readonly` 约 222.02 MiB，`release-repo` 约 1.95 MiB，信息库 `.git` 约 3.64 MiB。
-- 大文件均未进入 Git：原始 `caihong-device-tree.tar`、`boot_b.img`（192MiB）、`dtbo_b.img`（24MiB）、解压后的 `device-tree/` 被 `.gitignore` 忽略；脱敏设备树 tar 和 8 个 DTBO 条目已作为小型证据入库。
+- 大文件均未进入 Git：原始 `caihong-device-tree.tar`（工作区 `未脱敏/设备树原始.tar`，仓外）、`boot_b.img`（192MiB）与 `dtbo_b.img`（24MiB）（工作区 `镜像/boot-dtb-20261220/`，仓外）、解压后的 `device-tree/`（工作区 `未脱敏/设备树实时导出/`，仓外）；脱敏设备树 tar 和 8 个 DTBO 条目已作为小型证据入库。
 - 总本地占用远低于 40GB 上限。
 - `iasl` 编译、ACPI 校验和后续 Mu-Silicium 构建全部在 GitHub Actions 中执行；本地不安装工具链、不跑构建。
 - 后续若下载 Actions 产物或 Release 镜像，再单独评估磁盘占用；不默认下载大镜像。

@@ -39,11 +39,13 @@
 - `find` / 多命令链 / `git status`（会写 index.lock）易触发拦截 → 拆成单条命令、用绝对路径、加 `--no-optional-locks` 更稳。
 - 已封装 `scripts/gitw.sh`（沙箱专用，**已随 info 库 `5b7a05b` 入库**，2026-12-23 核实）：`bash scripts/gitw.sh -C <repo> <git子命令>`。宿主机跑网络命令时**不要**用它（会覆盖宿主 HOME），改用干净环境 + `unset GIT_CONFIG_*`。
 
-### 1.3 工作区布局
-- `C:\Users\ABC32\caihong-woa-readonly\` **本身 = `caihong-woa-info`** 工作副本（根目录自带 `.git`，remote 指向 info 库）。
-- `...\release-repo\` = 主仓库 `caihong-woa` 工作副本（自带 `.git`，被 info 库 `.gitignore` 排除）。**本文件就在这里的 `docs/`。**
-- ~~`...\GitHub仓库克隆\`~~ 曾是 origin 基线只读参考副本，**已于 2026-12-19 删除**（回收站可恢复）。输出目录改为直接写进 `release-repo/` 对应位置。
-- 本地只读工作目录还有：`device-readonly/`、`legacy-attachments/`（非编号归档）、`_local-raw/`（未脱敏原件，gitignore）、`caihong-device-tree.tar`（原始含序列号，gitignore）、`caihong-device-tree-redacted.tar`（入库）。
+### 1.3 工作区布局（2026-12-23 重组后：根 = 纯工作区，非 git 仓）
+- `C:\Users\ABC32\caihong-woa-readonly\` = 开发工作区根（本身非 git 仓库），地图与旧路径对照见根 `README.md`。
+- `...\仓库\caihong-woa\` = 主仓库 `caihong-woa` 工作副本（origin main）。**本文件就在这里的 `docs/`。**
+- `...\仓库\caihong-woa-info\` = 私有证据信息库工作副本（origin main；证据链 01→81 只追加不重排）。
+- 工作区根分类目录（全部仓外、本地独有，严禁入库）：`未脱敏/`（含序列号原件）、`回滚/`（sda GPT 备份=变砖回滚钥匙）、`厂商/`（联想小新 TB710FU 参考包）、`镜像/`（boot_b/dtbo_b 原始分区镜像）、`工具/`（gdisk/parted/sgdisk 等主机工具 + winbuild）。
+- `caihong-uefi/` 嵌套 clone 与 `GitHub仓库克隆/` 输出目录**已于 2026-12-23 删除**（前者公开仓可再克隆；后者为 QW 主机契约输出壳，主机呈交文件时自动重建空壳）。
+- 历史条目中的旧绝对路径 = 重组前布局快照，按日志忠实原则不改（旧→新对照表见工作区根 README.md）。
 - 本地 ADB：`C:\Users\ABC32\Downloads\tools\adb.exe`（1.0.41 / 36.0.0-13206524），采集时 `u:r:ksu:s0`、Enforcing、`ro.debuggable=0`、`ro.secure=1`、`ro.build.type=user`。
 
 ---
@@ -396,3 +398,9 @@
         - **W5（本提交）**：新建 `docs/ci.md`（6 个 workflow 清单：触发/runner/产物/保留期 + 依赖链 + 7 条政策 + 已移除记录）；`docs/README.md` how-to 索引加 CI 条目；本条。
         - **caihong-uefi 本地仓（`171968b`，仅本地未推送）**：按 Q5 删除 3 个陈旧 workflow 副本（build-acpi/build-simpleinit 与 release-repo 逐字节相同；build-uefi 副本差 1 行陈旧链接未跟进 archive 移动）。仅本地工作树整理——公开仓 caihong-uefi 未动未推（#74 ③ 政策）。
         - **信息库推送仍阻塞**：本壳 gh 未登录 + GCM 无有效凭据（网络/代理已通，错误为 `could not read Username`），待用户交互认证后重推（本地 main=`ccc3fd9`）。
+      76. **2026-12-23 工作区重组批（用户裁定：GitHub 有+少改→删、留独有；根目录=纯工作区非仓库克隆；分类用中文名）**：
+        - **结构**：工作区根 = 地图 README.md（非 git）；两仓迁入 `仓库/`（`caihong-woa`=原 release-repo；`caihong-woa-info` 工作树整体迁入，`.git` 随迁，搬迁本身无 git 提交）；本地独有数据分入 `未脱敏/`（原始采集+设备树原始.tar+live-fdt+设备树实时导出）、`回滚/`（sda GPT 备份=变砖钥匙）、`厂商/联想小新/`、`镜像/boot-dtb-20261220/`（boot_b.img+dtbo_b.img，用户裁定保留）、`工具/`（gdisk/parted/sgdisk/cgdisk/fixparts+winbuild+ref）。
+        - **删除**：`caihong-uefi/`（公开仓可再克隆；其本地未推提交 `171968b` 仅清陈旧副本，无价值损失）；`GitHub仓库克隆/` 全目录（Mu CI 产物 51 件=gh 可重下、`drivers/`+`scripts/pe/` 与仓库跟踪件逐字节重复、bootstrap/workflow-cleanup 2 备份使命已完成、`.tmp-rot` 临时件、308 张真机照片按用户 R1 全删——判读文本结论已在 §7 #69-#74、`.qoder-input-*` 主机暂存随壳删）；主机呈交文件时会自动重建输出壳。
+        - **引用手术（前向文件）**：fdtfacts.js×2、fadt-madt-audit.js×2、combined-boot-menu-plan L17/L63/L150、stage1a L3、boot-routes L157、gpu-multisystem-plan L15、input-device-analysis L223、stage4-gpu L9、stage3-install-boot-plan L16、lenovo 分析 L3、MASTER-PLAN L5/L79/L150、storage-guard README+bat、acpi-resource-map L12、gunyah-g3 L266、stage2-readonly-backup-plan L173、PROJECT-STATE §1.3；历史件（archive/、§7 历史条目、legacy 转录、stage2-prep iter 记录、verification-matrix run 记录）按日志忠实原则不改，旧→新对照表见工作区根 README.md。
+        - **info 仓**：gitw.sh 路径推导化（.git-cfg-empty 随仓迁移）、extract-stage1c-key-dt-nodes.ps1 输入路径更新、extract_qcom_dtbo.py 输入指向工作区 镜像/（输出保持跟踪位置 dtbo-entries/）、.gitignore 瘦身（迁出目录规则退役）、README「本地仅存目录」节重写为「工作区本地分类目录」、MANIFEST 重算自校验 0 不匹配。
+        - **伴随事实**：info 仓 `ccc3fd9` 本日推送成功（用户重签 fine-grained PAT 授权两仓后；gh 认证存 keyring）；git 网络配方=HTTPS_PROXY 127.0.0.1:7890 + http.sslBackend=openssl + HTTP/1.1（schannel 直连失败）。

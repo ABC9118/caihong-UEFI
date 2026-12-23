@@ -220,7 +220,7 @@ Device (TPL0) {
 | `stage1c-real-device-evidence.md`（本仓库 docs/） | 触摸/按键/USB/Pogo/SPMI 活体证据、地址、IRQ、GPIO |
 | `lenovo-tb710fu-package-analysis.md`（本仓库 docs/） | 触摸驱动移植情况（tb710touch → caihongtouch）、eUSB2 禁区、OpenUsbHost 等 |
 | `stage1c-cross-repo-audit.md` / `stage2-prep.md`（本仓库 docs/） | shawude SM8750 USB Host 强制方案、QSCRATCH 地址链、XHCI 结论 |
-| `fdt-20261220/live.fdt`（**本地仅存**，info 仓 gitignore，含序列号） | 本机 live DT：spi@a90000 / nt36532 / dwc3 / pogo_keyboard / gpio_keys |
+| `未脱敏/live-fdt-20261220/live.fdt`（**本地仅存**，工作区仓外，含序列号） | 本机 live DT：spi@a90000 / nt36532 / dwc3 / pogo_keyboard / gpio_keys |
 | `SharkyWoA/NovatekTouch`（GitHub） | NT36532E Windows 驱动 `GeniSpi.c`、`SmmuBypass.h`、TPL0 `_CRS` 模板 |
 | `SharkyWoA/NanosicKeyboard`（GitHub） | Pogo 键盘驱动参照（WN8030 + QTEE MiAuth，小米设备） |
 | `SharkyWoA/QcomPower` / `QcomUsb`（GitHub） | GPIO 按键 / DWC3 驱动参照 |

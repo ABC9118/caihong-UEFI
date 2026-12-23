@@ -9,7 +9,7 @@
 
 | 来源 | 用途 | 可信度 |
 |---|---|---|
-| 真机 `/proc/device-tree` 只读导出 `caihong-device-tree.tar` | DT 节点、`reg/interrupts/ranges`、保留内存、兼容串 | 高，来自当前运行系统 |
+| 真机 `/proc/device-tree` 只读导出 `caihong-device-tree.tar`（工作区 `未脱敏/设备树原始.tar`，仓外） | DT 节点、`reg/interrupts/ranges`、保留内存、兼容串 | 高，来自当前运行系统 |
 | `scripts/parse_device_tree.py` | 生成 `release-repo/acpi/resource-map.csv`、`memory-map.csv`、`acpi-resource-map-auto.md` | 可复现解析结果；二进制解码仍需人工复核 |
 | `evidence/63-uefi-acpi-resource-probe.txt` | 早期 ADB 只读探测、CPU/GIC/UFS/PCIe/CMA 原始输出 | 高，真机命令输出 |
 | `evidence/64-dt-live-crosscheck.txt` | `/proc/interrupts`、`/proc/iomem`、`/proc/cmdline` 与 DT 交叉验证 | 高，真机命令输出；序列号已脱敏 |

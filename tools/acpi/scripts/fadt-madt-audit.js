@@ -6,8 +6,8 @@ function u64(b,o){let lo=b[o]|(b[o+1]<<8)|(b[o+2]<<16)|(b[o+3]<<24);let hi=b[o+4
 function hex(n){return '0x'+(n>>>0).toString(16).toUpperCase().padStart(8,'0');}
 
 const ours = {
-  fadt: fs.readFileSync('C:/Users/ABC32/caihong-woa-readonly/release-repo/uefi/caihongPkg/AcpiTables/FADT.aml'),
-  madt: fs.readFileSync('C:/Users/ABC32/caihong-woa-readonly/release-repo/uefi/caihongPkg/AcpiTables/MADT.aml'),
+  fadt: fs.readFileSync('C:/Users/ABC32/caihong-woa-readonly/仓库/caihong-woa/uefi/caihongPkg/AcpiTables/FADT.aml'),
+  madt: fs.readFileSync('C:/Users/ABC32/caihong-woa-readonly/仓库/caihong-woa/uefi/caihongPkg/AcpiTables/MADT.aml'),
 };
 const g = {
   fadt: fs.readFileSync(process.env.TEMP + '/qwenwork/giulia/tables_FACP.aml'),

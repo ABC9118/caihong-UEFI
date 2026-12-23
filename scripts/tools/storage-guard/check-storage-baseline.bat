@@ -6,7 +6,7 @@ rem it against the stored backup, so a GPT rewrite (the rm9 accident) is caught 
 rem the device can be bricked. It writes nothing to the device.
 rem
 rem Backups are produced by ..\stage0-backup\01-fastboot-backup-critical.bat and kept in
-rem the untracked info workspace: sda-gpt-backup-20261220\  (sda-gpt.bin / sda-gpt-end.bin etc.)
+rem the workspace 回滚\ area: 回滚\sda-gpt-backup-20261220\  (sda-gpt.bin / sda-gpt-end.bin etc.)
 set "BAK=%~dp0backup"
 if not exist "%BAK%" mkdir "%BAK%"
 set "FAIL=0"

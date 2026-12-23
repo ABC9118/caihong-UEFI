@@ -1,6 +1,6 @@
 # stage 1A — SM8650（caihong）硬件清单与 DT 批量提取
 
-> 阶段 1A 收尾交付物（2026-12-19）。全部为**静态提取**：基础 DTB（`device-readonly/boot-dtb/boot_b.img` 内 base dtb，已策展为 `acpi/resource-map.csv` 8156 行）、8 个 DTBO 变体 entry（`dtbo-entries/entry-0..7.dtb`，每个 ~2600 节点的完整变体 DTB，含 QC `__local_fixups__` 元数据，用自写 Node FDT 解析器全量解析）、live 树快照（`evidence/26`）、模块列表（`evidence/13`）、属性缓存（`evidence/12`）、BT dump（`evidence/09`）、音频（`evidence/11/19/27`）。**不需要 adb**。
+> 阶段 1A 收尾交付物（2026-12-19）。全部为**静态提取**：基础 DTB（工作区 `镜像/boot-dtb-20261220/boot_b.img` 内 base dtb，已策展为 `acpi/resource-map.csv` 8156 行）、8 个 DTBO 变体 entry（`dtbo-entries/entry-0..7.dtb`，每个 ~2600 节点的完整变体 DTB，含 QC `__local_fixups__` 元数据，用自写 Node FDT 解析器全量解析）、live 树快照（`evidence/26`）、模块列表（`evidence/13`）、属性缓存（`evidence/12`）、BT dump（`evidence/09`）、音频（`evidence/11/19/27`）。**不需要 adb**。
 >
 > 证据状态标注（PROJECT-STATE.md §2.5）：
 > - **dt-live**：base DTB 或 live `/proc/device-tree` 直接解析确认
