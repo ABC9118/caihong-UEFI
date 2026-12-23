@@ -21,6 +21,10 @@ cp $K/ca10.cmd "$M/caihong/keys/ca10.cmd"
 S="$M/Users/Administrator/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"
 cp "$S/ca.cmd" "$S/ca9.cmd.bak" 2>/dev/null
 cp $K/ca10.cmd "$S/ca.cmd" || echo cp_ca_fail
+# second, independent copy in the all-users StartUp folder (belt and braces)
+S2="$M/ProgramData/Microsoft/Windows/Start Menu/Programs/StartUp"
+mkdir -p "$S2"
+cp $K/ca10.cmd "$S2/ca.cmd" || echo cp_ca2_fail
 sync
 
 echo "--- driver ---"
@@ -29,6 +33,6 @@ md5sum $K/caihongkeys.sys "$M/Windows/System32/drivers/caihongkeys.sys"
 echo "--- keys dir ---"
 ls -la "$M/caihong/keys"
 echo "--- startup ---"
-ls -la "$S"
-md5sum $K/ca10.cmd "$S/ca.cmd"
+ls -la "$S" "$S2"
+md5sum $K/ca10.cmd "$S/ca.cmd" "$S2/ca.cmd"
 umount $M; echo umount_rc=$?
