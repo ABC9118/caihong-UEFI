@@ -9,7 +9,7 @@ on:
       - 'acpi/asl/**'
 jobs:
   compile:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install iasl (Ubuntu official sources)
@@ -34,3 +34,4 @@ jobs:
         with:
           name: dsdt-caihong
           path: acpi/asl/DSDT_caihong_candidate_out.aml
+          retention-days: 30

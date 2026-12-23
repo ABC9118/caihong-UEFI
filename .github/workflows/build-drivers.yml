@@ -132,9 +132,10 @@ jobs:
       - name: Upload driver artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chprobe-arm64
+          name: probe-arm64
           path: scripts/stage3-drivers/probe/out/*
           if-no-files-found: error
+          retention-days: 30
 
       - name: Upload caihongtouch artifact
         uses: actions/upload-artifact@v4
@@ -142,6 +143,7 @@ jobs:
           name: caihongtouch-arm64
           path: scripts/stage3-drivers/touch/out/*
           if-no-files-found: error
+          retention-days: 30
 
       - name: Upload caihongprobe artifact
         uses: actions/upload-artifact@v4
@@ -149,6 +151,7 @@ jobs:
           name: caihongprobe-arm64
           path: scripts/stage3-drivers/hwprobe/out/*
           if-no-files-found: error
+          retention-days: 30
 
       - name: Upload caihongkeys artifact
         uses: actions/upload-artifact@v4
@@ -156,3 +159,4 @@ jobs:
           name: caihongkeys-arm64
           path: scripts/stage3-drivers/keys/out/*
           if-no-files-found: error
+          retention-days: 30
