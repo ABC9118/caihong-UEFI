@@ -41,7 +41,7 @@
 
 ## 5. 工作区布局（2026-12-23 重组后）
 
-工作区根 `C:\Users\ABC32\caihong-woa-readonly` = 纯工作区（非 git 仓），地图与旧→新路径对照见根 `README.md`：
+工作区根（本地 Windows 工作区，示例 `C:\Users\<you>\caihong-woa-readonly`）= 纯工作区（非 git 仓），地图与旧→新路径对照见根 `README.md`：
 
 - `仓库/caihong-woa` = 本仓（GitHub：`ABC9118/caihong-UEFI`；本地标签沿用旧名）；`仓库/caihong-woa-info` = 私有证据仓（GitHub：`ABC9118/caihong-info`，本地标签沿用旧名）。
 - `未脱敏/ 回滚/ 厂商/ 镜像/ 工具/` = 工作区根分类目录（仓外、本地独有，严禁入库）。
