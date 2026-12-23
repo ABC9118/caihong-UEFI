@@ -217,8 +217,26 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 | **M4** | 菜单里“设为默认”：Windows 裸写通道（首选）+ UEFI UFS 写（验证后择优） | 设备端改默认项，全程不接电脑、不装 app | |
 | **M5** | 易变资产（ACPI 覆盖表 / 菜单配置 / 证书）搬 ESP 文件；`boot.wim` 移出 | 改这些只拷文件重启 | |
 
-## 11. 回滚
+## 10.5 CI 首跑记录（2026-12-23，run `51270696732`，commit `2ed81a7`）
 
+13 步全绿，产物 zip 67.33 MiB（artifact `caihong-combined-boot-2ed81a7…`）。
+
+| 变体 | kernel_size | sha256（前 16） | 刷后预期 |
+|---|---|---|---|
+| `append` | 0x2811000 | `498f565ef2f1906a` | 与刷前完全等价的 Android（回归基线） |
+| `uefi-always` | 0x2812000 | `124bcf33b64c45c5` | 开机直进我们的 UEFI |
+| `default-android` | 0x2812000 | `6733297568275ae0` | 默认 Android；写请求页 target=1 → UEFI |
+| `default-uefi` | 0x2812000 | `d9a7bc9088daa077` | 默认 UEFI→Windows |
+
+请求页扇区统一 **73608**；选择器 blob **76 字节**，首字 `adr x8, #0`（自取 PC）。
+
+首跑踩掉并修好的 3 个真 bug（都已进仓，避免下次重复）：
+
+1. `GITHUB_TOKEN` 只给 `contents: read` → 跨 workflow 取 artifact 需 **`actions: read`**。
+2. Makefile 里 `CC ?= clang` 不生效：`CC` 是 make **内建变量**（值 `cc`），`?=` 见其“已定义”就跳过 → 用宿主 x86 gcc 编 aarch64。改为 `SEL_*` 命名 + **探针守卫**（编一个空函数再看 ELF `Machine`；注意 `clang -dumpmachine` 报的是宿主三元组，不能用它判交叉）。
+3. `ld.lld --image-base=0` 仍把 `_start` 放在 `0x10120` → `objcopy -O binary` 导出的 blob 开头不是代码。加显式 `selector.ld` 把 `.text` 钉在 0，并校验 `blob[0:4] == .text[0:4]`。
+
+## 11. 回滚
 1. **随时可回原厂**：`xz -dc vendor/boot/boot_b_stock.img.xz > boot_b_stock.img` → `fastboot flash boot_b boot_b_stock.img` → 期望 sha256 `e4890b8e…`（可再 `dd` 回读校验）。设备已解锁、两槽同镜像，所以只要 fastboot 通路在，boot 这一层不会丢系统。
 2. **若 `fastboot flash boot_b` 后 ABL 拒启（AVB 不放行）**：这是 M1 的主要风险。退路按序：
    a) 刷回原厂 boot_b，改走 **方案 B**（UEFI 放 `boot_a` + 切活动槽，原厂 `_b` 一动不动）；
