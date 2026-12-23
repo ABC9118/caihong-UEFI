@@ -24,8 +24,9 @@
  *
  * 运行环境：ABL 把 kernel 段整体加载到某基址后跳 Image 入口；Image 的 code1
  * 被改成 B 到本文件（krel = SEL_KREL）。原厂内核尚未执行 relocate_kernel，
- * 「基址 + krel」就是运行时真实地址；combine 原样嵌入 selector.bin，
- * 链接地址 == 槽内偏移，符号取地址即运行时相对量。
+ * 「基址 + krel」就是运行时真实地址。⚠️ 本镜像链接地址=0 但运行时被整体搬移：
+ * 取符号地址（adr）得到的是【运行时全地址】，与 base 叠加会双重基数（v4 血案）；
+ * 跨段引用一律用「符号差 = 链接期常数」或「self + 常数」两种安全式。
  *
  * 行为：
  *   target=0 / 请求页缺失或损坏 → 原厂 stext（Android），安全基线不变；
@@ -367,8 +368,13 @@ void selector_main(void)
 			inv == (target ^ 0xFFFFFFFFu));
 
 #if SEL_KEYS
-	{	/* keys 件到此分叉：两条支路都经 restore_sp_and_jump 原子收尾 */
-		uintptr_t tbl = base + (uintptr_t)chv_vectors;
+	{	/* keys 件到此分叉：两条支路都经 restore_sp_and_jump 原子收尾。
+		 * tbl 必须用【符号差】：本镜像链接地址=0 且运行时被整体搬移，
+		 * (uintptr_t)chv_vectors 经 adr 取到的是已重定位的运行时全地址
+		 * (L+0x2400800)，再叠加 base 即双重基数 → ldr 垃圾地址 → v4 件
+		 * 双 target 900E 的真凶（9f04cc9 反汇编实证）。
+		 * chv_vectors - &_start 是纯链接期常数，运行时不变量。 */
+		uintptr_t tbl = self + ((uintptr_t)chv_vectors - (uintptr_t)&_start);
 		if (to_uefi) {
 			arm_protection(tbl, x0, base + SHIM_KREL);
 			if (keys_escape_window())
