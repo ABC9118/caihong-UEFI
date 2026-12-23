@@ -69,17 +69,30 @@ jobs:
           if [ -f "$SRC/KernelFdtDxe.efi" ]; then
             cp "$SRC/KernelFdtDxe.efi" "$RUNNER_TEMP/out/KernelFdtDxe.efi"
           fi
+          # ELF intermediates (edk2 GenFw input, named .dll) keep full symbols:
+          # crash forensics via addr2line on ELR offsets. RELEASE GCC5 does not
+          # strip the .dll; GenFw strips them for the final .efi.
+          if [ -f "$SRC/SimpleInitMain.dll" ]; then
+            cp "$SRC/SimpleInitMain.dll" "$RUNNER_TEMP/out/SimpleInitMain.elf"
+          fi
+          if [ -f "$SRC/KernelFdtDxe.dll" ]; then
+            cp "$SRC/KernelFdtDxe.dll" "$RUNNER_TEMP/out/KernelFdtDxe.elf"
+          fi
           {
             echo "simple-init ref: ${{ github.event.inputs.ref }}"
             echo "edk2 ref: fff6d81270b57ee786ea18ad74f43149b9f03494"
             echo "size: $(stat -c %s "$RUNNER_TEMP/out/SimpleInitMain.efi")"
             sha256sum "$RUNNER_TEMP/out/SimpleInitMain.efi"
+            for elf in "$RUNNER_TEMP/out"/*.elf; do
+              [ -f "$elf" ] && sha256sum "$elf"
+            done
           } | tee "$RUNNER_TEMP/out/SimpleInitMain.sha256"
 
       - name: Summary
         run: |
           {
             echo "### SimpleInit AARCH64 build"
+            echo "- Forensics: symbolized ELF intermediates (SimpleInitMain.elf/KernelFdtDxe.elf) archived for crash addr2line (docs/菜单蓝图-2026-12-23.md R0)"
             echo '```'
             cat "$RUNNER_TEMP/out/SimpleInitMain.sha256"
             echo '```'
@@ -97,6 +110,7 @@ jobs:
             ${{ runner.temp }}/out/SimpleInitMain.efi
             ${{ runner.temp }}/out/SimpleInitMain.sha256
             ${{ runner.temp }}/out/KernelFdtDxe.efi
+            ${{ runner.temp }}/out/*.elf
           retention-days: 30
 
       - name: Upload build log (optional)
