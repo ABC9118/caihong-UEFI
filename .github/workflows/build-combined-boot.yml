@@ -147,6 +147,21 @@ jobs:
                OUT="${RUNNER_TEMP}/selout_nokeys" SEL_KEYS=0 \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
                SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
+      - name: Build write-probe diagnostic selector
+        run: |
+          eval "$(python3 - <<'PY'
+          import json
+          j = json.load(open('work/layout.json'))
+          print(f'REQ_KREL={j["req_page_file"] - 4096:#x}')
+          print(f'SEL_KREL={j["selector_file"] - 4096:#x}')
+          print(f'SHIM_KREL={j["shim_file"] - 4096:#x}')
+          print(f'ANDROID_STEXT={j["stext_krel"]:#x}')
+          PY
+          )"
+          make -C tools/combined-boot/selector \
+               OUT="${RUNNER_TEMP}/selout_probe" SEL_KEYS=0 SEL_PROBE=1 \
+               REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
+               SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
 
       - name: Assemble variants
         run: |
@@ -178,6 +193,13 @@ jobs:
             --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default uefi \
             --out out/caihong-combined-default-uefi-nokeys.img \
             --json-out out/caihong-combined-default-uefi-nokeys.json
+          # 写探针件：与 23a727e 可用 nokeys 唯一差异 = 一条 str 到槽内零区。
+          # 进 Windows => 本阶段可写，v3 死于 VBAR 劫持；900E => store 即死。
+          python3 tools/combined-boot/combine_caihong_boot.py request \
+            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
+            --selector "${RUNNER_TEMP}/selout_probe/selector.bin" --default uefi \
+            --out out/caihong-combined-probwrite.img \
+            --json-out out/caihong-combined-probwrite.json
           ls -l out/
           (cd out && sha256sum *.img > combined-boot.sha256 && cat combined-boot.sha256)
 
@@ -197,6 +219,7 @@ jobs:
             echo '| default-android | 跳选择器 | 默认 Android；写请求页 target=1 转 UEFI |'
             echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows；开机 3 秒内按住音量下/电源 = 本次回 Android |'
           echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题 |'
+          echo '| probwrite | 跳选择器（仅多一条 str） | 写探针：进 Windows => 可写、v3 死于 VBAR；900E => 本阶段 store 即死，选择器转无栈 asm |'
             echo ""
             echo "一次性刷写（需电脑）：\`fastboot flash boot_b caihong-combined-<变体>.img\`"
             echo ""

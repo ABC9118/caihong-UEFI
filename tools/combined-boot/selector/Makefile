@@ -24,10 +24,11 @@ SHIM_KREL     ?= 0x2410000
 ANDROID_STEXT ?= 0x1C3AFC4
 MAX_BYTES     ?= 65536
 SEL_KEYS      ?= 1
+SEL_PROBE     ?= 0
 
 DEFS = -DSEL_KREL=$(SEL_KREL)UL -DREQ_KREL=$(REQ_KREL)UL \
        -DSHIM_KREL=$(SHIM_KREL)UL -DANDROID_STEXT=$(ANDROID_STEXT)UL \
-       -DSEL_KEYS=$(SEL_KEYS)
+       -DSEL_KEYS=$(SEL_KEYS) -DSEL_PROBE=$(SEL_PROBE)
 
 # 裸机、无 PIC/GOT、只用通用寄存器、禁止非对齐访问（MMU 关闭态）。
 # 注意：clang/aarch64 不支持 -ffixed-xNN（run 51303428582 实测），所以

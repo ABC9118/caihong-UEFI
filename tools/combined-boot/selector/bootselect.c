@@ -63,6 +63,9 @@
 #ifndef SEL_KEYS
 #define SEL_KEYS 1                  /* 0 = 诊断变体：完全不碰 SPMI/计数器 */
 #endif
+#ifndef SEL_PROBE
+#define SEL_PROBE 0                 /* 1 = 写探针：与可用的无栈构建仅差一条 str */
+#endif
 
 static inline void jump(uintptr_t addr)
 {
@@ -191,6 +194,27 @@ static uint32_t keys_escape_window(void)
 static uint32_t keys_escape_window(void) { return 0; }
 #endif /* SEL_KEYS */
 
+#if SEL_PROBE
+/* v4 写探针（配 SEL_KEYS=0 构建 probwrite 诊断件）：23a727e 的 nokeys 已被
+ * 实测定点为「能进 Windows」，而 b84bec8 的三个变体全崩。v3 相对旧件的唯一
+ * 新增运行时行为 = ①两条 str（数据槽）②装 VBAR。default-android 与 UEFI
+ * 继承链无关也崩，把嫌疑压到「本阶段能不能写内存」上（MMU 只读映射或 XPU
+ * 锁）。本件与旧 88B nokeys 的唯一差异就是下面这一条 str 到槽内零区：
+ *   能进 Windows  => 写没问题，v3 死于 VBAR 劫持 → v4 修兜底/回存原 VBAR；
+ *   依旧 900E     => 此阶段任何 store 都致命 → 选择器全面转无栈手写 asm。
+ * 不立私有栈、不碰向量表、不写 VBAR。 */
+__attribute__((section(".text._start"))) __attribute__((naked)) void _start(void)
+{
+	__asm__ volatile(
+		"adr   x8, 0\n"
+		"mov   x1, x8\n"          /* selector_main 的 self，与 v3 桩一致 */
+		"mov   x9, #0x2000\n"
+		"add   x9, x8, x9\n"
+		"str   xzr, [x9]\n"       /* ← 全件唯一新增行为 */
+		"b     selector_main\n"
+	);
+}
+#else /* !SEL_PROBE：v3 正式桩 + 向量表 */
 /* ---- 异常向量（VBAR 指向，2KiB 对齐；当前 EL 的 8 项全部兜到 shim，
  * 即「窗口期任何异常 = 放弃逃逸、照常进 UEFI」；低 EL 项内核未启动、
  * 不可能命中，填 wfi 死循环只为卫生）。放在独立段 .text.vectors，
@@ -255,6 +279,7 @@ __attribute__((section(".text._start"))) __attribute__((naked)) void _start(void
 		"3:b     selector_main\n"
 	);
 }
+#endif /* SEL_PROBE */
 
 void selector_main(void)
 {
