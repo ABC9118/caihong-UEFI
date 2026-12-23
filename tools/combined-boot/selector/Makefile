@@ -15,6 +15,7 @@ SEL_LD      ?= ld.lld
 SEL_OBJCOPY ?= llvm-objcopy
 SEL_NM      ?= llvm-nm
 SEL_READELF ?= llvm-readelf
+SEL_OBJDUMP ?= llvm-objdump
 OUT         ?= build
 
 SEL_KREL      ?= 0x2400000
@@ -32,9 +33,9 @@ CFLAGS = -ffreestanding -fno-pic -fno-pie -fno-builtin -fno-common \
          -mgeneral-regs-only -mstrict-align -Os -Wall -Werror \
          --target=aarch64-none-elf
 
-# 只用 lld 稳定支持的选项：不加 --orphan-handling=error（.comment/.note 会被判孤儿
-# 而直接报错），也不加 --no-rosegment（objcopy -O binary 只导 PT_LOAD，与段属性无关）。
-LDFLAGS = -static --entry=_start --image-base=0 --build-id=none
+# 只用 lld 稳定支持的选项；关键是 -T 链接脚本把 .text 钉在 0（否则 lld 默认会把
+# _start 放在 0x10120 之类的位置，objcopy 出来的 blob 开头就不是代码）。
+LDFLAGS = -static --entry=_start --image-base=0 --build-id=none -T selector.ld
 
 OBJS = $(OUT)/bootselect.o
 BIN  = $(OUT)/selector.bin
@@ -63,10 +64,12 @@ $(OUT):
 $(OBJS): bootselect.c | $(OUT) guard
 	$(SEL_CC) $(CFLAGS) $(DEFS) -c $< -o $@
 
-$(BIN): $(OBJS) | guard
+$(BIN): $(OBJS) selector.ld | guard
 	$(SEL_LD) $(LDFLAGS) -o $(OUT)/selector.elf $(OBJS)
 	$(SEL_OBJCOPY) -O binary $(OUT)/selector.elf $@
 
+# 终极判据：blob 的头 4 字节必须等于 ELF 里 _start 处的机器码。
+# 只有「_start 在地址 0」且「objcopy 从 0 导出」同时成立才会相等。
 check: $(BIN)
 	@sz=$$(stat -c %s $(BIN)); \
 	echo "selector.bin = $$sz bytes (limit $(MAX_BYTES))"; \
@@ -74,8 +77,12 @@ check: $(BIN)
 	test $$((sz % 4)) -eq 0 || { echo "ERROR: 尺寸不是 4 的倍数"; exit 1; }; \
 	$(SEL_NM) $(OUT)/selector.elf | grep -q ' T _start' || { echo "ERROR: 缺 _start"; exit 1; }; \
 	base=$$($(SEL_NM) $(OUT)/selector.elf | awk '$$3=="_start"{print $$1}'); \
-	test "$$base" = "0000000000000000" || { echo "ERROR: _start 不在 blob 偏移 0（$$base）"; exit 1; }; \
-	echo "  _start @ blob 0  OK（自身用 adr 取 PC，链接地址无关）"
+	test "$$base" = "0000000000000000" || { echo "ERROR: _start 不在地址 0（$$base）"; exit 1; }; \
+	blob0=$$(od -An -tx4 -N4 $(BIN) | tr -d ' \n'); \
+	elf0=$$($(SEL_OBJDUMP) -d --start-address=0 --stop-address=4 $(OUT)/selector.elf | awk '/:/ {print $$2}'); \
+	echo "  blob[0:4]=$$blob0  elf@0=$$elf0"; \
+	test "$$blob0" = "$$elf0" || { echo "ERROR: blob 首字 != ELF _start 首字（导出偏移错位）"; exit 1; }; \
+	echo "  OK：blob 偏移 0 即 _start（自身用 adr 取 PC，链接地址无关）"
 
 clean:
 	rm -rf $(OUT)
