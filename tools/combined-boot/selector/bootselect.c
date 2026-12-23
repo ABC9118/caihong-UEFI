@@ -1,44 +1,43 @@
-/* caihong 合体 BOOT 选择器（M2-v3：私有栈 + SPMI 音量键逃逸窗口）
+/* caihong 合体 BOOT 选择器（M2-v4：逃逸窗限时武装 VBAR + 私有栈）
  *
- * v3 根因修复（2026-12-23 实测定案）：M2-v1/v2 双 900E 的真凶是【栈】，不是
- * SPMI——反汇编证实 keys 版入口第一条就是 sub sp/sp+#0x70 + 7×stp，先于
- * target 分支执行；而 ABL→内核交接态 SP 不可靠（原厂 head.S 与 M1.5 可用的
- * 76B 选择器、88B nokeys 版全部零栈访问，故只有 keys 版 target=0/1 双崩）。
- * v3 起 _start 为 naked 桩：先用自身 PC 在【选择器槽内零填充区】(self+0xFE00,
- * 位于代码与 64KiB 槽尾 shim 之间，img 已核验全零) 立私有栈，再按
- * CurrentEL 装 VBAR（异常表把一切当前 EL 异常兜到 shim = 放弃窗口进 UEFI），
- * 然后才进 C。兜底所需「ABL 的 x0 / shim 运行时地址」不用保留寄存器
- * （clang aarch64 不支持 -ffixed-xNN），而是写进向量表页 +0x880/+0x888
- * 数据槽，chv_abort_go 按表头恒偏移取回。
+ * 版本史（全部有真机实证背书）：
+ *   M1.5 (2ed81a73)：76B 手写 asm，无栈、不写内存、不碰 VBAR —— 双 target 可用。
+ *   M2-v1/v2 (79d24ad/b84bec8-keys)：入口 prologue 压 ABL 栈 → target=0/1 双 900E
+ *     （当时判为栈问题）。
+ *   M2-v3 (b84bec8)：加私有栈+数据槽+全程 VBAR 劫持 →【连 nokeys 都 900E】。
+ *   M2-v4-probe (fb2d690)：可用 nokeys 语义 + 仅一条 str → 实测正常进 Windows。
+ *     ⇒ 交接态【可以写内存】；v3 之死锁定在【全程劫持 VBAR】：BootShim/FD 的
+ *     SEC/PEI 在 CpuDxe 装自己的向量表之前继承了我们的表，其间任何
+ *     异常/中断 → chv_abort_go → 跳回 shim 重入 SEC → 死循环 → 看门狗 DLOAD
+ *     （default-android 的安卓支路也被劫持表殃及：FIQ/pending 异常在 ABL 交
+ *     接态本由 ABL 自己的表兜住，v3 把它们导进了我们的跳板）。
+ *
+ * v4 设计不变量：
+ *   1) VBAR 只在逃逸窗口那 ~3 秒内指向我们的表（keys 件 target=1 时）；
+ *      窗口结束/异常兜底【都先恢复原 VBAR 再跳】任何系统。
+ *   2) 私有栈只在 keys 件启用（C 帧需要）；跳 shim/stext 前恢复交接时原 SP
+ *      （probwrite 实测：沿用 ABL SP 直通 = 可用行为，恢复即回到该状态）。
+ *   3) 数据槽（chv_vectors+0x880..0x89F）由 .org 钉死偏移；arm/abort 按
+ *      表头恒定相对寻址，不依赖链接器函数排布。
+ *   4) SEL_KEYS=0 诊断件 = 旧 76B nokeys 语义逐条复刻（只多 mov x1），零写、
+ *      零 VBAR、零 SP 改动；SEL_PROBE=1 探针件再 +1 条 str。两件事各测各的。
  *
  * 运行环境：ABL 把 kernel 段整体加载到某基址后跳 Image 入口；Image 的 code1
- * 被改成 B 到本文件（krel = SEL_KREL）。此时 MMU 关闭、EL 由 ABL 决定，
- * 原厂内核尚未执行 relocate_kernel，所以「基址 + krel」就是运行时真实地址。
+ * 被改成 B 到本文件（krel = SEL_KREL）。原厂内核尚未执行 relocate_kernel，
+ * 「基址 + krel」就是运行时真实地址；combine 原样嵌入 selector.bin，
+ * 链接地址 == 槽内偏移，符号取地址即运行时相对量。
  *
- * 本版本行为：
- *   target=0（Android 默认）→ 立即跳原厂 stext，零延迟、不碰任何外设；
- *   target=1（UEFI 默认）  → 开一个 ~3 秒逃逸窗口：按住【音量下】或【电源】
- *                            ≥150ms → 本次改回 Android（不持久化——RAM 写了
- *                            重启即失，持久化默认项由 Android 侧 dd / 未来
- *                            EDK2 侧写分区完成）。窗口内无按键 → 照常进 UEFI。
- *   请求页缺失/损坏         → 一律 Android（安全基线不变）。
+ * 行为：
+ *   target=0 / 请求页缺失或损坏 → 原厂 stext（Android），安全基线不变；
+ *   target=1 → 逃逸窗口（~3s）：按住【音量下】或【电源】≥150ms → 本次改
+ *              Android（不持久化）；无按键/异常/超窗 → 照常 shim→UEFI。
  *
- * 按键读取配方 = uefi/caihongPkg/Drivers/CaiHongSpmiKeys（本设备活体验证：
- * ARB 可读、无 XPU fault、APID PON=533 GPIO6=559）：
- *   SPMI arb v2：ARB_CORE 0x0C400000 / ARB_CFG 0x0C42D000 / ARB_OBS 0x0C440000
- *   APID 搜索：CORE+0x2000+4*I 的 ((map>>8)&0xFFF)==PPID 且 CFG+4*I owner==0
- *   读一字节：OBS+0x20*A 写命令 (1<<27)|((addr&0xFF)<<4)，+8 bit0 done/1-3 err，
- *   数据 +0x18。PMK8550 PON PPID 0x013 RT_STS 0x1310（bit7 电源/bit6 RESIN=音量上）；
- *   PM8550 GPIO6 PPID 0x18D RT_STS 0x8D10（bit0 低有效=音量下）。零 PMIC 写。
- *
- * 风险与纪律（为什么只在 target=1 时才探 SPMI）：
- *   - 若该物理区间在此阶段被 XPU 拒绝，外部同步异常无法在裸机里捕获。
- *     把风险面限制在「本来就会进我们 UEFI」的那次开机：最坏结果由
- *     Android 侧写 target=0 或重刷 default-android 恢复，永不影响安卓支路。
- *   - 时间上界三重：CNTVCT 3 秒截止 + 30000 次轮询硬顶（计数器冻结时兜底）
- *     + SPMI 自忙等 400 次短转（正常事务几十 us）。任何探测失败只回退默认，
- *     不存在无界循环。
- *   - 位置无关：所有地址由 adr 取自身 PC 再减 SEL_KREL 得到基址，链接地址任意。
+ * 按键配方 = uefi/caihongPkg/Drivers/CaiHongSpmiKeys（活体验证）：
+ *   ARB_CORE 0x0C400000 / ARB_CFG 0x0C42D000 / ARB_OBS 0x0C440000；
+ *   APID 搜 (CORE+0x2000+4*I>>8)&0xFFF==PPID 且 CFG+4*I owner==0；
+ *   读一字节：OBS+0x20*A 写命令 (1<<27)|((addr&0xFF)<<4)，+8 bit0 done，
+ *   数据 +0x18；PMK8550 PON 0x013 RT_STS 0x1310（bit7 电源/bit6 RESIN）；
+ *   PM8550 GPIO6 0x18D RT_STS 0x8D10 bit0 低有效=音量下。零 PMIC 写。
  *
  * SPDX 与上游无关，本工程原创。
  */
@@ -61,10 +60,10 @@
 #define ANDROID_STEXT 0x1C3AFC4UL   /* 原厂 Image code1 的原始目标 */
 #endif
 #ifndef SEL_KEYS
-#define SEL_KEYS 1                  /* 0 = 诊断变体：完全不碰 SPMI/计数器 */
+#define SEL_KEYS 1                  /* 0 = 诊断件：旧 76B nokeys 语义复刻 */
 #endif
 #ifndef SEL_PROBE
-#define SEL_PROBE 0                 /* 1 = 写探针：与可用的无栈构建仅差一条 str */
+#define SEL_PROBE 0                 /* 1 = 写探针（须配 SEL_KEYS=0）：+1 str */
 #endif
 
 static inline void jump(uintptr_t addr)
@@ -91,8 +90,6 @@ static inline void jump(uintptr_t addr)
 #define HOLD_MIN       3U             /* 连续 3 次读到按下 ≈150ms+ */
 #define SPMI_SPIN      400U           /* 单事务自忙等上限 */
 
-/* 通用计数器：ARMv8 必存在，CNTVCT/CNTFRQ_EL0 读取不陷入（ABL 已使能 EL1）。
- * 冻结/异常由 WINDOW_ITERS 兜底，不做任何定时器使能写。 */
 static inline uint32_t mmio32(uintptr_t addr)
 {
 	return *(volatile const uint32_t *)addr;
@@ -103,9 +100,7 @@ static inline void mmio32_w(uintptr_t addr, uint32_t val)
 	*(volatile uint32_t *)addr = val;
 }
 
-/* observer 通道一字节 EXT_READL —— 与活体验证的 CaiHongSpmiKeys
- * ChKeysReadByte 逐条同序：只写 +0 命令字（+4 是保留字段，v1 在此写 0
- * 疑似打死 SPMI 状态机 → 合体 M2-v1 首测 default-uefi 掉 900E），
+/* observer 通道一字节 EXT_READL：只写 +0 命令字（+4 保留字段绝不碰），
  * 轮询 +8，读 +0x18。返回 0 成功，-1 事务错，-2 超时。 */
 static int spmi_read_byte(uint32_t apid, uint32_t addr, uint8_t *out)
 {
@@ -119,7 +114,6 @@ static int spmi_read_byte(uint32_t apid, uint32_t addr, uint8_t *out)
 			*out = (uint8_t)(mmio32(ch + 0x18) & 0xFFu);
 			return 0;
 		}
-		/* 自忙等；此阶段未必有可用延时，循环本身即延时 */
 		for (volatile uint32_t d = 0; d < 60u; ++d)
 			;
 	}
@@ -147,6 +141,7 @@ static uint32_t spmi_find_apid(uint32_t ppid)
  * 逃逸窗口：poll PON/GPIO6 RT_STS，返回 KEY_POWER|KEY_VOL_DOWN 中按满
  * HOLD_MIN 次者；任何前置失败（ARB 不可读/APID 缺/事务连错）提前收工返回 0。
  * 音量上（RESIN）刻意不算逃逸——保留给 M3 图形菜单的方向键。
+ * 【只在 VBAR 已武装、私有栈已立好时被调用】。
  */
 static uint32_t keys_escape_window(void)
 {
@@ -190,39 +185,13 @@ static uint32_t keys_escape_window(void)
 	}
 	return 0;
 }
-#else  /* SEL_KEYS == 0：诊断变体，不碰任何外设/系统寄存器 */
-static uint32_t keys_escape_window(void) { return 0; }
-#endif /* SEL_KEYS */
 
-#if SEL_PROBE
-/* v4 写探针（配 SEL_KEYS=0 构建 probwrite 诊断件）：23a727e 的 nokeys 已被
- * 实测定点为「能进 Windows」，而 b84bec8 的三个变体全崩。v3 相对旧件的唯一
- * 新增运行时行为 = ①两条 str（数据槽）②装 VBAR。default-android 与 UEFI
- * 继承链无关也崩，把嫌疑压到「本阶段能不能写内存」上（MMU 只读映射或 XPU
- * 锁）。本件与旧 88B nokeys 的唯一差异就是下面这一条 str 到槽内零区：
- *   能进 Windows  => 写没问题，v3 死于 VBAR 劫持 → v4 修兜底/回存原 VBAR；
- *   依旧 900E     => 此阶段任何 store 都致命 → 选择器全面转无栈手写 asm。
- * 不立私有栈、不碰向量表、不写 VBAR。 */
-__attribute__((section(".text._start"))) __attribute__((naked)) void _start(void)
-{
-	__asm__ volatile(
-		"adr   x8, 0\n"
-		"mov   x1, x8\n"          /* selector_main 的 self，与 v3 桩一致 */
-		"mov   x9, #0x2000\n"
-		"add   x9, x8, x9\n"
-		"str   xzr, [x9]\n"       /* ← 全件唯一新增行为 */
-		"b     selector_main\n"
-	);
-}
-#else /* !SEL_PROBE：v3 正式桩 + 向量表 */
-/* ---- 异常向量（VBAR 指向，2KiB 对齐；当前 EL 的 8 项全部兜到 shim，
- * 即「窗口期任何异常 = 放弃逃逸、照常进 UEFI」；低 EL 项内核未启动、
- * 不可能命中，填 wfi 死循环只为卫生）。放在独立段 .text.vectors，
- * selector.ld 的 *(.text .text.*) 收到输出 .text，lld 按 sh_addralign
- * 自动留填充；objcopy 导出后仍在 64KiB 槽内。 ---- */
+/* ---- 异常向量（arm 期才生效；当前 EL 8 项 → 全量恢复后跳 shim；
+ * 低 EL 项内核未启动不可能命中，wfi 兜卫生）。.org 钉死数据槽偏移。 ---- */
 __asm__(
 	".section .text.vectors, \"ax\"\n"
 	".balign 2048\n"
+	".globl chv_vectors\n"
 "chv_vectors:\n"
 	"b chv_abort_go\n"  ".balign 0x80\n"   /* S  cur EL, SP_EL0 */
 	"b chv_abort_go\n"  ".balign 0x80\n"   /* I  cur EL */
@@ -240,46 +209,140 @@ __asm__(
 	"b chv_halt\n"      ".balign 0x80\n"
 	"b chv_halt\n"      ".balign 0x80\n"
 	"b chv_halt\n"      ".balign 0x80\n"
-/* 距表头恒 0x800（16×0x80 项）；数据槽 +0x880/+0x888 由入口桩写入。 */
-"chv_abort_go:\n"
+"chv_abort_go:\n"                          /* 表头+0x800，处理器上限 0x880 */
 	"adr x8, chv_abort_go\n"
-	"sub x8, x8, #0x800\n"       /* → chv_vectors（2KiB 对齐表头） */
-	"ldr x0, [x8, #0x880]\n"     /* ABL 交接 x0 */
-	"ldr x8, [x8, #0x888]\n"     /* shim 运行时地址 */
-	"br  x8\n"
+	"sub x8, x8, #0x800\n"         /* → chv_vectors */
+	"add x8, x8, #0x880\n"         /* ldp imm7 只有 ±512B，必须先加基偏移 */
+	"ldp x9, x10, [x8]\n"          /* x9=ABL x0, x10=shim 运行时地址 */
+	"ldp x11, x12, [x8, #16]\n"    /* x11=原 VBAR, x12=原 SP */
+	"mrs x8, CurrentEL\n"
+	"cmp x8, #4\n"
+	"b.eq 1f\n"
+	"b.lo 2f\n"
+	"msr vbar_el3, x11\n"
+	"b 3f\n"
+	"1:msr vbar_el2, x11\n"
+	"b 3f\n"
+	"2:msr vbar_el1, x11\n"
+	"3:mov sp, x12\n"
+	"mov x0, x9\n"
+	"br  x10\n"
 "chv_halt:\n"
 	"1: wfi\n"
 	"	b 1b\n"
+	".org chv_vectors + 0x880\n"
+	".skip 0x20\n"                 /* 数据槽：880 X0 / 888 SHIM / 890 VBAR / 898 SP */
 	".previous\n"
 );
+#endif /* SEL_KEYS */
 
-/* naked 入口桩：顺序敏感，全程不压栈。独立段名让 selector.ld 第一行
- * 保证它在 blob 偏移 0（不赌编译器对同一 .text 里的函数排布）。 */
+/* 入口桩。keys 件：存原 SP → 立私有栈 → 传 self；nokeys/probe 件：
+ * 只传 self（与 23a727e/旧 76B 语义逐条一致，零 SP/零 VBAR）。 */
+#if SEL_PROBE
 __attribute__((section(".text._start"))) __attribute__((naked)) void _start(void)
 {
 	__asm__ volatile(
-		"adr   x8, 0\n"          /* self = 槽运行时基址（_start 钉在偏移 0） */
-		"mov   x9, #0xFE00\n"
-		"add   sp, x8, x9\n"      /* 私有栈顶：槽内零区，shim(self+0x10000) 之下 */
-		"mov   x1, x8\n"          /* selector_main 从 x1 拿 self */
-		"adr   x10, chv_vectors\n"
-		"str   x0, [x10, #0x880]\n" /* 数据槽：ABL 交接 x0（clang 不支持 -ffixed，见 Makefile） */
-		"mov   x9, #0x10000\n"
-		"add   x11, x8, x9\n"
-		"str   x11, [x10, #0x888]\n"/* 数据槽：shim 运行时地址（abort 兜底目标） */
-		"mrs   x11, CurrentEL\n"
-		"cmp   x11, #4\n"
-		"b.eq  1f\n"               /* EL2 */
-		"b.lo  2f\n"               /* EL1 */
-		"msr   vbar_el3, x10\n"
-		"b     3f\n"
-		"1:msr   vbar_el2, x10\n"
-		"b     3f\n"
-		"2:msr   vbar_el1, x10\n"
-		"3:b     selector_main\n"
+		"adr   x8, 0\n"
+		"mov   x1, x8\n"
+		"mov   x9, #0x2000\n"
+		"add   x9, x8, x9\n"
+		"str   xzr, [x9]\n"       /* 探针：唯一新增行为 */
+		"b     selector_main\n"
 	);
 }
-#endif /* SEL_PROBE */
+#elif SEL_KEYS
+__attribute__((section(".text._start"))) __attribute__((naked)) void _start(void)
+{
+	__asm__ volatile(
+		"adr   x8, 0\n"
+		"adr   x10, chv_vectors\n"
+		"mov   x9, sp\n"
+		"str   x9, [x10, #0x898]\n"/* 存交接态原 SP（写已被 probwrite 证实可行） */
+		"mov   x1, x8\n"           /* selector_main 的 self */
+		"mov   x9, #0xFE00\n"
+		"add   sp, x8, x9\n"       /* 私有栈顶：槽内零区，shim 之下 */
+		"b     selector_main\n"
+	);
+}
+#else
+__attribute__((section(".text._start"))) __attribute__((naked)) void _start(void)
+{
+	__asm__ volatile(
+		"adr   x8, 0\n"
+		"mov   x1, x8\n"
+		"b     selector_main\n"
+	);
+}
+#endif
+
+#if SEL_KEYS
+extern const unsigned char chv_vectors[]; /* 链接地址 == 槽内偏移（combine 原样嵌入） */
+
+/* 武装：存 ABL x0 / shim 地址 / 原 VBAR，然后才把 VBAR 指到我们的表。 */
+static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
+{
+	__asm__ volatile(
+		"mrs x9, CurrentEL\n"
+		"cmp x9, #4\n"
+		"b.eq 1f\n"
+		"b.lo 2f\n"
+		"mrs x10, vbar_el3\n"
+		"b 3f\n"
+		"1:mrs x10, vbar_el2\n"
+		"b 3f\n"
+		"2:mrs x10, vbar_el1\n"
+		"3:mov x11, %0\n"          /* stp 立即数只有 ±512B → 先挪基址 */
+		"add x11, x11, #0x880\n"
+		"stp %1, %2, [x11]\n"
+		"str x10, [x11, #16]\n"    /* 0x890 原 VBAR */
+		"cmp x9, #4\n"
+		"b.eq 4f\n"
+		"b.lo 5f\n"
+		"msr vbar_el3, %0\n"
+		"b 6f\n"
+		"4:msr vbar_el2, %0\n"
+		"b 6f\n"
+		"5:msr vbar_el1, %0\n"
+		"6:\n"
+		:
+		: "r"(tbl), "r"(ablx0), "r"(shim)
+		: "x9", "x10", "memory");
+}
+
+/* 解除武装：恢复原 VBAR（正常走完窗口的路径）。 */
+static inline void disarm_protection(uintptr_t tbl)
+{
+	__asm__ volatile(
+		"ldr x10, [%0, #0x890]\n"
+		"mrs x9, CurrentEL\n"
+		"cmp x9, #4\n"
+		"b.eq 1f\n"
+		"b.lo 2f\n"
+		"msr vbar_el3, x10\n"
+		"b 3f\n"
+		"1:msr vbar_el2, x10\n"
+		"b 3f\n"
+		"2:msr vbar_el1, x10\n"
+		"3:\n"
+		:
+		: "r"(tbl)
+		: "x9", "x10", "memory");
+}
+
+/* 恢复交接态原 SP 并立即跳走：恢复之后到目标入口之间【零指令、零访存】，
+ * 彻底杜绝编译器在旧 SP 语境下再写栈。 */
+static inline void restore_sp_and_jump(uintptr_t tbl, uintptr_t target)
+{
+	__asm__ volatile(
+		"ldr x9, [%0, #0x898]\n"
+		"mov sp, x9\n"
+		"br  %1\n"
+		:
+		: "r"(tbl), "r"(target)
+		: "memory");
+	__builtin_unreachable();
+}
+#endif /* SEL_KEYS */
 
 void selector_main(void)
 {
@@ -300,10 +363,24 @@ void selector_main(void)
 	int to_uefi = (magic == REQ_MAGIC && target == TARGET_UEFI &&
 			inv == (target ^ 0xFFFFFFFFu));
 
-	if (to_uefi && keys_escape_window()) {
-		/* 本次覆盖回 Android；不重刷、不持久化 */
-		to_uefi = 0;
+#if SEL_KEYS
+	{	/* keys 件到此分叉：两条支路都经 restore_sp_and_jump 原子收尾 */
+		uintptr_t tbl = base + (uintptr_t)chv_vectors;
+		if (to_uefi) {
+			arm_protection(tbl, x0, base + SHIM_KREL);
+			if (keys_escape_window())
+				to_uefi = 0;   /* 本次覆盖回 Android；不重刷、不持久化 */
+			disarm_protection(tbl);
+		}
+		if (to_uefi) {
+			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
+			restore_sp_and_jump(tbl, base + SHIM_KREL);
+		}
+		__asm__ volatile("mov x0, xzr\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
+				 :: : "x0", "x1", "x2", "x3");
+		restore_sp_and_jump(tbl, base + ANDROID_STEXT);
 	}
+#endif
 
 	if (to_uefi) {
 		__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
