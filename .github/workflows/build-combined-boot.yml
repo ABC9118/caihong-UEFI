@@ -116,7 +116,7 @@ jobs:
             --stock work/boot_b_stock.img --fd "$FD" --json-out work/layout.json
           cat work/layout.json
 
-      - name: Build request-page selector
+      - name: Compute selector layout constants (from M0 layout.json)
         run: |
           eval "$(python3 - <<'PY'
           import json
@@ -128,36 +128,25 @@ jobs:
           PY
           )"
           echo "selector layout: REQ=$REQ_KREL SEL=$SEL_KREL SHIM=$SHIM_KREL ANDROID=$ANDROID_STEXT"
+          echo "REQ_KREL=$REQ_KREL" >> "$GITHUB_ENV"
+          echo "SEL_KREL=$SEL_KREL" >> "$GITHUB_ENV"
+          echo "SHIM_KREL=$SHIM_KREL" >> "$GITHUB_ENV"
+          echo "ANDROID_STEXT=$ANDROID_STEXT" >> "$GITHUB_ENV"
+
+      - name: Build request-page selector
+        run: |
           make -C tools/combined-boot/selector \
                OUT="${RUNNER_TEMP}/selout" \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
                SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
       - name: Build no-keys diagnostic selector
         run: |
-          eval "$(python3 - <<'PY'
-          import json
-          j = json.load(open('work/layout.json'))
-          print(f'REQ_KREL={j["req_page_file"] - 4096:#x}')
-          print(f'SEL_KREL={j["selector_file"] - 4096:#x}')
-          print(f'SHIM_KREL={j["shim_file"] - 4096:#x}')
-          print(f'ANDROID_STEXT={j["stext_krel"]:#x}')
-          PY
-          )"
           make -C tools/combined-boot/selector \
                OUT="${RUNNER_TEMP}/selout_nokeys" SEL_KEYS=0 \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
                SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
       - name: Build write-probe diagnostic selector
         run: |
-          eval "$(python3 - <<'PY'
-          import json
-          j = json.load(open('work/layout.json'))
-          print(f'REQ_KREL={j["req_page_file"] - 4096:#x}')
-          print(f'SEL_KREL={j["selector_file"] - 4096:#x}')
-          print(f'SHIM_KREL={j["shim_file"] - 4096:#x}')
-          print(f'ANDROID_STEXT={j["stext_krel"]:#x}')
-          PY
-          )"
           make -C tools/combined-boot/selector \
                OUT="${RUNNER_TEMP}/selout_probe" SEL_KEYS=0 SEL_PROBE=1 \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \

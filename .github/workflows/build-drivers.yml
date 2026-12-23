@@ -36,7 +36,7 @@ jobs:
           Get-ChildItem "$w10\Include" -Directory | ForEach-Object { $_.Name }
           exit 1
 
-      - name: Build chprobe (KMDF ARM64)
+      - name: Build probe (KMDF ARM64)
         shell: cmd
         working-directory: scripts\stage3-drivers\probe
         run: |
@@ -52,19 +52,9 @@ jobs:
         shell: pwsh
         working-directory: scripts\stage3-drivers\touch
         run: |
-          if (-not (Test-Path out\caihongtouch.sys)) { throw "caihongtouch.sys not built" }
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-touch-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
-          Export-Certificate -Cert $cert -FilePath out\caihongtouch-test.cer -Force | Out-Null
-          $sig = Set-AuthenticodeSignature -FilePath out\caihongtouch.sys -Certificate $cert -HashAlgorithm SHA256
-          Write-Host "sys sign: $($sig.Status)"
-          New-Item -ItemType Directory -Force pkg | Out-Null
-          Copy-Item out\caihongtouch.sys, caihongtouch.inf pkg\ -Force
-          New-FileCatalog -Path pkg -CatalogFilePath pkg\caihongtouch.cat -CatalogVersion 2 | Out-Null
-          $sig2 = Set-AuthenticodeSignature -FilePath pkg\caihongtouch.cat -Certificate $cert -HashAlgorithm SHA256
-          Write-Host "cat sign: $($sig2.Status)"
-          Copy-Item pkg\caihongtouch.cat out\ -Force
-          Copy-Item install-touch.ps1, touch-install.cmd out\ -Force
-          Write-Host '--- out ---'; Get-ChildItem out
+          & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-touch-test' `
+            -SignFiles 'caihongtouch.sys' -Inf 'caihongtouch.inf' `
+            -ExtraCopy 'install-touch.ps1,touch-install.cmd'
 
       - name: Build caihongprobe (read-only register probe, ARM64)
         shell: cmd
@@ -76,17 +66,8 @@ jobs:
         shell: pwsh
         working-directory: scripts\stage3-drivers\hwprobe
         run: |
-          if (-not (Test-Path out\caihongprobe.sys)) { throw "caihongprobe.sys not built" }
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-touch-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
-          Export-Certificate -Cert $cert -FilePath out\caihongprobe-test.cer -Force | Out-Null
-          Set-AuthenticodeSignature -FilePath out\caihongprobe.sys -Certificate $cert -HashAlgorithm SHA256 | Out-Null
-          New-Item -ItemType Directory -Force pkg | Out-Null
-          Copy-Item out\caihongprobe.sys, caihongprobe.inf pkg\ -Force
-          New-FileCatalog -Path pkg -CatalogFilePath pkg\caihongprobe.cat -CatalogVersion 2 | Out-Null
-          Set-AuthenticodeSignature -FilePath pkg\caihongprobe.cat -Certificate $cert -HashAlgorithm SHA256 | Out-Null
-          Copy-Item pkg\caihongprobe.cat out\ -Force
-          Write-Host '--- out ---'; Get-ChildItem out
-          exit 0
+          & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-touch-test' `
+            -SignFiles 'caihongprobe.sys' -Inf 'caihongprobe.inf'
 
       - name: Build caihongkeys (read-only SPMI key driver, ARM64)
         shell: cmd
@@ -106,15 +87,9 @@ jobs:
         shell: pwsh
         working-directory: scripts\stage3-drivers\keys
         run: |
-          if (-not (Test-Path out\caihongkeys.sys)) { throw "caihongkeys.sys not built" }
-          if (-not (Test-Path out\caihongkeys.exe)) { throw "caihongkeys.exe not built" }
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-keys-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
-          Export-Certificate -Cert $cert -FilePath out\caihongkeys-test.cer -Force | Out-Null
-          $s1 = Set-AuthenticodeSignature -FilePath out\caihongkeys.sys -Certificate $cert -HashAlgorithm SHA256
-          $s2 = Set-AuthenticodeSignature -FilePath out\caihongkeys.exe -Certificate $cert -HashAlgorithm SHA256
-          Write-Host "sign sys=$($s1.Status) exe=$($s2.Status)"
-          Copy-Item caihongkeys.ini, ca10.cmd, putkeys.sh, getkeys.sh out\ -Force
-          Write-Host '--- out ---'; Get-ChildItem out
+          & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-keys-test' `
+            -SignFiles 'caihongkeys.sys,caihongkeys.exe' `
+            -ExtraCopy 'caihongkeys.ini,ca10.cmd,putkeys.sh,getkeys.sh'
 
       - name: Package driver
         shell: pwsh
