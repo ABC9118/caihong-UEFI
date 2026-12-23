@@ -54,24 +54,12 @@ DefinitionBlock ("", "SSDT", 2, "CAIHNG", "INPUT", 0x00000001)
             })
         }
 
-        // SPI controller (QUPv3_1 SE, spi@a90000) hosting the Novatek NT36532 touch.
-        // Real caihong DT: reg 0x00A90000/0x4000, GIC SPI 0x165 (357) level-high.
-        // ACPI Interrupt() carries the GIC INTID = DT SPI + 32 = 0x185 (389)
-        // (same convention as Lenovo DSDT: e.g. its GPU MDSS IRQ 0x73 = DT 83 + 32).
-        Device (SPI4)
-        {
-            Name (_HID, "QCOM8054")
-            Name (_UID, 0x04)
-            Name (_CCA, One)
-            Name (_CRS, ResourceTemplate ()
-            {
-                Memory32Fixed (ReadWrite, 0x00A90000, 0x00004000)
-                Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive, ,, )
-                {
-                    0x00000185
-                }
-            })
-        }
+        // NOTE: the QCOM8054 placeholder SPI4 node (spi@a90000) was removed here.
+        // It declared the same Memory32Fixed(0xA90000,0x4000) + Interrupt(0x185) as
+        // TSC1 below, so Windows PnP refused to start TSC1 with Code 12 /
+        // STATUS_CONFLICTING_ADDRESSES (0xC0000018, observed 2026-12-22).
+        // The touch driver maps SE4 itself (it needs no QCOM SPI class driver), so
+        // TSC1 is now the only owner of SE4's window and GIC SPI 357 (INTID 0x185).
 
         // Novatek NT36532 touch (caihong): root-enumerated ACPI device, _HID "NVT36532"
         // = the ID the reference tb710touch.sys binds (ACPI\NVT36532).

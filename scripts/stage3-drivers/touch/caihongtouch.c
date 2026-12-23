@@ -19,6 +19,14 @@
 #define TLMM_GPIO161_PHYS  0x0F1A1000ULL
 #define TLMM_GPIO162_PHYS  0x0F1A2000ULL
 
+/* SM8650 (pineapple) QUP1 SE4 bring-up resources - caihong UEFI never touches SE4 */
+#define GCC_PHYS           0x00100000ULL
+#define GCC_MAP_SIZE       0x00054000u   /* covers 0x52020 (gpll0) and 0x183c8 (s4 rcg) */
+#define TLMM_SPI48_PHYS    0x0F030000ULL /* GPIO48..51 = qup1_se4 MISO/MOSI/CLK/CS */
+#define SMMU_PHYS          0x15000000ULL
+#define SMMU_MAP_SIZE      0x000D0000u
+#define SE4_SMMU_SID       0x00A3u
+
 #define DMA_ALLOC_SIZE     8192u
 #define DMA_TX_OFF         0u
 #define DMA_RX_OFF         4096u
@@ -191,6 +199,9 @@ typedef struct _TOUCH_DEV_EXT {
     PUCHAR         SeBase;
     PUCHAR         Gpio161Base;
     PUCHAR         Gpio162Base;
+    PUCHAR         GccBase;
+    PUCHAR         TlmmSpiBase;
+    PUCHAR         SmmuBase;
     PUCHAR         DmaVa;
     ULONG          DmaPa;
 
@@ -1049,6 +1060,195 @@ static VOID TouchThread(PVOID Ctx) {
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
+/* ============================================================================
+ * SM8650 SE4 bring-up (clocks, pin mux, SMMU bypass)
+ *
+ * tb710touch assumed the Lenovo UEFI had already powered SE4 (GCC clock vote,
+ * TLMM pin mux, SMMU identity). caihong's UEFI never touches SE4, so the
+ * Windows driver does it here. Register values are SM8650's (Linux mainline
+ * gcc-sm8650.c / pinctrl-sm8650.c), the write sequence mirrors what
+ * SharkyWoA/NovatekTouch does on SM8550 (sheng) from Windows:
+ *   GCC vote reg 0x52008: core_2x bit18, core bit19, m_ahb bit20, s_ahb bit21, s4 bit26
+ *   halt regs (bit31 = CLK_OFF): 0x23154 0x23144 0x2313c 0x23140 0x183bc
+ *   GPLL0 enable 0x52020 bit0
+ *   SE4 RCG cmd_rcgr 0x183c8, CFG +4: src 0 = BI_TCXO (19.2 MHz), div 1 -> 19.2 MHz sclk
+ *     (SeReinit divides it by 2 -> 9.6 MHz SPI, as on tb710)
+ *   TLMM GPIO48..51: func 1 (qup1_se4), 6 mA (code 2), no pull -> 0x84
+ *   apps-SMMU @0x15000000: SID 0xA3 -> shared bypass context bank (last bank)
+ * ========================================================================== */
+#define GCC_GPLL0_EN       0x52020u
+#define GCC_QUP1_VOTE      0x52008u
+#define GCC_QUP1_VOTE_BITS 0x043C0000u   /* bit18|19|20|21|26 */
+#define GCC_S4_RCG         0x183C8u
+
+static const ULONG g_GccHaltRegs[5] = { 0x23154u, 0x23144u, 0x2313Cu, 0x23140u, 0x183BCu };
+
+static ULONG GccRd(PTOUCH_DEV_EXT E, ULONG off) {
+    return ReadReg32((volatile ULONG *)(E->GccBase + off));
+}
+static VOID GccWr(PTOUCH_DEV_EXT E, ULONG off, ULONG v) {
+    WriteReg32((volatile ULONG *)(E->GccBase + off), v);
+}
+
+static BOOLEAN TouchBringUpSe4(PTOUCH_DEV_EXT E) {
+    PHYSICAL_ADDRESS pa;
+    ULONG t, i, vote, cmd, cfg;
+    BOOLEAN clkOk = FALSE;
+
+    if (E->GccBase == NULL) {
+        pa.QuadPart = (LONGLONG)GCC_PHYS;
+        E->GccBase = (PUCHAR)MmMapIoSpaceEx(pa, GCC_MAP_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
+    }
+    if (E->TlmmSpiBase == NULL) {
+        pa.QuadPart = (LONGLONG)TLMM_SPI48_PHYS;
+        E->TlmmSpiBase = (PUCHAR)MmMapIoSpaceEx(pa, 0x4000u, PAGE_READWRITE | PAGE_NOCACHE);
+    }
+    if (E->GccBase == NULL || E->TlmmSpiBase == NULL) {
+        LogAppendStr(E, "bringup: map fail\r\n");
+        LogFlushToFile(E);
+        return FALSE;
+    }
+
+    vote = GccRd(E, GCC_QUP1_VOTE);
+    LogAppendStr(E, "gcc before vote=0x"); LogAppendHex(E, vote, 8);
+    LogAppendStr(E, " s4=0x"); LogAppendHex(E, GccRd(E, 0x183BCu), 8);
+    LogAppendStr(E, " rcg=0x"); LogAppendHex(E, GccRd(E, GCC_S4_RCG + 4u), 8);
+    LogAppendStr(E, "\r\n");
+
+    /* vote GPLL0 + QUP1 wrap clocks + SE4 branch */
+    GccWr(E, GCC_GPLL0_EN, GccRd(E, GCC_GPLL0_EN) | 1u);
+    GccWr(E, GCC_QUP1_VOTE, vote | GCC_QUP1_VOTE_BITS);
+    for (t = 0; t < 2000u; t++) {
+        clkOk = TRUE;
+        for (i = 0; i < 5u; i++) {
+            if ((GccRd(E, g_GccHaltRegs[i]) & 0x80000000u) != 0u) { clkOk = FALSE; break; }
+        }
+        if (clkOk) break;
+        KeStallExecutionProcessor(10);
+    }
+    LogAppendStr(E, "gcc clocks "); LogAppendStr(E, clkOk ? "ON" : "TIMEOUT");
+    LogAppendStr(E, " vote=0x"); LogAppendHex(E, GccRd(E, GCC_QUP1_VOTE), 8);
+    LogAppendStr(E, " s4=0x"); LogAppendHex(E, GccRd(E, 0x183BCu), 8);
+    LogAppendStr(E, "\r\n");
+
+    /* SE4 source: BI_TCXO 19.2 MHz, div 1 */
+    cmd = GccRd(E, GCC_S4_RCG);
+    if ((cmd & 0x80000000u) != 0u) GccWr(E, GCC_S4_RCG, cmd | 2u);   /* root off -> enable root */
+    GccWr(E, GCC_S4_RCG + 4u, 0x1u);
+    GccWr(E, GCC_S4_RCG, GccRd(E, GCC_S4_RCG) | 1u);                 /* CMD_UPDATE */
+    for (t = 0; t < 5000u; t++) {
+        if ((GccRd(E, GCC_S4_RCG) & 1u) == 0u) break;
+        KeStallExecutionProcessor(1);
+    }
+    cfg = GccRd(E, GCC_S4_RCG + 4u);
+    LogAppendStr(E, "rcg after cfg=0x"); LogAppendHex(E, cfg, 8);
+    LogAppendStr(E, " cmd=0x"); LogAppendHex(E, GccRd(E, GCC_S4_RCG), 8);
+    LogAppendStr(E, "\r\n");
+
+    /* TLMM GPIO48..51 -> qup1_se4 (func 1, 6 mA, no pull); GPIO162 -> plain gpio input */
+    for (i = 0; i < 4u; i++) {
+        WriteReg32((volatile ULONG *)(E->TlmmSpiBase + i * 0x1000u), 0x84u);
+    }
+    if (E->Gpio162Base != NULL) WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x0u);
+    LogAppendStr(E, "tlmm g48=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x0000u)), 8);
+    LogAppendStr(E, " g49=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x1000u)), 8);
+    LogAppendStr(E, " g50=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x2000u)), 8);
+    LogAppendStr(E, " g51=0x"); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->TlmmSpiBase + 0x3000u)), 8);
+    LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
+    return clkOk;
+}
+
+/* apps-SMMU bypass for the SE4 DMA stream (port of SharkyWoA/NovatekTouch SmmuBypass.h logic) */
+static ULONG SmmuRd(PTOUCH_DEV_EXT E, ULONG off) {
+    return ReadReg32((volatile ULONG *)(E->SmmuBase + off));
+}
+static VOID SmmuWr(PTOUCH_DEV_EXT E, ULONG off, ULONG v) {
+    WriteReg32((volatile ULONG *)(E->SmmuBase + off), v);
+}
+
+static BOOLEAN TouchSmmuBypass(PTOUCH_DEV_EXT E, ULONG dma, ULONG bytes) {
+    PHYSICAL_ADDRESS pa;
+    ULONG idr0, idr1, idr2, count, banks, pages, bank, slot = 0xFFFFFFFFu, i;
+    ULONG matches = 0, sharing = 0, cb, sctlr, cbar, cba2r, smr, s2cr, mask;
+    BOOLEAN reuse = FALSE, bankReady;
+
+    if (E->SmmuBase == NULL) {
+        pa.QuadPart = (LONGLONG)SMMU_PHYS;
+        E->SmmuBase = (PUCHAR)MmMapIoSpaceEx(pa, SMMU_MAP_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
+    }
+    if (E->SmmuBase == NULL) { LogAppendStr(E, "smmu: map fail\r\n"); return FALSE; }
+
+    idr0 = SmmuRd(E, 0x20u); idr1 = SmmuRd(E, 0x24u); idr2 = SmmuRd(E, 0x28u);
+    LogAppendStr(E, "smmu idr0=0x"); LogAppendHex(E, idr0, 8);
+    LogAppendStr(E, " idr1=0x"); LogAppendHex(E, idr1, 8);
+    LogAppendStr(E, " idr2=0x"); LogAppendHex(E, idr2, 8);
+    LogAppendStr(E, "\r\n");
+    if ((idr0 & (1u << 30)) == 0u || (idr2 & (1u << 12)) == 0u) {
+        LogAppendStr(E, "smmu: not AArch64 S1 capable\r\n");
+        return FALSE;
+    }
+    count = idr0 & 0xFFu;
+    banks = idr1 & 0xFFu;
+    pages = 1u << (((idr1 >> 28) & 7u) + 1u);
+    if ((idr1 >> 31) || count == 0u || pages > 128u || banks < 2u || banks > 128u || (pages + banks) * 4096u > 0xd0000u) {
+        LogAppendStr(E, "smmu: unsupported geometry\r\n");
+        return FALSE;
+    }
+    if (count > 128u) count = 128u;
+    bank = banks - 1u;
+    for (i = 0; i < count; i++) {
+        smr = SmmuRd(E, 0x800u + 4u * i);
+        if ((smr & 0x80000000u) == 0u) { if (slot == 0xFFFFFFFFu) slot = i; continue; }
+        s2cr = SmmuRd(E, 0xc00u + 4u * i);
+        mask = (smr >> 16) & 0x7FFFu;
+        {
+            BOOLEAN ourBank = (((s2cr >> 16) & 3u) == 0u) && ((s2cr & 0xFFu) == bank);
+            if (((smr ^ SE4_SMMU_SID) & 0xFFFFu & ~mask) == 0u) {
+                matches++;
+                if (matches > 1u || mask != 0u || !ourBank) { LogAppendStr(E, "smmu: conflicting stream mapping\r\n"); return FALSE; }
+                reuse = TRUE; slot = i;
+            } else if (ourBank) {
+                sharing++;
+            }
+        }
+    }
+    cb = (pages + bank) * 4096u;
+    sctlr = SmmuRd(E, cb);
+    cbar = SmmuRd(E, 0x1000u + 4u * bank);
+    cba2r = SmmuRd(E, 0x1800u + 4u * bank);
+    bankReady = (sctlr == 0u && cbar == 0x10000u && (cba2r & ~1u) == 0u && (cba2r & 1u) != 0u);
+    if ((sctlr & 1u) != 0u || ((sharing != 0u || reuse) && !bankReady)) {
+        LogAppendStr(E, "smmu: reserved bank is not a bypass bank\r\n");
+        return FALSE;
+    }
+    if (slot == 0xFFFFFFFFu) { LogAppendStr(E, "smmu: no free stream match group\r\n"); return FALSE; }
+    if (!bankReady) {
+        SmmuWr(E, cb, 0u);
+        SmmuWr(E, 0x1800u + 4u * bank, 1u);
+        SmmuWr(E, 0x1000u + 4u * bank, 0x10000u);
+    }
+    if (SmmuRd(E, cb) != 0u || SmmuRd(E, 0x1800u + 4u * bank) != 1u || SmmuRd(E, 0x1000u + 4u * bank) != 0x10000u) {
+        LogAppendStr(E, "smmu: bypass bank readback failed\r\n");
+        return FALSE;
+    }
+    if (!reuse) {
+        SmmuWr(E, 0xc00u + 4u * slot, bank);
+        if (SmmuRd(E, 0xc00u + 4u * slot) != bank) { LogAppendStr(E, "smmu: s2cr readback failed\r\n"); return FALSE; }
+        SmmuWr(E, 0x800u + 4u * slot, 0x80000000u | SE4_SMMU_SID);
+    }
+    if (SmmuRd(E, 0x800u + 4u * slot) != (0x80000000u | SE4_SMMU_SID) || SmmuRd(E, 0xc00u + 4u * slot) != bank) {
+        LogAppendStr(E, "smmu: stream mapping readback failed\r\n");
+        return FALSE;
+    }
+    LogAppendStr(E, "smmu SID a3 ok slot="); LogAppendHex(E, slot, 2);
+    LogAppendStr(E, " bank="); LogAppendHex(E, bank, 2);
+    LogAppendStr(E, reuse ? " (reused)" : "");
+    LogAppendStr(E, "\r\n");
+    (VOID)dma; (VOID)bytes;
+    return TRUE;
+}
+
 static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     PHYSICAL_ADDRESS pa, lo, hi, bnd;
     OBJECT_ATTRIBUTES oa;
@@ -1078,6 +1278,11 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
         if (E->DmaVa == NULL) return STATUS_INSUFFICIENT_RESOURCES;
         E->DmaPa = (ULONG)MmGetPhysicalAddress(E->DmaVa).QuadPart;
     }
+
+    /* SM8650 SE4 bring-up (tb710touch relied on Lenovo UEFI for this; caihong UEFI never does it) */
+    (VOID)TouchBringUpSe4(E);
+    (VOID)TouchSmmuBypass(E, E->DmaPa, DMA_ALLOC_SIZE);
+    LogFlushToFile(E);
 
     if (!E->TimerResSet) {
         ExSetTimerResolution(10000u, TRUE);
@@ -1133,6 +1338,18 @@ static VOID TouchStopHw(PTOUCH_DEV_EXT E) {
     if (E->Gpio162Base != NULL) {
         MmUnmapIoSpace(E->Gpio162Base, 0x1000);
         E->Gpio162Base = NULL;
+    }
+    if (E->GccBase != NULL) {
+        MmUnmapIoSpace(E->GccBase, GCC_MAP_SIZE);
+        E->GccBase = NULL;
+    }
+    if (E->TlmmSpiBase != NULL) {
+        MmUnmapIoSpace(E->TlmmSpiBase, 0x4000u);
+        E->TlmmSpiBase = NULL;
+    }
+    if (E->SmmuBase != NULL) {
+        MmUnmapIoSpace(E->SmmuBase, SMMU_MAP_SIZE);
+        E->SmmuBase = NULL;
     }
 }
 
