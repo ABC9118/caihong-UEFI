@@ -78,10 +78,11 @@ check: $(BIN)
 	$(SEL_NM) $(OUT)/selector.elf | grep -q ' T _start' || { echo "ERROR: 缺 _start"; exit 1; }; \
 	base=$$($(SEL_NM) $(OUT)/selector.elf | awk '$$3=="_start"{print $$1}'); \
 	test "$$base" = "0000000000000000" || { echo "ERROR: _start 不在地址 0（$$base）"; exit 1; }; \
-	blob0=$$(od -An -tx4 -N4 $(BIN) | tr -d ' \n'); \
-	elf0=$$($(SEL_OBJDUMP) -d --start-address=0 --stop-address=4 $(OUT)/selector.elf | awk '/:/ {print $$2}'); \
-	echo "  blob[0:4]=$$blob0  elf@0=$$elf0"; \
-	test "$$blob0" = "$$elf0" || { echo "ERROR: blob 首字 != ELF _start 首字（导出偏移错位）"; exit 1; }; \
+	b0=$$(od -An -tx1 -N4 $(BIN) | tr -d ' \n'); \
+	$(SEL_OBJCOPY) -O binary --only-section=.text $(OUT)/selector.elf $(OUT)/text.bin; \
+	t0=$$(od -An -tx1 -N4 $(OUT)/text.bin | tr -d ' \n'); \
+	echo "  blob[0:4]=$$b0  .text[0:4]=$$t0"; \
+	test -n "$$t0" && test "$$b0" = "$$t0" || { echo "ERROR: blob 首字 != .text 首字（导出偏移错位）"; exit 1; }; \
 	echo "  OK：blob 偏移 0 即 _start（自身用 adr 取 PC，链接地址无关）"
 
 clean:
