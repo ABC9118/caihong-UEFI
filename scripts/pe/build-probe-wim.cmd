@@ -7,8 +7,8 @@ rem   2) appends it as the LAST [LaunchApps] entry in winpeshl.ini
 rem Nothing else in the wim is touched. Afterwards tell the assistant, it will
 rem push the wim and the driver payload to the ESP over adb.
 
-set WIM=C:\Users\ABC32\AppData\Local\Temp\qwenwork\boot.wim
-set MNT=C:\Users\ABC32\AppData\Local\Temp\qwenwork\pemount
+set WIM=%TEMP%\qwenwork\boot.wim
+set MNT=%TEMP%\qwenwork\pemount
 set SRC=%~dp0probe-cycle.cmd
 
 net session >nul 2>&1

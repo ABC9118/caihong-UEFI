@@ -4,8 +4,8 @@ rem Repairs the PE hook: replaces probe-cycle.cmd with v2 (heartbeat + ESP autod
 rem and rewrites the winpeshl entry to the CreateProcess-safe "cmd.exe /c" form,
 rem inserted BEFORE the WinPE Shell line (after wpeinit). Idempotent - safe to rerun.
 
-set WIM=C:\Users\ABC32\AppData\Local\Temp\qwenwork\boot.wim
-set MNT=C:\Users\ABC32\AppData\Local\Temp\qwenwork\pemount
+set WIM=%TEMP%\qwenwork\boot.wim
+set MNT=%TEMP%\qwenwork\pemount
 set PE=%~dp0
 
 net session >nul 2>&1

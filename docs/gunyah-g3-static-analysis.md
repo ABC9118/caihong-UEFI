@@ -247,13 +247,13 @@ Qualcomm 公开博客区分了两类受保护 VM：
 只读属性复核（不重启、不写分区）：
 
 ```powershell
-C:\Users\ABC32\Downloads\tools\adb.exe shell getprop ro.boot.verifiedbootstate ro.boot.flash.locked ro.boot.vbmeta.device_state ro.boot.slot_suffix ro.boot.dtb_idx ro.boot.dtbo_idx
+<platform-tools>\adb.exe shell getprop ro.boot.verifiedbootstate ro.boot.flash.locked ro.boot.vbmeta.device_state ro.boot.slot_suffix ro.boot.dtb_idx ro.boot.dtbo_idx
 ```
 
 若用户单独授权重启到 bootloader，可执行：
 
 ```powershell
-C:\Users\ABC32\Downloads\tools\adb.exe reboot bootloader
+<platform-tools>\adb.exe reboot bootloader
 # 进入 fastboot 后使用对应 platform-tools 的 fastboot：
 fastboot getvar all
 ```
@@ -263,7 +263,7 @@ fastboot getvar all
 ```powershell
 # 仅示例：必须先获得明确授权，并确认 sde 分区号与大小
 C:\Users\ABC32\Downloads\tools\adb.exe shell "dd if=/dev/block/sde40 bs=1M count=8 of=/sdcard/hyp_b.img && sha256sum /sdcard/hyp_b.img"
-C:\Users\ABC32\Downloads\tools\adb.exe pull /sdcard/hyp_b.img C:\Users\ABC32\caihong-woa-readonly\镜像\gunyah\hyp_b.img
+<platform-tools>\adb.exe pull /sdcard/hyp_b.img <workspace>\镜像\gunyah\hyp_b.img
 C:\Users\ABC32\Downloads\tools\adb.exe shell rm /sdcard/hyp_b.img
 ```
 

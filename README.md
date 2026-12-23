@@ -49,6 +49,15 @@
 - [硬件摘要](docs/hardware-baseline.md)
 - 被取代文档在 [docs/archive/](docs/archive/)（仅作历史索引）
 
+## 许可证与第三方成分
+
+- 本仓库：**BSD-2-Clause-Patent**（见 `LICENSE`）。
+- `uefi/`：基于 Project Mu / Mu-Silicium（**BSD-2-Clause**，上游 `Project-Silicium/Mu-Silicium`，钉 commit `cfb93724`），衍生部分同样以 BSD-2-Clause-Patent 发布。
+- CI 构建期克隆 `BigfootACA/simple-init`（**LGPL-3.0**）——仅构建使用，其二进制不随本仓库分发。
+- `tools/ref/lanai_*`：WOA-Project Lanai 公开调试资料（出处见 `tools/ref/README.md`）。
+- rm9（`0Re0-8192/rm9-windows-arm64`）参考件因上游仓库无许可证文件、再分发授权不明，**未随本仓库分发**（本地工作区 `工具/ref/` 留存仅供研究）。
+- `vendor/boot/` 原厂基线与 `acpi/ref/` 参考 AML 为第三方专有件，公开处置待裁定（见 `docs/PROJECT-STATE.md` §4）。
+
 ## 免责声明
 
 本项目仅用于技术研究与兼容性探索。刷写、分区调整和驱动安装存在变砖、数据丢失和保修影响风险；任何 Release 资产均应在明确设备型号、分区布局和救砖方案后使用。

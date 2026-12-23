@@ -5,8 +5,8 @@ rem v3 wiring: StartUp.cmd proven hook chain (3 rd-era anchors) + probe-run.cmd
 rem + driver payload INSIDE the wim. Also cleans winpeshl leftovers from v1/v2.
 rem Idempotent - safe to rerun.
 
-set WIM=C:\Users\ABC32\AppData\Local\Temp\qwenwork\boot.wim
-set MNT=C:\Users\ABC32\AppData\Local\Temp\qwenwork\pemount
+set WIM=%TEMP%\qwenwork\boot.wim
+set MNT=%TEMP%\qwenwork\pemount
 set PE=%~dp0
 set DRV=%PE%..\..\drivers\caihongprobe
 

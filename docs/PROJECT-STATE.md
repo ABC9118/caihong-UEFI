@@ -13,7 +13,7 @@
 |---|---|
 | 主仓库 caihong-woa（GitHub：`caihong-UEFI`）HEAD | `cfeb204`（**已推 origin/main**；selector v5：CurrentEL 分派 off-by-one 修正 + 安卓支路 x0=DTB 透传 + DAIF 逃逸窗；合体 boot 工具链 `tools/combined-boot/` + `build-combined-boot.yml` + 原厂 boot_b 备份 `vendor/boot/` 就绪；工作区重组+agent 基建+仓改名同步已落地 §7 #76/#77/#78） |
 | 证据库 caihong-woa-info（GitHub：`caihong-info`）HEAD | `0e964fd`（**已推 origin/main**；证据链 01→81 已入库、MANIFEST 171 条全自校验；2026-12-23 起 gh keyring 认证推送正常） |
-| 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
+| 可见性 | 证据库 `caihong-info` **PRIVATE**；主仓 `caihong-UEFI` **转公开中**（2026-12-23 用户裁定；发布前审计批 #79：脱敏/LICENSE/path 泛化/rm9 移出已落地，专有件处置与历史 GUID 暴露待用户裁定） |
 | CI | `build-drivers` 最新已验证 success run #30 / id 50950318920（caihongprobe v1.0.0.10，head `8fa8e16`）；`build-uefi` 最新派发 run #131 / id 51069713682（iter3.81 IORT 重开，head `2e984d9`，结果未回报——不轮询）；`build-combined-boot` 首绿 run 51270696732（`aba875b`）+ v5 派发 run 51314745645（head `ee7ef6b`，待真机）；产物用户自取 |
 | 阶段 | 0 完成；1A 9/9；1B 部分；**阶段 2 完成**（WinPE 桌面 run#85）；**阶段 3 进行中**：**完整 Windows 已进桌面**（12-22 #67，Administrator 自登录）；触控/按键部署链就绪（#68；12-23 touch 1.1.0.0 bit-bang 已提交 `9614eba`，经三次 900E 后降级为双通道打点定位）；输入四路线评估收编 `docs/input-device-analysis.md`；**合体 boot 线 12-23 落地**（M0–M2 完成、请求页切换真机实证；selector v5 `ee7ef6b` 待真机四判据）；GPU 移植线第二主线（只读探针先行，`docs/gpu-multisystem-plan.md`）；阶段 4 准备（小新包分析、驱动来源评估） |
 | 证据整理 | 编号 **01→81 已集中 `evidence/`（85 个文件）**；`MANIFEST.sha256` 171 条（全部跟踪文件除自身）自校验全过 |
@@ -34,19 +34,19 @@
   并加 `GIT_TERMINAL_PROMPT=0`、`export HTTPS_PROXY=http://127.0.0.1:7890`。
 
 ### 1.2 Windows 沙箱内跑 git 的坑
-- 每个新 shell 的 `HOME`/`USERPROFILE` 会回到 `C:\Users\ABC32`，git 读父目录触发**越界拦截**（`SANDBOX_DIRECTORY_ACCESS_REQUIRED`，blocked path `\??\C:\Users\ABC32`）。
+- 每个新 shell 的 `HOME`/`USERPROFILE` 会回到用户配置文件目录（`C:\Users\<you>`），git 读父目录触发**越界拦截**（`SANDBOX_DIRECTORY_ACCESS_REQUIRED`，blocked path `\??\C:\Users\<you>`）。
 - 解法：把 `HOME`、`USERPROFILE`、`GIT_CONFIG_GLOBAL`、`GIT_CONFIG_SYSTEM` 重定向到工作区内（用一个空配置文件，如 `.git-cfg-empty`），并 `export GIT_CONFIG_COUNT=0` 或显式给 key/value；必要时 `--git-dir`/`-C` 指定。
 - `find` / 多命令链 / `git status`（会写 index.lock）易触发拦截 → 拆成单条命令、用绝对路径、加 `--no-optional-locks` 更稳。
 - 已封装 `scripts/gitw.sh`（沙箱专用，**已随 info 库 `5b7a05b` 入库**，2026-12-23 核实）：`bash scripts/gitw.sh -C <repo> <git子命令>`。宿主机跑网络命令时**不要**用它（会覆盖宿主 HOME），改用干净环境 + `unset GIT_CONFIG_*`。
 
 ### 1.3 工作区布局（2026-12-23 重组后：根 = 纯工作区，非 git 仓）
-- `C:\Users\ABC32\caihong-woa-readonly\` = 开发工作区根（本身非 git 仓库），地图与旧路径对照见根 `README.md`。
+- `<workspace-root>`（示例 `C:\Users\<you>\caihong-woa-readonly`）= 开发工作区根（本身非 git 仓库），地图与旧路径对照见根 `README.md`。
 - `...\仓库\caihong-woa\` = 主仓库 `caihong-woa` 工作副本（origin main）。**本文件就在这里的 `docs/`。**
 - `...\仓库\caihong-woa-info\` = 私有证据信息库工作副本（origin main；证据链 01→81 只追加不重排）。
 - 工作区根分类目录（全部仓外、本地独有，严禁入库）：`未脱敏/`（含序列号原件）、`回滚/`（sda GPT 备份=变砖回滚钥匙）、`厂商/`（联想小新 TB710FU 参考包）、`镜像/`（boot_b/dtbo_b 原始分区镜像）、`工具/`（gdisk/parted/sgdisk 等主机工具 + winbuild）。
 - `caihong-uefi/` 嵌套 clone 与 `GitHub仓库克隆/` 输出目录**已于 2026-12-23 删除**（前者公开仓可再克隆；后者为 QW 主机契约输出壳，主机呈交文件时自动重建空壳）。
 - 历史条目中的旧绝对路径 = 重组前布局快照，按日志忠实原则不改（旧→新对照表见工作区根 README.md）。
-- 本地 ADB：`C:\Users\ABC32\Downloads\tools\adb.exe`（1.0.41 / 36.0.0-13206524），采集时 `u:r:ksu:s0`、Enforcing、`ro.debuggable=0`、`ro.secure=1`、`ro.build.type=user`。
+- 本地 ADB：`<platform-tools>\adb.exe`（1.0.41 / 36.0.0-13206524，经 PATH 或 `--adb` 指定），采集时 `u:r:ksu:s0`、Enforcing、`ro.debuggable=0`、`ro.secure=1`、`ro.build.type=user`。
 
 ---
 
@@ -83,10 +83,9 @@
 
 ## 4. 未闭环 / 待办（按优先级）
 
-1. **脱敏链路修复（转公开前必做，优先级最高）**
-   - 现状：`caihong-woa/acpi/resource-map.csv` 第 2 行（`/chosen/bootargs`）含**未脱敏真实设备序列号**及 `oplus.avbkeysha256`、`oplusboot.prjname`，已在 GitHub 私有库上。
-   - 根因：info 库 `scripts/parse_device_tree.py` 把原始 bootargs 直通写进 CSV。
-   - 正确修法：**改脚本对 bootargs 正则脱敏 → 重跑 → 覆盖发布库 CSV**（只手改一行会在下次重跑再泄漏）。如需彻底去历史，考虑改写 `4447d76` 之后相关 blob。
+1. **脱敏链路修复（转公开前必做，优先级最高）——2026-12-23 工作树已闭环（#79）**
+   - 修复：info 库 `scripts/parse_device_tree.py` 加 bootargs 正则脱敏（`oplusboot.serialno=*`→`REDACTED_SERIAL`、`oplus.avbkeysha256=*`→`REDACTED_SHA256`，根源根治，重跑不可能再泄漏）→ 重跑覆盖 `acpi/resource-map.csv`（diff 仅 row 2 一行变化，其余 8156 行逐字节不变）；`vendor/boot/MANIFEST.json` device 串去 serial（顺修 SM8750→SM8650 笔误）；`tools/menu/deploy_menu.py` `--serial` 改必填参数（不再硬编码默认值）。
+   - 残余：git 历史 blob（自 `4447d76`）仍含原值——用户裁定接受历史可读（未改写远端历史）；文档 serial 明文（stage1c 证据/device-adb×2/getvar 转录/MASTER-PLAN 环境表）已占位符化。
 2. **`.gitattributes` + 行尾归一**：info 库补 `* text=auto eol=lf` + 二进制标记，根治未来 LF/CRLF 漂移（本轮只重算了 MANIFEST，未 renormalize，避免大改）。
 3. **当前前沿（2026-12-23 夜更新；三线并进。历史：WinPE 探针管线 12-21 晚闭合（A1/A4，§7 #4-#9），完整 Windows 12-22 晚进桌面（§7 #67））**
    - **合体 boot 线（第一优先，12-23 落地）**：M0–M2 完成（原厂 boot_b xz 备份入库 `vendor/boot/` + combine/extract 工具 + 请求页选择器 + `build-combined-boot.yml` CI 首绿 run 51270696732）；**请求页 Android→Windows 冷切换已真机实证**（`a3bbfc0`）；recovery 仅 target=0 可达（选择器接管边界）；selector v5 `ee7ef6b`（CurrentEL 分派/x0=DTB 透传/DAIF 逃逸窗）已派发 build-combined-boot run 51314745645（不轮询，产物用户自取）。**待用户真机四判据**：default-uefi 不按键进 Windows / default-android 进安卓 / 开机 3 秒内按住音量下改道安卓 / nokeys 回归。方案与里程碑见 `docs/combined-boot-menu-plan.md`。
@@ -406,3 +405,4 @@
         - **伴随事实**：info 仓 `ccc3fd9` 本日推送成功（用户重签 fine-grained PAT 授权两仓后；gh 认证存 keyring）；git 网络配方=HTTPS_PROXY 127.0.0.1:7890 + http.sslBackend=openssl + HTTP/1.1（schannel 直连失败）。
       77. **2026-12-23 agent 协作基建批（用户三需求之①②）**：① `agent-skills/` vendored 三个 QwenWork 内置 skill 逐字节副本（tidy-up 3.0.0 / memory-bootstrap 1.0.0 / memory-rules 2.1.0，各仅 SKILL.md，哈希一致；tidy-up 源目录的 .SKILL.md.bak 宿主噪音未收）+ `agent-skills/README.md`（出处/安装法/强制声明：harness 默认不装、接手 agent 必装、memory-rules=本仓记忆规范）。② 两仓建 `AGENTS.md`（交接入口：定位与安全边界/如何读/如何编辑（拍板门控+提交纪律+PROJECT-STATE 同步）/记忆使用（memory-rules 规范）/必装三 skill 声明/工作区布局/交接清单；info 版特化：证据链只追加不重排+脱敏阻断+MANIFEST 重算+只读采集语义+安全债指针）。③ release-repo README 重写（顶部 agent 提示行、状态刷新至 selector v5 待真机四判据、修正「后续加入」过时表述、索引补 AGENTS.md/ci.md/agent-skills）；info README 增 AGENTS.md 行；工作区根 README 路径笔误修正。④ **附带发现**：推送时 GitHub 提示两仓已改名重定向（caihong-woa→caihong-UEFI、caihong-woa-info→caihong-info），推送经重定向成功；origin URL 与文档仓名引用是否同步改名待用户裁定（本批未动）。
       78. **2026-12-23 GitHub 仓改名同步批**（用户裁定「同步改名」）：GitHub 侧两仓已改名（`caihong-woa`→`caihong-UEFI`、`caihong-woa-info`→`caihong-info`，旧 URL 重定向中）。本批：① 两仓 origin set-url 到新名，fetch/push 经新 URL 核实（ls-remote=本地 HEAD）；② 前向仓名引用同步（release：README×2、AGENTS×3、acpi/README、tools/ref/README 未收编节、§0 两行 HEAD 刷新——`cfeb204`/`0e964fd`+推送态纠正+MANIFEST 171；info：README 标题+关系节、AGENTS 标题/交付行、DEVICE-BASELINE L9）；③ 工作区根 README 两仓 bullet 补 GitHub 名；④ MEMORY 布局指针+证据库原则条补仓名事实（证据库原则条的 `_local-raw/` 过时表述同步修正为工作区 `未脱敏/`）。**本地目录标签沿用旧名**（`仓库/caihong-woa`、`仓库/caihong-woa-info`）——同步仅针对 GitHub 位置事实，避免全库路径二次手术；历史件（archive/、§7 历史条目、evidence 原文、legacy 转录）按忠实原则不改。
+      79. **2026-12-23 公开化审计批**（用户裁定执行审计项 1/2/3/5/6/7/8/10/11/12；**#4 专有件处置与 #9 历史 GUID 暴露待裁定**）：① **脱敏根治**：info 库 `scripts/parse_device_tree.py` 加 bootargs 正则脱敏（`oplusboot.serialno=*`→`REDACTED_SERIAL`、`oplus.avbkeysha256=*`→`REDACTED_SHA256`，根源根治，重跑不可能再泄漏）+ 路径参数化（`--dt-root/--out-dir/--docs-dir`，默认按脚本位置推导，顺带修复 B1 重组导致的脚本陈旧路径），重跑覆盖 `acpi/resource-map.csv`——**diff 仅 row 2 一行变化，其余 8156 行逐字节不变**，memory-map.csv/auto.md 无变化；② `vendor/boot/MANIFEST.json` device 串去 serial（顺修 SM8750→SM8650 笔误）；③ `tools/menu/deploy_menu.py` `--serial` 改必填（去硬编码默认）+ adb 经 PATH + host backup 走 `%TEMP%`；⑤ rm9 系 6 件（MuChain.c/usbreplay×2/hidinstall.ps1/rm9hid_build.bat/boot-flow.md）**移出公开仓**（rm9 上游无 LICENSE 文件=授权不明；本地副本留工作区 `工具/ref/`），`tools/ref/README.md` 重写；⑥ 补 `LICENSE`（BSD-2-Clause-Patent）+ README 许可证与第三方成分节；⑦ 文档 serial 占位符化（stage1c 证据/device-adb×2/getvar 转录/MASTER-PLAN 环境表）；⑧ path 泛化（`C:\Users\ABC32`→占位符/%TEMP%/PATH：AGENTS §5、PROJECT-STATE §1.2/§1.3、MASTER-PLAN、gunyah、stage2、stage3-install、lenovo 分析、fdtfacts.js 参数化、fadt-madt-audit.js 仓库相对化、scripts/pe×3 %TEMP% 化）；⑩ ignored 残留清理（touch .bak、tools/acpi ref-*.aml×4、tools/menu __pycache__+generated、info scripts __pycache__）；⑪ PROJECT-STATE §0 可见性行更新（转公开中）；⑫ agent-skills 出处与再分发声明 + AGENTS §0 指针。验证：CSV 精确扫描 0 命中、两脚本 py_compile 通过、info MANIFEST 171 条自校验 0 不匹配。**未处理（待用户裁定）**：#4 vendor/boot xz + acpi/ref Lenovo AML + touch fw img 专有件处置；#9 §7 历史条目磁盘 GUID 暴露；S3 历史改写（当前默认 R4-A 接受历史可读）；R6 公开化执行（用户网页手动）。

@@ -24,8 +24,8 @@
 | WinPE | 28000（BYDJ PE v4.0.3） | `D:\agent工作区\PE\BYDJ-PE-v4.0.3.iso`，ESP 已部署 |
 | 完整 Windows | 11 Enterprise LTSC 26300 ARM64 | `D:\agent工作区\ISO\zh-cn_windows_11_enterprise_ltsc_2026_arm64_dvd.iso`（7,816,478,720 B） |
 | 已 apply 的 Windows 卷 | `D:\agent工作区\winbuild\windows-ntfs.raw`（42,947,575,808 B，裸 NTFS，偏移 0 为 NTFS 引导扇区） | 已含 SanPolicy/SetupComplete 痕迹（本计划编写时 mmap 扫描到 `SanPolicy`、`SetupComplete.cmd`）。**尚未刷入 sda17** |
-| Python | `C:\Users\ABC32\AppData\Local\Python\pythoncore-3.15-64\python.exe` | — |
-| ADB/Fastboot | `C:\platform-tools-latest-windows\platform-tools\` | 设备 `6b0b02a` |
+| Python | `<python3>`（本地 3.15 x64） | — |
+| ADB/Fastboot | `<platform-tools>`（adb/fastboot 经 PATH） | 设备 `REDACTED_SERIAL` |
 
 ### 1.3 工作方式约束（用户 2026-12-21 明确）
 

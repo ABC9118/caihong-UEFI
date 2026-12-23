@@ -1,19 +1,20 @@
 # tools/ref — 第三方参考件（仅参考，不构建）
 
-2026-12-23 memory-bootstrap 自本地工作区（info 仓 gitignore 的 `tools/ref/`）收编（蓝图 Q9）。**仅作方法参考**；偏移/寄存器值按本机实测核对（严禁照搬纪律见 `docs/PROJECT-STATE.md` §2.6）。
+2026-12-23 memory-bootstrap 自本地工作区收编（蓝图 Q9）；2026-12-23 公开化审计后 rm9 系 6 件移出（见下）。**仅作方法参考**；偏移/寄存器值按本机实测核对（严禁照搬纪律见 `docs/PROJECT-STATE.md` §2.6）。
 
-## 来源与许可证（⚠ 公开发布前必须评估，关联 PROJECT-STATE §4.7 LICENSE 待办）
+## 来源与许可证
 
-- `MuChain.c`、`usbreplay_part.c`、`usbreplay_tables.inc`、`hidinstall.ps1`、`rm9hid_build.bat`：rm9-windows-arm64（`0Re0-8192`）参考实现（设备模式 USB link、SPMI 按键、HID 安装）。rm9 仓库许可证待核（疑似 GPL 系列）→ **caihong-woa 公开发布前必须确认许可证兼容性**。
-- `boot-flow.md`：rm9 启动流程文档（公开仓库文档）。
 - `lanai_RawPLATIDs.md`、`lanai_NTDBG.md`：WOA-Project Lanai（SM8650）公开调试资料。
-- `lenovo-uefi/mu-p1-win11.bin`（联想 TB710FU 私有 FV，4 MiB）：**已于 2026-12-23 移除**——第三方专有固件不随公开仓库分发；需要时自 git 历史 `fd3dff3` 取回。配套一次性分析 job `fv-analyze` 同步移除，分析结论见 `docs/lenovo-tb710fu-package-analysis.md`。
+
+## 已移出（2026-12-23 公开化审计）
+
+- rm9（`0Re0-8192/rm9-windows-arm64`）系 6 件：`MuChain.c`、`usbreplay_part.c`、`usbreplay_tables.inc`、`hidinstall.ps1`、`rm9hid_build.bat`、`boot-flow.md`。**移出原因：rm9 上游仓库无 LICENSE 文件（GitHub license 检测为空 = 保留所有权利），再分发授权不明，不随公开仓分发。** 本地副本留存于工作区 `工具/ref/`（仓外，本地独有，仅供研究）。我们对 rm9 方法学的引用（文档中的上游路径/仓库链接）不受影响。
+- `lenovo-uefi/mu-p1-win11.bin`（联想 TB710FU 私有 FV，4 MiB）：更早批次（W1）已移除——第三方专有固件不随公开仓库分发；自 git 历史 `fd3dff3` 可恢复。
 
 ## 用途对照
 
-- MuChain/usbreplay：`docs/stage3-usb-touch-input-porting.md` §A/§B 引用（ESP run.cmd 控制面、设备模式 link、PHY 序列）。
-- hidinstall/rm9hid：rm9 HID 安装参考（`scripts/stage3-drivers/` 移植链）。
 - lanai_*：SM8650 平台调试参考（RawPLAT ID、NTDBG）。
+- （rm9 系用途——MuChain/usbreplay：ESP run.cmd 控制面、设备模式 USB link、PHY 序列；hidinstall/rm9hid：HID 安装参考——现仅在工作区本地副本上查阅，文档引用一律指向 rm9 上游仓库路径。）
 
 ## 未收编（留在工作区 `工具/ref/`，仓外本地独有，严禁入库）
 

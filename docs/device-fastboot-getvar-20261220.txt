@@ -1,4 +1,5 @@
-﻿fastboot.exe : (bootloader) snapshot-update-status:none
+﻿> 注（2026-12-23 公开化审计）：设备序列号已脱敏为 REDACTED_SERIAL；原始采集值见私有仓 caihong-info 证据 01。
+fastboot.exe : (bootloader) snapshot-update-status:none
 所在位置 行:2 字符: 1
 + & $fb getvar all 2>&1 | Out-File -Encoding utf8 "$env:TEMP\qwenwork\f ...
 + ~~~~~~~~~~~~~~~~~~~~~
@@ -313,7 +314,7 @@
 (bootloader) slot-successful:a:yes
 (bootloader) slot-count:2
 (bootloader) secure:yes
-(bootloader) serialno:6b0b02a
+(bootloader) serialno:REDACTED_SERIAL
 (bootloader) product:pineapple
 (bootloader) is-userspace:no
 (bootloader) max-download-size:805306368

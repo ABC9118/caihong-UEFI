@@ -23,10 +23,11 @@ import argparse
 import hashlib
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-DEFAULT_ADB = r"C:\platform-tools-latest-windows\platform-tools\adb.exe"
+DEFAULT_ADB = "adb"  # resolved via PATH; override with --adb
 ESP_DEV = "/dev/block/sda15"
 ESP_MNT = "/data/local/tmp/esp"
 TMP = "/data/local/tmp"
@@ -49,8 +50,10 @@ def main() -> int:
     ap.add_argument("--simpleinit", required=True, help="path to SimpleInitMain.efi")
     ap.add_argument("--manifest", default=str(REPO / "tools/menu/bootmanifest.toml"))
     ap.add_argument("--adb", default=DEFAULT_ADB)
-    ap.add_argument("--serial", default="6b0b02a")
+    ap.add_argument("--serial", default=None, help="device adb serial (required; never hardcode it)")
     args = ap.parse_args()
+    if not args.serial:
+        ap.error("--serial is required (device adb serial; never hardcode it)")
 
     simpleinit = Path(args.simpleinit).resolve()
     if not simpleinit.is_file() or simpleinit.stat().st_size == 0:
@@ -102,7 +105,7 @@ def main() -> int:
     )
 
     # backup original boot manager on host too
-    host_bak = Path(r"C:\Users\ABC32\AppData\Local\Temp\qwenwork\bootaa64.windows.orig.efi")
+    host_bak = Path(tempfile.gettempdir()) / "qwenwork" / "bootaa64.windows.orig.efi"
     if not host_bak.exists():
         run(adb + ["pull", f"{TMP}/bootaa64.windows.orig.efi", str(host_bak)])
     print("host backup:", host_bak, "sha256",

@@ -1,7 +1,7 @@
 {
   "kind": "caihong-stock-boot-partition-dump",
   "captured_utc": "2026-12-23T06:20:00Z",
-  "device": "caihong (OnePlus Pad 2 / SM8750), serial 6b0b02a",
+  "device": "caihong (OnePlus Pad Pro / SM8650, codename caihong, OPD2404)",
   "source_partition": "boot_b -> /dev/block/sde48 (UFS LUN, by-name symlink)",
   "capture_cmd": "adb shell su -c 'dd if=/dev/block/sde48 of=/data/local/tmp/boot_b_stock.img bs=8M'",
   "identical_slots": true,

@@ -1,6 +1,8 @@
 ﻿// 批1 ACPI 原料深挖 v2（防御式）
 const fs = require('fs');
-const b = fs.readFileSync('C:/Users/ABC32/caihong-woa-readonly/未脱敏/live-fdt-20261220/live.fdt');
+// input: workspace local-only live fdt (未脱敏/live-fdt-20261220/live.fdt); pass path as argv[2]
+const IN = process.argv[2] || 'C:/<workspace>/未脱敏/live-fdt-20261220/live.fdt';
+const b = fs.readFileSync(IN);
 const offStruct = b.readUInt32BE(8), offStr = b.readUInt32BE(12);
 // ABL quirk: 头部 size_dt_struct/size_dt_strings 互换——用 off_strings 定界
 const sizeStruct = offStr - offStruct, sizeStr = b.length - offStr;
@@ -46,6 +48,7 @@ for (const n of nodes) {
       P('GPU:', n.path, '|', c.split(';')[0], '| reg0:', cells(n.props.reg).split(' ').slice(0, 4).join(' '));
   } catch (e) { P('ERR', n.path, e.message); }
 }
-fs.writeFileSync('C:/Users/ABC32/caihong-woa-readonly/未脱敏/live-fdt-20261220/facts.txt', out.join('\n'));
+const OUT = process.argv[3] || 'C:/<workspace>/未脱敏/live-fdt-20261220/facts.txt';
+fs.writeFileSync(OUT, out.join('\n'));
 console.log(out.join('\n'));
 

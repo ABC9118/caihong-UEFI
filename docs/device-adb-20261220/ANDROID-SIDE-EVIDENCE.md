@@ -1,4 +1,4 @@
-﻿# Android 侧活体证据（2026-12-20，adb shell，设备 6b0b02a）
+﻿# Android 侧活体证据（2026-12-20，adb shell，设备 REDACTED_SERIAL）
 
 ## /proc/cmdline 关键项
 - msm_drm.dsi_display0=qcom,mdss_dsi_panel_csot_nt36532_2120_3000_dual_dsc_144hz_vid:PanelID-0x00488000

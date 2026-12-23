@@ -1,6 +1,6 @@
 # 联想小新 TB710FU 资料包 · 全量分析
 
-分析对象：`C:\Users\ABC32\caihong-woa-readonly\厂商\联想小新\`（12 个文件，703.4 MB）
+分析对象：工作区 `厂商\联想小新\`（仓外本地独有；12 个文件，703.4 MB）
 解压工作区：`%TEMP%\qwenwork\patches\p1..p11`（90 个文件）、`%TEMP%\woa-all\woa-drivers`（2734 个文件，370.9 MB，已排除 wdk-26100 的 7243 项）
 时间：2026-12-21 · 目标机型对照：caihong（OnePlus Pad Pro OPD2513 / SM8650 / 16 GB LPDDR5X / 3000×2120 144 Hz）
 

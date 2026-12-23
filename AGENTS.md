@@ -5,7 +5,7 @@
 
 ## 0. 必须安装的三个 skill（未安装 = 必须先安装）
 
-本仓 `agent-skills/` 内置三个 QwenWork skill 的逐字节副本（出处与安装法见 `agent-skills/README.md`）。**它们不会随任何 harness 默认安装**；若你的 harness 未安装以下三个，必须先安装（整目录复制到 harness skills 目录）再开展工作：
+本仓 `agent-skills/` 内置三个 QwenWork skill 的逐字节副本（出处、安装法与再分发声明见 `agent-skills/README.md`）。**它们不会随任何 harness 默认安装**；若你的 harness 未安装以下三个，必须先安装（整目录复制到 harness skills 目录）再开展工作：
 
 1. **`memory-rules` — 本仓记忆规范（强制）**：写任何记忆前必读。落层判定（任务状态→项目文档、临时决策→daily、稳定口径→MEMORY/USER）；仓库事实只存指针（正文事实以仓库文档为唯一事实源）；容量红线（MEMORY.md >85% 先合并）；每条带「核对日期」；密钥/token 永不入记忆。
 2. **`memory-bootstrap`** — 一次性迁移：首次对齐或仓库大改后，把记忆与文档整理成 memory-rules 标准结构（出蓝图→用户确认→分批执行）。

@@ -1,6 +1,6 @@
 # caihong 真机 adb 只读采集（2026-12-21）
 
-采集条件：Android 在线，`OPD2513` / `OP6547L1` / `6b0b02a`，KernelSU root（`su -c`），只读命令。
+采集条件：Android 在线，`OPD2513` / `OP6547L1` / `REDACTED_SERIAL`，KernelSU root（`su -c`），只读命令。
 原始输出：`collect.out.txt`；采集脚本：`collect.sh`。
 
 ## 关键结论

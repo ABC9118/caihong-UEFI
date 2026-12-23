@@ -64,8 +64,8 @@ GPT 所在 LUN 总扇区数（512 B/扇区）：
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$adb = 'C:\Users\ABC32\Downloads\tools\adb.exe'
-$backup = 'C:\Users\ABC32\caihong-woa-readonly\device-readonly\stage2-backup\20261218'
+$adb = 'adb'  # via PATH
+$backup = '<workspace>\回滚\stage2-backup\<YYYYMMDD>'  # 示例路径；该历史备份集已不在本地（见 §7 历史条目）
 New-Item -ItemType Directory -Force -Path $backup | Out-Null
 
 # user 构建可能拒绝 adb root；若失败，改用 KernelSU 授权后的 su -c。
@@ -149,7 +149,7 @@ GPT 备份只读取首尾各 34 个扇区，不读取整个 UFS LUN。若阶段 
 以下命令会让设备重启进入 bootloader，属于阶段 2 操作；执行前必须确认备份完成且有人值守。
 
 ```powershell
-$fastboot = 'C:\Users\ABC32\Downloads\tools\fastboot.exe'
+$fastboot = 'fastboot'  # via PATH
 & $adb reboot bootloader
 & $fastboot devices
 & $fastboot getvar all
@@ -170,7 +170,7 @@ $fastboot = 'C:\Users\ABC32\Downloads\tools\fastboot.exe'
 只有在 `fastboot getvar` 证明支持 `fastboot boot`，且 Actions 产物已由用户确认后，才允许：
 
 ```powershell
-& $fastboot boot "C:\Users\ABC32\caihong-woa-readonly\仓库\caihong-woa\build\uefi\Mu-caihong-diagnostic-<sha>.img"
+& $fastboot boot "<workspace>\仓库\caihong-woa\build\uefi\Mu-caihong-diagnostic-<sha>.img"
 ```
 
 要求：

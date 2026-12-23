@@ -25,3 +25,9 @@
 - 副本写作时面向 QwenWork 宿主（引用 `host_safe_delete`、`qw-builtin_memory` 等宿主工具名）。在其他 harness 接续时用等价物替换（回收站删除替代 `rm`；自有记忆工具替代 memory 工具）——**纪律本身不变**。
 - tidy-up 源目录里的 `.SKILL.md.bak`（宿主噪音）未收录。
 - 三 skill 互相引用（tidy-up/memory-bootstrap 以 memory-rules 为前提），安装时三个都要装。
+
+## 出处与再分发声明
+
+- 三个 `SKILL.md` 为 QwenWork 宿主内置 skill 的逐字节副本（2026-12-23 vendored），原文版权归属 QwenWork 项目；本目录副本仅作本仓库 agent 协作规范载体随仓库分发。
+- 副本不含任何密钥/token/设备标识（vendoring 前已逐文件核对）。
+- 若 harness 官方要求撤下，通知即移除（不影响仓库其余内容）。
