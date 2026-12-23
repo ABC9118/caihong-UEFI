@@ -5,7 +5,7 @@ The generated file goes to the root of the ESP partition as
 ``\\simpleinit.uefi.cfg`` (simple-init reads PcdConfDefaultPrefix
 "\\simpleinit.uefi" + ".cfg" from the "logfs" or "esp" volume label).
 
-Design rule (caihong-单菜单定案.md): the TOML manifest is the single source of
+Design rule (docs/caihong-单菜单定案.md): the TOML manifest is the single source of
 truth. Never hand-edit the generated cfg.
 
 Usage:
@@ -22,7 +22,6 @@ from pathlib import Path
 
 KIND_TO_MODE = {
     "efi-app": 9,          # BOOT_EFI
-    "android-handoff": 9,  # BOOT_EFI -> thin ANDROID.EFI shim
     "efistub": 8,          # BOOT_LINUX
 }
 
@@ -95,7 +94,7 @@ def build_cfg(manifest: dict) -> str:
         if "icon" in entry:
             out.append((f"{base}.icon", entry["icon"]))
         image = entry.get("image", "")
-        if kind in ("efi-app", "android-handoff"):
+        if kind == "efi-app":
             if not image:
                 raise ValueError(f"entry {eid}: image required for {kind}")
             out.append((f"{base}.extra.efi_file", efi_path(image)))

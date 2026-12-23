@@ -1,21 +1,19 @@
 # caihong 单菜单唯一真源 (Single Boot Menu source of truth)
 #
-# Design: caihong-单菜单定案.md (2026-12-22). One graphical menu, one choice.
+# Design: ../../docs/caihong-单菜单定案.md (2026-12-22 定案；2026-12-23 增补 §8.2 语义). One graphical menu, one choice.
 # This file is the ONLY thing humans edit; tools/menu/gen_menu_cfg.py compiles
 # it into ESP \simpleinit.uefi.cfg for BigfootACA/simple-init. Never hand-edit
 # the generated cfg.
 #
 # Field notes:
 #   kind = "efi-app"         -> SimpleInit mode 9, extra.efi_file = image
-#   kind = "android-handoff" -> SimpleInit mode 9, image = thin ANDROID.EFI shim
-#                               (shim calls our firmware's private handoff
-#                               protocol; see G2 in the design doc)
 #   kind = "efistub"         -> SimpleInit mode 8, extra.kernel/dtb/cmdline
 #   enabled = false          -> not bootable, hidden; placeholder for a later gate
 #
-# Order below is display order: Android first (default once G2 passes), then
-# Linux, then Windows. For the current PE-verified milestone only Windows is
-# enabled: Android waits for G2 (native handoff shim), Linux waits for its
+# Order below is display order: Android first, then Linux, then Windows.
+# For the current PE-verified milestone only Windows is enabled: Android
+# waits for the request-page writer app (plan §8.2: write CHSB/NEXT page
+# target=0 + ResetSystem - NOT a G2 native handoff), Linux waits for its
 # UKI/rootfs to land on ESP.
 
 schema = 1
@@ -42,12 +40,14 @@ by_gpt_name = "esp"
 [[entry]]
 id      = "android"
 name    = "ColorOS"
-kind    = "android-handoff"
+kind    = "efi-app"
 image   = "\\EFI\\Android\\ANDROID.EFI"
 icon    = "distributor-logo-android.svg"
 enabled = false
 show    = false
-preserves = ["dtb", "initrd", "vbmeta_state"]
+# ANDROID.EFI = request-page writer thin app (plan §8.2): writes the
+# CHSB/NEXT request page target=0 and ResetSystem; the G2 native handoff
+# shim concept is withdrawn.
 
 [[entry]]
 id      = "linux"

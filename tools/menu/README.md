@@ -1,6 +1,6 @@
 # tools/menu — caihong 单菜单（SimpleInit）
 
-设计依据：`caihong-单菜单定案.md`（用户 2026-12-22 定案）。**唯一菜单、选一次**：
+设计依据：`../../docs/caihong-单菜单定案.md`（2026-12-22 定案；2026-12-23 增补 §8.2 语义）。**唯一菜单、选一次**：
 ESP `\EFI\BOOT\BOOTAA64.EFI` 是图形菜单（BigfootACA/simple-init，AARCH64 UEFI
 应用）；菜单只列 `bootmanifest.toml` 里的系统，不再出现第二层选择。
 
@@ -25,7 +25,7 @@ ESP (GPT partname=esp, FAT32, sda15, 1 GiB)
 └── simpleinit.log                 SimpleInit 运行日志（logger.file_output）
 ```
 
-`ANDROID.EFI`（G2 交棒薄壳）与 Linux UKI 尚未落地，manifest 中这两项
+`ANDROID.EFI`（§8.2 请求页写入+重启薄应用，非 G2 交棒）与 Linux UKI 尚未落地，manifest 中这两项
 `enabled=false, show=false`，当前只有 **Windows 11** 可见并可启动。
 
 ## 构建 SimpleInit
@@ -52,7 +52,9 @@ python tools/menu/deploy_menu.py --simpleinit C:\path\to\SimpleInitMain.efi
 ## 已知限制 / 后续
 
 - SimpleInit 输入依赖 UEFI 键盘/指针协议；当前测试仅验证渲染 + 超时自动启动
-  （默认项，15 秒）。触摸/实体键选择与 G2 Android 交棒、G3 NVRAM、双槽状态盘
-  按定案文档后续接入。
+  （默认项，15 秒）。实体键（音量/电源）选择已由 CaiHongSpmiKeys→SimpleTextIn
+  支持（simple-init 原生映射音量键）；触摸暂缓（用户 2026-12-23 裁定，先把
+  按键适配好）；G2 原生交棒已撤销（§8.2 写请求页+重启取代）、G3 NVRAM/双槽
+  状态盘不做（定案文档 §7）。
 - 未启用 `boot.uefi_probe` / `boot.uefi_bootmenu`：防止 SimpleInit 自动把
   BCD/固件启动项再列一遍（违反"选一次"）。
