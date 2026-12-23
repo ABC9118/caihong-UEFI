@@ -4,7 +4,7 @@
 > 设备：一加平板 Pro `caihong` / SM8650 / Pineapple / Adreno 750v2  
 > 状态：G3 本地工作稿，尚未提交；本文不构成刷写、分区读取或 VM 启动授权。  
 > 本地证据：信息库 `evidence/66-gunyah-readonly-inventory.txt` 至 `evidence/72-gunyah-g3-live-check.txt`，以及 `scripts/collect-gunyah-*.sh`。  
-> 关联文档：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)、[`boot-routes-comparison.md`](./boot-routes-comparison.md)、[`uefi-acpi-plan.md`](./uefi-acpi-plan.md)。
+> 关联文档：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)、[`boot-routes-comparison.md`](./boot-routes-comparison.md)、[`uefi-acpi-plan.md`](./archive/uefi-acpi-plan.md)。
 
 ## 1. G3 结论先行
 

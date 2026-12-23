@@ -1,8 +1,9 @@
 # caihong（OnePlus Pad Pro / OPD2513 / SM8650）Windows on ARM 开发总计划
 
 > 版本：2026-12-21 v1（全新重做）
-> 状态：**本计划取代**此前的阶段 1C/2/3/4 路线、`docs/roadmap.md`、`docs/stage3-peripheral-bringup-plan.md`、`docs/stage4-gpu-bringup-prep.md` 中的优先级与推进顺序。旧文档保留为资料与证据索引，不再作为执行顺序依据。
+> 状态：**本计划取代**此前的阶段 1C/2/3/4 路线、`docs/archive/roadmap.md`、`docs/stage3-peripheral-bringup-plan.md`、`docs/stage4-gpu-bringup-prep.md` 中的优先级与推进顺序。旧文档保留为资料与证据索引，不再作为执行顺序依据。
 > 依据：两个私有仓库当前 HEAD（`caihong-woa` `a955d7a`、`caihong-woa-info` `5b7a05b`）、本地 `release-repo/` 全部文档与脚本、`C:\Users\ABC32\caihong-woa-readonly\联想小新\` 资料包（12 个 zip，703 MB）、2026-12-21 真机 adb（root）实测、GitHub 公开仓库与网页检索。
+> **2026-12-23 状态注记（memory-bootstrap 加）**：优先级与边界仍生效；§2 现状快照（基于 `a955d7a`/`5b7a05b`）与部分待办已被 12-22→12-23 进展超越——完整 Windows 已进桌面（PROJECT-STATE §7 #67）、触控/按键部署链就绪（#68）、合体 boot M0–M2 落地 + 请求页切换真机实证（#69）、selector v5（#70）、输入/GPU/多系统三分析收编 docs/（#71/#72）。**当前进度与前沿一律以 `docs/PROJECT-STATE.md` §0/§4.3 为准。**
 
 ---
 

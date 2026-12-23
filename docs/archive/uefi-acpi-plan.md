@@ -1,10 +1,12 @@
 # caihong UEFI/ACPI 适配阶段 1 方案（本地草案）
 
-> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`、`2e2326d`）；`7d9f183`、`f9e0e75` 对应 Actions #4、`2e2326d` 均已由用户确认绿灯无报错；OnePlusOSS 官方源码审计见 [`upstream-source-audit.md`](./upstream-source-audit.md)；当前运行系统为 OPD2513/Android17 移植 system 与 ColorOS V17.0.0 vendor/odm/bootimage 混合基线，公开官方源码为 ColorOS16/6.1.118 旧基线；尚未刷写**。
+> **已归档（2026-12-23 memory-bootstrap）**：阶段 1 初版方案，已被 `../stage2b-acpi-batch1.md` 批 1 落地与 iter3.20–3.22 实际进展取代；ACPI 安装链四坑定案见 `../PROJECT-STATE.md` §6 与 `../stage2-prep.md`。
+
+> 状态：**阶段 1A/1B 初版已推送（`4447d76`、`b796a58`、`7d9f183`、`f9e0e75`、`2e2326d`）；`7d9f183`、`f9e0e75` 对应 Actions #4、`2e2326d` 均已由用户确认绿灯无报错；OnePlusOSS 官方源码审计见 [`upstream-source-audit.md`](../upstream-source-audit.md)；当前运行系统为 OPD2513/Android17 移植 system 与 ColorOS V17.0.0 vendor/odm/bootimage 混合基线，公开官方源码为 ColorOS16/6.1.118 旧基线；尚未刷写**。
 > 日期：2026-12-18。
 > 目标设备：一加平板 Pro `caihong`，SM8650 / Pineapple，Adreno 750v2，3000×2120 LCD，16GB，UFS。
-> 阶段 1A 策展表：[`acpi-resource-map.md`](./acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
-> 双启动路线对比：[`boot-routes-comparison.md`](./boot-routes-comparison.md)；Gunyah G1/G2 证据：[`gunyah-route-evidence.md`](./gunyah-route-evidence.md)；G3 静态对照：[`gunyah-g3-static-analysis.md`](./gunyah-g3-static-analysis.md)；公开源码审计：[`upstream-source-audit.md`](./upstream-source-audit.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `evidence/65-boot-dtbo-export.txt`。
+> 阶段 1A 策展表：[`acpi-resource-map.md`](../acpi-resource-map.md)；自动解析：`acpi/resource-map.csv`、`acpi/memory-map.csv`。
+> 双启动路线对比：[`boot-routes-comparison.md`](../boot-routes-comparison.md)；Gunyah G1/G2 证据：[`gunyah-route-evidence.md`](../gunyah-route-evidence.md)；G3 静态对照：[`gunyah-g3-static-analysis.md`](../gunyah-g3-static-analysis.md)；公开源码审计：[`upstream-source-audit.md`](../upstream-source-audit.md)；`boot_b/dtbo_b` 只读导出证据见信息库 `evidence/65-boot-dtbo-export.txt`。
 > 本方案只定义只读调研、静态 ACPI、GitHub Actions 构建和真机测试门；任何刷写/分区/Windows 启动都必须另行明确授权。
 > 证据优先级：本机 ADB/`/proc`/`/sys`/`/proc/device-tree`、已授权导出镜像与本地解析结果 > UEFI/真机枚举 > OnePlusOSS 官方源码；官方源码仅在本地缺失、难读或反编译成本高时补充。用户已确认无 ColorOS 17 开源源码，不再检索。
 
@@ -63,7 +65,7 @@
 
 以下为安卓 DT、`/proc/iomem`、sysfs 和只读 ADB 探测得到的证据；标注“候选”的项目仍需上游 DTS、UEFI 或真机启动日志确认。
 
-> 2026-12-18 阶段 1A 后，本表为早期摘要；若与 [`acpi-resource-map.md`](./acpi-resource-map.md) 或 `evidence/64-dt-live-crosscheck.txt` 冲突，以策展表和真机交叉验证为准。重点修正：活动 SPMI 为 `c42d000`（`c432000` disabled）、PCIe0 `ranges` 已解码、DT SPI 到 GIC 硬件号按 +32 转换；GICR stride `0x40000` 已由 DT 原始字节闭合，ACPI/UEFI 层仍待验证。
+> 2026-12-18 阶段 1A 后，本表为早期摘要；若与 [`acpi-resource-map.md`](../acpi-resource-map.md) 或 `evidence/64-dt-live-crosscheck.txt` 冲突，以策展表和真机交叉验证为准。重点修正：活动 SPMI 为 `c42d000`（`c432000` disabled）、PCIe0 `ranges` 已解码、DT SPI 到 GIC 硬件号按 +32 转换；GICR stride `0x40000` 已由 DT 原始字节闭合，ACPI/UEFI 层仍待验证。
 
 | 子系统 | 已核实资源 | ACPI/UEFI 注意事项 |
 |---|---|---|
@@ -127,7 +129,7 @@
 
 目标：构建可下载但不自动刷写的诊断镜像。
 
-- [~] 已形成 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md) 与信息库 `evidence/73-stage1c-partition-lock-inventory.txt`；待在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码；参考边界见 [`upstream-source-audit.md`](./upstream-source-audit.md)。
+- [~] 已形成 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md) 与信息库 `evidence/73-stage1c-partition-lock-inventory.txt`；待在 `caihong-woa` 中建立 `uefi/caihongPkg` 覆盖层，不直接提交上游 Mu-Silicium 全量代码；参考边界见 [`upstream-source-audit.md`](../upstream-source-audit.md)。
 - [ ] 先对照 `LanaiPkg`、`giuliaPkg`、`rm9`、`Axiang-dev/uefi-caihong` 与 `yake1145141/caihong-uefi-bringup` 的平台初始化，整理时钟、电源、PCIe、UFS、显示、USB、SPMI、看门狗差异。
 - [ ] 第一版 UEFI 只做：串口/文件日志、GOP framebuffer、UEFI Shell、内存地图、PSCI/CPU 诊断、GIC/定时器诊断。
 - [ ] GitHub Actions 官方源构建，上传 `Mu-caihong-*.img/.elf` 和构建日志；禁止本地或 VM 构建。
@@ -139,7 +141,7 @@
 只有在用户明确授权、备份完成、救砖路径确认后进入。
 
 - [ ] 备份 `sda/sde/sdf` GPT、`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`uefi_a/b`、`uefisecapp_a/b`、`uefivarstore`、`abl_a/b`、`xbl_a/b`、`hyp_a/b`、`pvmfw_a/b`、`vbmeta_*`、`vm-bootsys_a/b`；精确大小/扇区见信息库 `evidence/73-stage1c-partition-lock-inventory.txt`。
-- [~] 阶段 2 备份、只读导出、A/B 测试与恢复命令草案见 [`stage2-readonly-backup-plan.md`](./stage2-readonly-backup-plan.md)；当前未执行，待单独授权。
+- [~] 阶段 2 备份、只读导出、A/B 测试与恢复命令草案见 [`stage2-readonly-backup-plan.md`](../stage2-readonly-backup-plan.md)；当前未执行，待单独授权。
 - [ ] 确认当前活动槽位为 `_b`，测试只允许使用独立测试槽位或可回滚的 `boot_a`，不得覆盖日常 `_b`。
 - [ ] 首次启动必须有人值守，准备 9008/EDL/Sahara 复位和长按电源恢复方案；第三方 OPD2404 恢复资料不能证明本机 ColorOS 17 基线存在可用 firehose。
 - [ ] 先验证 UEFI Shell/GOP，再验证 WinPE；不直接安装完整 Windows。

@@ -66,7 +66,7 @@ jobs:
             echo ""
             echo "- 从未在真机构建/启动/刷写；所有值带证据状态标注（见 uefi/caihongPkg/README.md）。"
             echo "- 用法：`fastboot boot Mu-caihong-diagnostic-<sha>-<target>.img`（BootShim+mkbootimg v4 包装，RAM 零写入；本机 ABL 只接受 v4 头，raw FD 自动包装会被退回）。"
-            echo "- 禁止刷入任何分区（fastboot flash 属阶段 2，需单独授权，docs/stage1c-uefi-diagnostic-plan.md §4）。"
+            echo "- 禁止刷入任何分区（fastboot flash 属阶段 2，需单独授权，docs/archive/stage1c-uefi-diagnostic-plan.md §4）。"
             echo "- v1 缺口：面板初始化、USB/XHCI、UFS、串口、触摸等链路依赖厂商二进制驱动，本镜像故意不含。"
             echo "- 诊断驱动 CaiHongDiag（depex=TRUE，FV 末尾）开机自动运行：GOP/帧缓冲自检、"
             echo "  内存映射与配置映射表运行时自检、GIC/GICR/ITS、SMMU(apps/kgsl/ubwcp)、PCIe ECAM 枚举、"

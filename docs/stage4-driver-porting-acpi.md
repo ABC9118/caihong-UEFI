@@ -38,7 +38,7 @@ Device (BT) {
   Name (_CRS, ResourceTemplate () {
     // 传输：UART(qupv3_se?) 或 glink/QMI；GPIO 唤醒/使能；IRQ
     UartSerialBus(...) 或引 glink 通道
-    GpioInterrupt(PullUp, <BT_WAKE_GPIO>, ...)
+    GpioInt(PullUp, <BT_WAKE_GPIO>, ...)
     InterruptResource (GIC, <BT_IRQ>, Level, ActiveHigh)
   })
   // 固件下载依赖 Wi‑Fi 同芯；需 pmic_glink / ADSP 就绪

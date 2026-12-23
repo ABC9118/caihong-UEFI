@@ -1,5 +1,7 @@
 # 阶段 1C：诊断 UEFI 工程草案
 
+> **已归档（2026-12-23 memory-bootstrap）**：1C 诊断 UEFI 工程草案，已执行完毕（iter1–3.8 真机迭代闭环）；后续进展与裁决见 `../PROJECT-STATE.md` §7 与 `../stage1c-real-device-evidence.md`。
+
 > 日期：2026-12-18。
 > 状态：**纸面方案与只读证据整理**。未本地构建、未克隆第三方 UEFI 工程到发布库、未刷写、未解锁、未执行 `fastboot boot`。
 > 证据优先级：本机 ADB/`/proc`/`/sys`/`/proc/device-tree`、已授权导出镜像与本地解析结果 > UEFI/真机枚举 > OnePlusOSS 官方源码 > 第三方公开工程。

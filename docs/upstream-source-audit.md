@@ -136,7 +136,7 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 
 ### 阶段 1C：Mu-Silicium 诊断 UEFI
 
-已新增 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md)，并在信息库归档 `evidence/73-stage1c-partition-lock-inventory.txt`。
+已新增 [`stage1c-uefi-diagnostic-plan.md`](./archive/stage1c-uefi-diagnostic-plan.md)，并在信息库归档 `evidence/73-stage1c-partition-lock-inventory.txt`。
 
 - `Axiang-dev/uefi-caihong` 可作为工程结构参考：`Platforms/OnePlus/caihongPkg`、`Resources/Configs/caihong.toml`、`Resources/DTBs/caihong.dtb`、`.github/workflows/build.yml`、`scripts/build.sh`；其构建脚本固定 Mu-Silicium 提交 `3aa95a72d469234755e2bcf2841ec6c0e83863e9`，使用 Ubuntu 官方源和板级构建脚本。
 - 该参考的 `caihong.toml` 使用 `0xA7100000/0x400000` FD、boot image header v4、gzip、追加 DTB；这些参数来自第三方 OPD2404/Android 15/16 基线，不能直接套到当前 ColorOS 17 混合基线。
@@ -155,6 +155,6 @@ manifest 中其余 `clo-la` 项目是 Qualcomm CLO 构建工具、Bazel 规则�
 1. 优先读取 OnePlusOSS `sm8650_b_16.0.0_pad_pro` 分支的 `caihong_overlay_common.dtsi`、`caihong-23926/23976` overlay、`pineapple-pcie.dtsi`、`pineapple-qupv3.dtsi`、`msm-arm-smmu-pineapple.dtsi`，与本机 `resource-map.csv` 做地址/中断/GPIO/面板/触摸/USB-C/UFS/Wi-Fi/PCIe/SMMU 差异表。
 2. 读取 `Osilvfe/linux@caihong-v7.3` 中 `sm8650-oneplus-caihong.dts` 与 `caihong_defconfig`，作为 mainline 视角交叉参考；不得用其覆盖官方 Android 分支或本机 DT。
 3. 对比 `yake1145141/caihong-uefi-bringup` 的 `0002` ACPI 补丁与本项目 `acpi/tdl/`、`acpi/asl/DSDT.asl`，只提取方法学和待验证项，不复制二进制 AML。
-4. 已阅读 `Axiang-dev/uefi-caihong/docs/HANDOFF.md`、`scripts/build.sh`、`caihong.toml`、`caihong.dsc`、`caihong.fdf` 与 `yake1145141/caihong-uefi-bringup/docs/recovery.md`，并形成 [`stage1c-uefi-diagnostic-plan.md`](./stage1c-uefi-diagnostic-plan.md)；阶段 2 执行仍待单独授权。
+4. 已阅读 `Axiang-dev/uefi-caihong/docs/HANDOFF.md`、`scripts/build.sh`、`caihong.toml`、`caihong.dsc`、`caihong.fdf` 与 `yake1145141/caihong-uefi-bringup/docs/recovery.md`，并形成 [`stage1c-uefi-diagnostic-plan.md`](./archive/stage1c-uefi-diagnostic-plan.md)；阶段 2 执行仍待单独授权。
 5. UART 已在 DT 源码层定位为 `0x89c000`；后续只在 UEFI Shell/物理串口门控中验证 SPCR/DBG2，不再把 `0xa94000` 作为 caihong 调试串口候选。
 6. 对 `OPD2404` 与 `OPD2513` 属性冲突，继续以 bootloader/UEFI/原厂固件和本机 DT 为准，不采用公开仓库型号描述覆盖真机证据。

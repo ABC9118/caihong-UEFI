@@ -1,0 +1,55 @@
+# caihong-woa docs 索引
+
+> 2026-12-23 memory-bootstrap 建索引（Diátaxis 四象限归类）。**进度与前沿一律以 `PROJECT-STATE.md` §0/§4.3 为准**；总计划与边界见 `MASTER-PLAN-2026-12-21.md`。
+
+## 恢复层与总计划
+
+- `PROJECT-STATE.md` — 进度交接/恢复层（每次汇报前更新；环境约束、项目铁律、踩坑 §6、变更日志 §7）
+- `MASTER-PLAN-2026-12-21.md` — 总计划（目标/边界/优先级；顶部附 2026-12-23 状态注记）
+- `combined-boot-menu-plan.md` — 多系统菜单/合体 boot 实施方案（mojito 式，M0–M3 里程碑）
+
+## 操作指南（how-to）
+
+- `stage1d-flash-package-prep.md` — 刷写包准备/EDL 门控（阶段 1D）
+- `stage2-prep.md` — 阶段 2 准备（ACPI 嵌入接线 iter3.20–3.22 裁决）
+- `stage2b-acpi-batch1.md` — ACPI 批 1（MADT/FADT/GTDT staged + 补丁脚本 + 审计工具）
+- `stage2-readonly-backup-plan.md` — 只读备份计划
+- `stage3-install-boot-plan.md` — Windows 安装/首启（刷写授权门）
+- `stage3-peripheral-bringup-plan.md` — 外设 bring-up 路线
+- `stage3-uefi-options.md` — UEFI 路线选项
+- `stage3-windows-plan.md` — Windows 侧计划（参考地图/ACPI 批 2/批 3）
+- `stage3-usb-touch-input-porting.md` — USB/触摸/无输入操作模型（rm9 移植清单）
+- `stage4-driver-porting-acpi.md` — 阶段 4 驱动/ACPI 移植
+- `stage4-gpu-bringup-prep.md` — GPU bring-up 准备
+- `input-device-analysis.md` — 输入设备四路线评估（2026-12-23 收编；含实施路线图）
+- `gpu-multisystem-plan.md` — GPU 与多系统一体化（2026-12-23 收编；优先级重排 + 近阶段目标）
+- 子目录 README：`../scripts/stage3-esp-bootstrap/README.md`、`../scripts/stage3-drivers/README.md`、`../scripts/tools/storage-guard/README.md`、`../tools/menu/README.md`
+
+## 参考（reference）
+
+- `hardware-baseline.md` — 硬件基线（活体修正后）
+- `stage1a-sm8650-hardware-inventory.md` — 阶段 1A 硬件清单（PMIC/面板/触摸/BT/音频/pogo…）
+- `stage1c-real-device-evidence.md` — 1C 真机证据（活体轮 1 + iter 裁决）
+- `stage1c-cross-repo-audit.md` — 跨仓库对照审计（vayu/giulia/rm9/shawude/erhai…）
+- `stage3-caihong-device-facts.md` — 设备事实速查
+- `stage3-dailyuse-hardware-matrix.md` — 日用硬件矩阵
+- `acpi-resource-map.md` / `acpi-resource-map-auto.md` — ACPI 资源映射（策展版 / 自动生成版）
+- `acpi-stage-1b-candidates.md` — 阶段 1B 候选字段表
+- `upstream-source-audit.md` — 公开源码审计（OnePlusOSS/Osilvfe/Axiang/yake…）
+- `verification-matrix.md` — 验证矩阵（A–G 组闭合状态）
+- `lenovo-tb710fu-package-analysis.md` — 联想小新 TB710FU 驱动包全量分析
+- `fdt/facts-run45.md` — run45 FDT 事实（+ `fdtfacts.js` 解析器）
+- `device-adb-20261220/`、`device-adb-20261221/`、`device-fastboot-getvar-20261220.txt` — 设备侧采集快照
+
+## 解释（explanation）
+
+- `boot-routes-comparison.md` — 原生 UEFI vs Gunyah guest 双路线对比
+- `gunyah-route-evidence.md` / `gunyah-g3-static-analysis.md` — Gunyah 路线证据 / G3 静态对照
+- `stage3-driver-sourcing-write-assessment.md` — 驱动来源与可写性评估
+
+## 归档（`archive/`，被取代仅作历史索引）
+
+- `archive/roadmap.md` — 旧路线图（被 MASTER-PLAN 取代）
+- `archive/uefi-acpi-plan.md` — 阶段 1 初版方案（被 stage2b/iter3.20+ 取代）
+- `archive/stage1c-uefi-diagnostic-plan.md` — 1C 诊断草案（已执行完毕）
+- `archive/bootstrap-report-20261223.md` — memory-bootstrap 整理报告（本次）

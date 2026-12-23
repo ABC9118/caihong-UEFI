@@ -2,7 +2,7 @@
 
 一加平板 Pro（内部代号 `caihong`，SM8650 / Pineapple）Windows on ARM 适配项目与正式发布仓库。
 
-> 当前状态：**只读调研与方案阶段**。尚未提供 UEFI、ACPI、Windows 驱动、安装器或可刷写镜像；不要把本仓库当前内容视为可启动 WOA 方案。
+> 当前状态：**阶段 3 进行中**——UEFI/ACPI 源码与构建链（`uefi/` + `.github/workflows/`）、ACPI 表与候选（`acpi/`）、WinPE 驱动与注入脚本（`scripts/`）、合体 boot 工具链（`tools/combined-boot/` + `vendor/boot/` 原厂备份）均已入库；完整 Windows 已在真机进桌面（Administrator 自登录），输入/触控/合体切换/GPU 移植多线推进中。**仍未到可日用 Release**（Wi-Fi/BT、音频、GPU 加速未完成）；不要把本仓库当前内容视为可发布 WOA 方案。
 
 ## 目标设备
 
@@ -37,7 +37,8 @@
 ## 当前文档
 
 - [进度与交接备忘（PROJECT-STATE）](docs/PROJECT-STATE.md) — 当前状态、环境约束、项目铁律、待办；接续开发先读这份
-- [适配路线图](docs/roadmap.md)
+- [文档索引（Diátaxis 分类）](docs/README.md)
+- [适配路线图（已归档）](docs/archive/roadmap.md)
 - [硬件摘要](docs/hardware-baseline.md)
 
 ## 免责声明

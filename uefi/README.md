@@ -63,4 +63,4 @@ uefi/
 
 - **可复用**：Mu-Silicium 上游结构与构建方法（BSD-2-Clause-Patent）；giuliaPkg（同 SoC 板级包）的 DSC/FDF/库结构；第三方工程的工程方法与失败地图。
 - **不可复用**：第三方 `Binaries/` 专有二进制与补丁、其 toml 中来自 OPD2404/Android 15-16 基线的打包参数、第三方 AML/偏移/驱动。其 `caihong.toml` 的 FD 布局（0xA7100000/0x400000）仅作 uefi-gate 候选。
-- 详见 `docs/stage1c-uefi-diagnostic-plan.md` §2。
+- 详见 `docs/archive/stage1c-uefi-diagnostic-plan.md` §2。
