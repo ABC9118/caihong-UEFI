@@ -49,7 +49,24 @@
 #ifndef ANDROID_STEXT
 #define ANDROID_STEXT 0x1C3AFC4UL   /* 原厂 Image code1 的原始目标 */
 #endif
+#ifndef SEL_KEYS
+#define SEL_KEYS 1                  /* 0 = 诊断变体：完全不碰 SPMI/计数器 */
+#endif
 
+static inline uintptr_t pc_here(void)
+{
+	uintptr_t a;
+	__asm__ volatile("adr %0, ." : "=r"(a));
+	return a;
+}
+
+static inline void jump(uintptr_t addr)
+{
+	__asm__ volatile("br %0" :: "r"(addr) : "memory");
+	__builtin_unreachable();
+}
+
+#if SEL_KEYS
 /* ---- SPMI arb v2（与 CaiHongSpmiKeys 同一套已验证常量） ---- */
 #define ARB_CORE       0x0C400000ULL
 #define ARB_CFG        0x0C42D000ULL
@@ -67,24 +84,6 @@
 #define HOLD_MIN       3U             /* 连续 3 次读到按下 ≈150ms+ */
 #define SPMI_SPIN      400U           /* 单事务自忙等上限 */
 
-static inline uintptr_t pc_here(void)
-{
-	uintptr_t a;
-	__asm__ volatile("adr %0, ." : "=r"(a));
-	return a;
-}
-
-static inline void jump(uintptr_t addr)
-{
-	__asm__ volatile("br %0" :: "r"(addr) : "memory");
-	__builtin_unreachable();
-}
-
-static inline void dmb(void)
-{
-	__asm__ volatile("dmb sy" ::: "memory");
-}
-
 /* 通用计数器：ARMv8 必存在，CNTVCT/CNTFRQ_EL0 读取不陷入（ABL 已使能 EL1）。
  * 冻结/异常由 WINDOW_ITERS 兜底，不做任何定时器使能写。 */
 static inline uint32_t mmio32(uintptr_t addr)
@@ -97,14 +96,14 @@ static inline void mmio32_w(uintptr_t addr, uint32_t val)
 	*(volatile uint32_t *)addr = val;
 }
 
-/* observer 通道一字节 EXT_READL。返回 0 = 通道未忙且读成功/失败由 *ok 给。
- * 先查 bit7（通道忙，其它核占用）避免抢总线；再做事务。 */
+/* observer 通道一字节 EXT_READL —— 与活体验证的 CaiHongSpmiKeys
+ * ChKeysReadByte 逐条同序：只写 +0 命令字（+4 是保留字段，v1 在此写 0
+ * 疑似打死 SPMI 状态机 → 合体 M2-v1 首测 default-uefi 掉 900E），
+ * 轮询 +8，读 +0x18。返回 0 成功，-1 事务错，-2 超时。 */
 static int spmi_read_byte(uint32_t apid, uint32_t addr, uint8_t *out)
 {
 	uintptr_t ch = (uintptr_t)(ARB_OBS + 0x20ULL * apid);
 	mmio32_w(ch + 0x00, (1u << 27) | ((addr & 0xFFu) << 4)); /* cmd */
-	mmio32_w(ch + 0x04, 0u);                                  /* ext/off=0 */
-	dmb();
 	for (uint32_t i = 0; i < SPMI_SPIN; ++i) {
 		uint32_t st = mmio32(ch + 0x08);
 		if (st & 1u) {
@@ -184,6 +183,9 @@ static uint32_t keys_escape_window(void)
 	}
 	return 0;
 }
+#else  /* SEL_KEYS == 0：诊断变体，不碰任何外设/系统寄存器 */
+static uint32_t keys_escape_window(void) { return 0; }
+#endif /* SEL_KEYS */
 
 void _start(void)
 {

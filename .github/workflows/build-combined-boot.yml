@@ -132,6 +132,21 @@ jobs:
                OUT="${RUNNER_TEMP}/selout" \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
                SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
+      - name: Build no-keys diagnostic selector
+        run: |
+          eval "$(python3 - <<'PY'
+          import json
+          j = json.load(open('work/layout.json'))
+          print(f'REQ_KREL={j["req_page_file"] - 4096:#x}')
+          print(f'SEL_KREL={j["selector_file"] - 4096:#x}')
+          print(f'SHIM_KREL={j["shim_file"] - 4096:#x}')
+          print(f'ANDROID_STEXT={j["stext_krel"]:#x}')
+          PY
+          )"
+          make -C tools/combined-boot/selector \
+               OUT="${RUNNER_TEMP}/selout_nokeys" SEL_KEYS=0 \
+               REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
+               SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
 
       - name: Assemble variants
         run: |
@@ -156,6 +171,13 @@ jobs:
             --selector "$SEL" --default uefi \
             --out out/caihong-combined-default-uefi.img \
             --json-out out/caihong-combined-default-uefi.json
+          # 诊断件：target=1 但选择器不含任何 SPMI/计数器代码。
+          # default-uefi 仍 900E 而此件正常 => 崩溃在按键窗口；两者都崩 => 在选择器之外。
+          python3 tools/combined-boot/combine_caihong_boot.py request \
+            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
+            --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default uefi \
+            --out out/caihong-combined-default-uefi-nokeys.img \
+            --json-out out/caihong-combined-default-uefi-nokeys.json
           ls -l out/
           (cd out && sha256sum *.img > combined-boot.sha256 && cat combined-boot.sha256)
 
@@ -173,7 +195,8 @@ jobs:
             echo '| append | 仍跳原厂 stext | Android 回归基线：先证明追加载荷 + kernel_size 放大无害 |'
             echo '| uefi-always | 直跳 BootShim | 验证 FD 从合体位置能起来 |'
             echo '| default-android | 跳选择器 | 默认 Android；写请求页 target=1 转 UEFI |'
-            echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows |'
+            echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows；开机 3 秒内按住音量下/电源 = 本次回 Android |'
+          echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题 |'
             echo ""
             echo "一次性刷写（需电脑）：\`fastboot flash boot_b caihong-combined-<变体>.img\`"
             echo ""
