@@ -88,6 +88,34 @@ jobs:
           Write-Host '--- out ---'; Get-ChildItem out
           exit 0
 
+      - name: Build caihongkeys (read-only SPMI key driver, ARM64)
+        shell: cmd
+        working-directory: scripts\stage3-drivers\keys
+        run: |
+          call build.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Build caihongkeys-helper (keys -> SendInput, ARM64)
+        shell: cmd
+        working-directory: scripts\stage3-drivers\keys
+        run: |
+          call build-helper.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Sign caihongkeys + package keys artifact
+        shell: pwsh
+        working-directory: scripts\stage3-drivers\keys
+        run: |
+          if (-not (Test-Path out\caihongkeys.sys)) { throw "caihongkeys.sys not built" }
+          if (-not (Test-Path out\caihongkeys.exe)) { throw "caihongkeys.exe not built" }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-keys-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
+          Export-Certificate -Cert $cert -FilePath out\caihongkeys-test.cer -Force | Out-Null
+          $s1 = Set-AuthenticodeSignature -FilePath out\caihongkeys.sys -Certificate $cert -HashAlgorithm SHA256
+          $s2 = Set-AuthenticodeSignature -FilePath out\caihongkeys.exe -Certificate $cert -HashAlgorithm SHA256
+          Write-Host "sign sys=$($s1.Status) exe=$($s2.Status)"
+          Copy-Item caihongkeys.ini, ca10.cmd, putkeys.sh, getkeys.sh out\ -Force
+          Write-Host '--- out ---'; Get-ChildItem out
+
       - name: Package driver
         shell: pwsh
         working-directory: scripts\stage3-drivers\probe
@@ -120,4 +148,11 @@ jobs:
         with:
           name: caihongprobe-arm64
           path: scripts/stage3-drivers/hwprobe/out/*
+          if-no-files-found: error
+
+      - name: Upload caihongkeys artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihongkeys-arm64
+          path: scripts/stage3-drivers/keys/out/*
           if-no-files-found: error
