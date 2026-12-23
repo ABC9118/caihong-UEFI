@@ -5,10 +5,11 @@
  * target 分支执行；而 ABL→内核交接态 SP 不可靠（原厂 head.S 与 M1.5 可用的
  * 76B 选择器、88B nokeys 版全部零栈访问，故只有 keys 版 target=0/1 双崩）。
  * v3 起 _start 为 naked 桩：先用自身 PC 在【选择器槽内零填充区】(self+0xFE00,
- * 位于 620B 代码与 64KiB 槽尾 shim 之间，img 已核验全零) 立私有栈，再按
+ * 位于代码与 64KiB 槽尾 shim 之间，img 已核验全零) 立私有栈，再按
  * CurrentEL 装 VBAR（异常表把一切当前 EL 异常兜到 shim = 放弃窗口进 UEFI），
- * 然后才进 C。x17=ABL 的 x0、x18=shim 运行时地址，靠 -ffixed-x17/-ffixed-x18
- * 保证 C 代码不碰，供 chv_abort_go 直接跳走。
+ * 然后才进 C。兜底所需「ABL 的 x0 / shim 运行时地址」不用保留寄存器
+ * （clang aarch64 不支持 -ffixed-xNN），而是写进向量表页 +0x880/+0x888
+ * 数据槽，chv_abort_go 按表头恒偏移取回。
  *
  * 运行环境：ABL 把 kernel 段整体加载到某基址后跳 Image 入口；Image 的 code1
  * 被改成 B 到本文件（krel = SEL_KREL）。此时 MMU 关闭、EL 由 ABL 决定，
@@ -215,9 +216,13 @@ __asm__(
 	"b chv_halt\n"      ".balign 0x80\n"
 	"b chv_halt\n"      ".balign 0x80\n"
 	"b chv_halt\n"      ".balign 0x80\n"
+/* 距表头恒 0x800（16×0x80 项）；数据槽 +0x880/+0x888 由入口桩写入。 */
 "chv_abort_go:\n"
-	"mov x0, x17\n"
-	"br  x18\n"
+	"adr x8, chv_abort_go\n"
+	"sub x8, x8, #0x800\n"       /* → chv_vectors（2KiB 对齐表头） */
+	"ldr x0, [x8, #0x880]\n"     /* ABL 交接 x0 */
+	"ldr x8, [x8, #0x888]\n"     /* shim 运行时地址 */
+	"br  x8\n"
 "chv_halt:\n"
 	"1: wfi\n"
 	"	b 1b\n"
@@ -232,11 +237,12 @@ __attribute__((section(".text._start"))) __attribute__((naked)) void _start(void
 		"adr   x8, 0\n"          /* self = 槽运行时基址（_start 钉在偏移 0） */
 		"mov   x9, #0xFE00\n"
 		"add   sp, x8, x9\n"      /* 私有栈顶：槽内零区，shim(self+0x10000) 之下 */
-		"mov   x17, x0\n"         /* ABL 交接 x0（-ffixed 保证 C 不碰） */
 		"mov   x1, x8\n"          /* selector_main 从 x1 拿 self */
-		"mov   x9, #0x10000\n"
-		"add   x18, x8, x9\n"     /* shim 运行时地址（abort 兜底目标） */
 		"adr   x10, chv_vectors\n"
+		"str   x0, [x10, #0x880]\n" /* 数据槽：ABL 交接 x0（clang 不支持 -ffixed，见 Makefile） */
+		"mov   x9, #0x10000\n"
+		"add   x11, x8, x9\n"
+		"str   x11, [x10, #0x888]\n"/* 数据槽：shim 运行时地址（abort 兜底目标） */
 		"mrs   x11, CurrentEL\n"
 		"cmp   x11, #4\n"
 		"b.eq  1f\n"               /* EL2 */
