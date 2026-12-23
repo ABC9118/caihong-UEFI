@@ -306,7 +306,7 @@ static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 		"6:\n"
 		:
 		: "r"(tbl), "r"(ablx0), "r"(shim)
-		: "x9", "x10", "memory");
+		: "x9", "x10", "x11", "memory");
 }
 
 /* 解除武装：恢复原 VBAR（正常走完窗口的路径）。 */
@@ -333,13 +333,16 @@ static inline void disarm_protection(uintptr_t tbl)
  * 彻底杜绝编译器在旧 SP 语境下再写栈。 */
 static inline void restore_sp_and_jump(uintptr_t tbl, uintptr_t target)
 {
+	/* 注意：x9 是隐式工作寄存器，必须进 clobber——否则 clang 可把 %1 分进
+	 * x9，被 ldr 覆盖后 br 跳到「保存的原 SP」上（v4 default-android/uefi
+	 * 双 900E 的确切根因，nokeys 无此函数所以独活）。 */
 	__asm__ volatile(
 		"ldr x9, [%0, #0x898]\n"
 		"mov sp, x9\n"
 		"br  %1\n"
 		:
 		: "r"(tbl), "r"(target)
-		: "memory");
+		: "x9", "memory");
 	__builtin_unreachable();
 }
 #endif /* SEL_KEYS */
