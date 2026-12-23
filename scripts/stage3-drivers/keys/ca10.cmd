@@ -21,5 +21,8 @@ if exist "%DRV%" sc start caihongkeys >> %LOG% 2>&1
 if exist "%DRV%" echo start_rc=%ERRORLEVEL% >> %LOG%
 if exist "%DRV%" sc query caihongkeys >> %LOG% 2>&1
 if exist "%KDIR%\caihongkeys.exe" start "" "%KDIR%\caihongkeys.exe"
+rem clean shutdown 60 s after logon so the test session always flushes its logs
+shutdown /s /t 60 /f /c "caihongkeys test: auto shutdown in 60 s" >> %LOG% 2>&1
+echo sd_rc=%ERRORLEVEL% >> %LOG%
 echo == ca10 done >> %LOG%
 exit
