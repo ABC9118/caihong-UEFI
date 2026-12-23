@@ -1,0 +1,53 @@
+{
+  "kind": "caihong-stock-boot-partition-dump",
+  "captured_utc": "2026-12-23T06:20:00Z",
+  "device": "caihong (OnePlus Pad 2 / SM8750), serial 6b0b02a",
+  "source_partition": "boot_b -> /dev/block/sde48 (UFS LUN, by-name symlink)",
+  "capture_cmd": "adb shell su -c 'dd if=/dev/block/sde48 of=/data/local/tmp/boot_b_stock.img bs=8M'",
+  "identical_slots": true,
+  "slot_note": "boot_a (/dev/block/sde13) 与 boot_b sha256 完全一致，当前活动槽位 _b",
+  "files": {
+    "boot_b_stock.img.xz": {
+      "compressed_bytes": 10352776,
+      "sha256_compressed": "8880003df4b2feeb8584d20cc0a3c409e49384df13585d0b2394965b5a1d2093",
+      "format": "xz",
+      "decompressed_bytes": 201326592,
+      "sha256_decompressed": "e4890b8e56832c75a9a6f8d583c8dbb3d120464a9e725aa4bd15afc412ee0ee9",
+      "compressor": "python lzma FORMAT_XZ preset 9e (等价 xz -9e)"
+    }
+  },
+  "layout_verified": {
+    "partition_bytes": 201326592,
+    "header_version": 4,
+    "header_size": 1584,
+    "kernel_section_file": 4096,
+    "kernel_size": 35899904,
+    "kernel_is_raw_arm64_image": true,
+    "image_code1_word": "1470EBF0",
+    "image_stext_krel": 29601732,
+    "image_text_offset": 0,
+    "image_size_span": 37683200,
+    "avb_footer": "AVBf v1.0 at last 64 bytes",
+    "avb_vbmeta_blob_file": 35905536,
+    "avb_vbmeta_blob_size": 2496,
+    "zero_fill_from": 37687296,
+    "zero_fill_bytes": 163639232,
+    "zero_fill_note": "0x223E9C0 之后至末尾 AVBf 之前共 156 MiB 实测全零，载荷落此区"
+  },
+  "combined_payload_layout": {
+    "request_page_file": 37687296,
+    "request_page_sector": 73608,
+    "selector_slot_file": 37752832,
+    "bootshim_file": 37818368,
+    "fd_file": 37818480,
+    "fd_bytes": 4194304,
+    "resulting_kernel_size": 42016768,
+    "note": "span 之后依次：请求页 4KiB / 选择器槽 64KiB / BootShim 112B / 原始 FD 4MiB"
+  },
+  "writability": {
+    "boot_partition_writable_from_android": true,
+    "test": "2026-12-23 写 4KiB 0xA9 图案到 0x23F1000，drop_caches 后读回一致；还原零后整分区 sha256 与本清单 sha256_decompressed 相同",
+    "conclusion": "免电脑改默认项可行（rooted dd / Windows 裸写 / UEFI UFS 写均可），此前『boot LUN 写入被静默丢弃』结论作废"
+  },
+  "integrity_policy": "本文件是原厂基线。任何工具不得覆盖本 xz；派生镜像一律另存文件名并在 CI 重新校验本 sha256。"
+}

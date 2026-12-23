@@ -5,3 +5,5 @@
 *.tar binary
 *.png binary
 *.jpg binary
+*.xz binary
+*.lzma binary

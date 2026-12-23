@@ -1,0 +1,196 @@
+name: build-combined-boot
+
+# 合体 BOOT：原厂 Android 内核（一字节不改）+ 请求页 + 选择器 + Mu BootShim + 我们的 FD，
+# 全部落在原厂 boot 分区镜像的零填充区，只放大 boot 头的 kernel_size。
+# 刷这一次之后，切系统不再需要电脑：默认项就是 boot 分区里那 4 KiB 请求页
+# （文件偏移 0x23F1000 = 扇区 73608，2026-12-23 实测 Android 裸写可用且可无痕还原）。
+#
+# 原厂 boot 以 xz（9.87 MiB）入库，绕开 GitHub 单文件 100 MiB 限制；
+# 192 MiB 产物只走 artifact，不入库。
+
+on:
+  workflow_dispatch:
+    inputs:
+      uefi_run_id:
+        description: 'build-uefi 运行 ID（留空 = 自动取最近一次成功的）'
+        required: false
+        default: ''
+      uefi_target:
+        description: '取哪个 UEFI 构建目标的产物'
+        required: false
+        default: 'DEBUG'
+        type: choice
+        options:
+          - DEBUG
+          - RELEASE
+      default_system:
+        description: 'request 变体的初始默认项（仅记录在 summary，两种都会产出）'
+        required: false
+        default: 'android'
+        type: choice
+        options:
+          - android
+          - uefi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: combined-boot
+  cancel-in-progress: false
+
+jobs:
+  combined-boot:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (Ubuntu official sources)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 xz-utils clang llvm lld
+          clang --version | head -1
+          ld.lld --version | head -1
+
+      - name: Restore stock boot partition image
+        run: |
+          mkdir -p out work
+          xz -dc vendor/boot/boot_b_stock.img.xz > work/boot_b_stock.img
+          ls -l work/boot_b_stock.img
+          sha256sum work/boot_b_stock.img
+          python3 - <<'PY'
+          import hashlib, json
+          man = json.load(open('vendor/boot/MANIFEST.json'))
+          f = man['files']['boot_b_stock.img.xz']
+          raw = open('work/boot_b_stock.img', 'rb').read()
+          xz = open('vendor/boot/boot_b_stock.img.xz', 'rb').read()
+          assert len(raw) == f['decompressed_bytes'], 'decompressed size mismatch'
+          assert hashlib.sha256(raw).hexdigest() == f['sha256_decompressed'], 'raw sha mismatch'
+          assert hashlib.sha256(xz).hexdigest() == f['sha256_compressed'], 'xz sha mismatch'
+          print('stock image matches MANIFEST.json')
+          PY
+
+      - name: Locate build-uefi run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rid="${{ github.event.inputs.uefi_run_id }}"
+          if [ -z "$rid" ]; then
+            rid=$(gh run list --workflow build-uefi.yml --status success \
+                   --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          [ -n "$rid" ] || { echo "no successful build-uefi run" >&2; exit 1; }
+          echo "UEFI_RUN_ID=$rid" >> "$GITHUB_ENV"
+          echo "using build-uefi run $rid"
+
+      - name: Download UEFI artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.UEFI_RUN_ID }}
+          patterns: Mu-caihong-diagnostic-*
+          merge-multiple: true
+          path: work/uefi
+
+      - name: Pick FD and wrapped img from the same build
+        run: |
+          tgt="${{ github.event.inputs.uefi_target }}"
+          fd=$(find work/uefi -name "Mu-caihong-diagnostic-*-${tgt}.fd" | head -1)
+          img=$(find work/uefi -name "Mu-caihong-diagnostic-*-${tgt}.img" | head -1)
+          [ -n "$fd" ] && [ -n "$img" ] || { echo "FD/img not found for $tgt" >&2; ls -R work/uefi; exit 1; }
+          [ "$(stat -c %s "$fd")" = "4194304" ] || { echo "ERROR: FD not 4 MiB raw" >&2; exit 1; }
+          ls -l "$fd" "$img"
+          sha256sum "$fd" "$img"
+          echo "FD=$fd" >> "$GITHUB_ENV"
+          echo "MU_IMG=$img" >> "$GITHUB_ENV"
+
+      - name: Extract Mu BootShim
+        run: |
+          python3 tools/combined-boot/extract_mu_shim.py \
+            --mu-img "$MU_IMG" --fd "$FD" --out work/caihong_bootshim.bin
+          sha256sum work/caihong_bootshim.bin
+
+      - name: Layout self-check (M0)
+        run: |
+          python3 tools/combined-boot/combine_caihong_boot.py verify \
+            --stock work/boot_b_stock.img --fd "$FD" --json-out work/layout.json
+          cat work/layout.json
+
+      - name: Build request-page selector
+        run: |
+          eval "$(python3 - <<'PY'
+          import json
+          j = json.load(open('work/layout.json'))
+          print(f'REQ_KREL={j["req_page_file"] - 4096:#x}')
+          print(f'SEL_KREL={j["selector_file"] - 4096:#x}')
+          print(f'SHIM_KREL={j["shim_file"] - 4096:#x}')
+          print(f'ANDROID_STEXT={j["stext_krel"]:#x}')
+          PY
+          )"
+          echo "selector layout: REQ=$REQ_KREL SEL=$SEL_KREL SHIM=$SHIM_KREL ANDROID=$ANDROID_STEXT"
+          make -C tools/combined-boot/selector \
+               OUT="${RUNNER_TEMP}/selout" \
+               REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
+               SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
+
+      - name: Assemble variants
+        run: |
+          set -e
+          SEL="${RUNNER_TEMP}/selout/selector.bin"
+          ls -l "$SEL"
+          python3 tools/combined-boot/combine_caihong_boot.py append \
+            --stock work/boot_b_stock.img --fd "$FD" \
+            --out out/caihong-combined-append.img \
+            --json-out out/caihong-combined-append.json
+          python3 tools/combined-boot/combine_caihong_boot.py uefi \
+            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
+            --out out/caihong-combined-uefi-always.img \
+            --json-out out/caihong-combined-uefi-always.json
+          python3 tools/combined-boot/combine_caihong_boot.py request \
+            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
+            --selector "$SEL" --default android \
+            --out out/caihong-combined-default-android.img \
+            --json-out out/caihong-combined-default-android.json
+          python3 tools/combined-boot/combine_caihong_boot.py request \
+            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
+            --selector "$SEL" --default uefi \
+            --out out/caihong-combined-default-uefi.img \
+            --json-out out/caihong-combined-default-uefi.json
+          ls -l out/
+          (cd out && sha256sum *.img > combined-boot.sha256 && cat combined-boot.sha256)
+
+      - name: Summary
+        run: |
+          {
+            echo "### 合体 BOOT 产物"
+            echo ""
+            echo "- 原厂基线 sha256：\`$(awk '{print $1}' work/boot-raw.txt 2>/dev/null || sha256sum work/boot_b_stock.img | cut -d' ' -f1)\`"
+            echo "- UEFI 来源：build-uefi run \`$UEFI_RUN_ID\`"
+            echo "- 请求页：boot 分区文件偏移 \`0x23F1000\`（扇区 \`73608\`，4 KiB）"
+            echo ""
+            echo '| 变体 | code1 行为 | 用途 |'
+            echo '|---|---|---|'
+            echo '| append | 仍跳原厂 stext | Android 回归基线：先证明追加载荷 + kernel_size 放大无害 |'
+            echo '| uefi-always | 直跳 BootShim | 验证 FD 从合体位置能起来 |'
+            echo '| default-android | 跳选择器 | 默认 Android；写请求页 target=1 转 UEFI |'
+            echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows |'
+            echo ""
+            echo "一次性刷写（需电脑）：\`fastboot flash boot_b caihong-combined-<变体>.img\`"
+            echo ""
+            echo "⚠️ boot 分区内 AVB vbmeta blob 未动，boot 内容变了 → 摘要必然不符，"
+            echo "   依赖已解锁状态（unlocked:yes）的 orange state 放行。"
+            echo "   若 ABL 拒启：先刷回 \`vendor/boot\` 原厂件（\`xz -d\` 后 \`fastboot flash boot_b\`），"
+            echo "   见 docs/caihong-多系统菜单实施方案.md §回滚。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-combined-boot-${{ github.sha }}
+          if-no-files-found: error
+          compression-level: 1
+          path: |
+            out/*.img
+            out/*.json
+            out/combined-boot.sha256
+          retention-days: 30
