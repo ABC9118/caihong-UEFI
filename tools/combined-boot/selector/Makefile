@@ -14,6 +14,7 @@ SEL_CC      ?= clang
 SEL_LD      ?= ld.lld
 SEL_OBJCOPY ?= llvm-objcopy
 SEL_NM      ?= llvm-nm
+SEL_READELF ?= llvm-readelf
 OUT         ?= build
 
 SEL_KREL      ?= 0x2400000
@@ -38,17 +39,22 @@ LDFLAGS = -static --entry=_start --image-base=0 --build-id=none
 OBJS = $(OUT)/bootselect.o
 BIN  = $(OUT)/selector.bin
 
-.PHONY: all clean check
+.PHONY: all clean check guard
 all: $(BIN) check
 
-# 先挡住“宿主编译器”：clang 交叉到 aarch64-none-elf 时 -dumpmachine 含 aarch64，
-# 而 make 内建 cc（x86 gcc）不含 —— 直接报错，不再产生看不懂的 unrecognized option。
-guard:
-	@mach=$$($(SEL_CC) -dumpmachine 2>/dev/null); \
+# 探针守卫：编一个空函数，检查产物 ELF 的 Machine 是不是 AArch64。
+# （不能用 clang -dumpmachine：它报的是宿主默认三元组 x86_64-pc-linux-gnu，
+#   而我们只在命令行传 --target=，run#51269543529 就是被这条误判挡掉的。
+#   真探针同时还能挡住宿主 gcc —— 它根本不认 -mstrict-align/--target=。）
+guard: | $(OUT)
+	@printf 'void caihong_probe(void) {}\n' > $(OUT)/probe.c; \
+	if ! $(SEL_CC) $(CFLAGS) -c $(OUT)/probe.c -o $(OUT)/probe.o 2> $(OUT)/probe.err; then \
+	  echo "ERROR: $(SEL_CC) 无法编译 aarch64 裸机代码：" >&2; sed 's/^/    /' $(OUT)/probe.err >&2; exit 1; \
+	fi; \
+	mach=$$($(SEL_READELF) -h $(OUT)/probe.o | awk -F: '/Machine/{gsub(/^ +/,"",$$2); print $$2}'); \
 	case "$$mach" in \
-	  aarch64*|arm64*) echo "  compiler $($(SEL_CC) --version | head -1) [$$mach]" ;; \
-	  *) echo "ERROR: $($(SEL_CC) --version 2>&1 | head -1) 的目标是 $$mach，不是 aarch64。" >&2; \
-	     echo "       请确认 make 使用 SEL_CC=clang（勿用内建 CC）" >&2; exit 1 ;; \
+	  *AArch64*) echo "  compiler probe -> $$mach  OK（SEL_CC=$(SEL_CC)）" ;; \
+	  *) echo "ERROR: 探针产物 Machine='$$mach' 不是 AArch64，请检查 SEL_CC" >&2; exit 1 ;; \
 	esac
 
 $(OUT):
@@ -70,8 +76,6 @@ check: $(BIN)
 	base=$$($(SEL_NM) $(OUT)/selector.elf | awk '$$3=="_start"{print $$1}'); \
 	test "$$base" = "0000000000000000" || { echo "ERROR: _start 不在 blob 偏移 0（$$base）"; exit 1; }; \
 	echo "  _start @ blob 0  OK（自身用 adr 取 PC，链接地址无关）"
-
-.PHONY: guard
 
 clean:
 	rm -rf $(OUT)
