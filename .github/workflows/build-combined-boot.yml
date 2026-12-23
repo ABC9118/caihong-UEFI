@@ -34,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # 需要枚举/下载其它 workflow 的 run 与 artifact
 
 concurrency:
   group: combined-boot
@@ -85,12 +86,11 @@ jobs:
           echo "using build-uefi run $rid"
 
       - name: Download UEFI artifact
-        uses: actions/download-artifact@v4
-        with:
-          run-id: ${{ env.UEFI_RUN_ID }}
-          patterns: Mu-caihong-diagnostic-*
-          merge-multiple: true
-          path: work/uefi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$UEFI_RUN_ID" -D work/uefi
+          find work/uefi -type f | while read -r f; do printf '%s %s\n' "$(stat -c %s "$f")" "$f"; done | sort -n
 
       - name: Pick FD and wrapped img from the same build
         run: |
@@ -164,7 +164,7 @@ jobs:
           {
             echo "### 合体 BOOT 产物"
             echo ""
-            echo "- 原厂基线 sha256：\`$(awk '{print $1}' work/boot-raw.txt 2>/dev/null || sha256sum work/boot_b_stock.img | cut -d' ' -f1)\`"
+            echo "- 原厂基线 sha256：\`$(sha256sum work/boot_b_stock.img | cut -d' ' -f1)\`"
             echo "- UEFI 来源：build-uefi run \`$UEFI_RUN_ID\`"
             echo "- 请求页：boot 分区文件偏移 \`0x23F1000\`（扇区 \`73608\`，4 KiB）"
             echo ""

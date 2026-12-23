@@ -27,8 +27,9 @@ CFLAGS = -ffreestanding -fno-pic -fno-pie -fno-builtin -fno-common \
          -mgeneral-regs-only -mstrict-align -Os -Wall -Werror \
          --target=aarch64-none-elf
 
-LDFLAGS = -static --entry=_start --image-base=0 --build-id=none \
-          --no-rosegment --orphan-handling=error
+# 只用 lld 稳定支持的选项：不加 --orphan-handling=error（.comment/.note 会被判孤儿
+# 而直接报错），也不加 --no-rosegment（objcopy -O binary 只导 PT_LOAD，与段属性无关）。
+LDFLAGS = -static --entry=_start --image-base=0 --build-id=none
 
 OBJS = $(OUT)/bootselect.o
 BIN  = $(OUT)/selector.bin
