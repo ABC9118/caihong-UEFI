@@ -244,3 +244,23 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
    c) 最后手段 EDL。
 3. **若请求页断电后失效**（说明写只进了缓存）：持久化改由 UEFI 侧完成，或退回“每次用按键窗口”的 M2-only 形态。
 
+## 12. M2 实测记录（2026-12-23，真机闭环）
+
+### 12.1 已验证事实
+1. **免重刷切换（Android→Windows）**：boot_b 刷 `default-android` 后，Android 侧 `dd` 写请求页 target=1 → 冷启动 → selector 读页 → shim → FD → **Windows 正常启动**。写持久化成立（跨冷启动）。
+2. **反向回退**：重刷 `default-android.img` 即回安卓（请求页随整分区重置为 target=0）——PC 兜底路径 OK。
+3. **新发现的边界：recovery 也被选择器接管**。`reboot recovery` 同样走 boot_b 加载内核 → selector → target=1 时直接进 UEFI。**target=0 时 recovery 正常进入**（已实测：recovery 界面出现）。结论：**要进 recovery，必须先切回 Android 默认**。这不影响救援（fastboot 永远可用），但必须写进用户文档。
+4. 布局口径最终钉死（对 stock v4 镜像逐字节复核）：boot header `@0`（`kernel_size@8=0x223CA00`，`header_version@40=4`），**kernel 数据 @分区偏移 `0x1000`**，Image 头 `ARMd@0x1038`，原厂 code1=`0x1470EBF0` → stext `+0x1C3AFC4`，请求页绝对偏移 = `0x1000+0x23F0000 = 0x23F1000`（4KiB 页号 9201 / 扇区 73608）。
+
+### 12.2 Windows 侧回写工具 `tools/combined-boot/windows/bootswitch.ps1`
+- 用途：在设备跑的 Windows 里裸写请求页 target=0，重启回安卓——**闭环最后一块，免 PC**。
+- 依据：Windows 内 UFS LUN 以 SCSI PhysicalDrive 呈现且可写（rm9 时代 Windows 安装器曾改写 GPT 的反证 + `storage-guard` 记录）。
+- 安全设计：自解析 GPT 定位 `boot_a/boot_b`；须同时满足 分区名命中 + 起点 `ANDROID!` 魔数 + 请求页 CHSB/target/~target 自洽 + 尺寸足够，否则拒写（原厂 boot 全零页自动跳过，防误伤）；写后立即回读校验；只动那 4 KiB。
+- 本机干跑通过（提权扫全盘、无 boot 分区时正确报 exit 2）。真机验收见下。
+
+### 12.3 待办（M2 收尾 → M3）
+1. **真机跑 `bootswitch.ps1 status` + `to-android -Reboot`**：证明 Windows→Android 免 PC 回写。
+2. selector 加 3 秒音量键逃逸窗口（SPMI 直读配方需重新定位，仓库内无现成命中）。
+3. 菜单化：UEFI 内“设为默认”动作 + Windows 端快捷方式封装 bootswitch。
+4. recovery 边界写进面向用户的说明（target=1 期间 recovery 不可达）。
+
