@@ -226,7 +226,7 @@ jobs:
             echo "⚠️ boot 分区内 AVB vbmeta blob 未动，boot 内容变了 → 摘要必然不符，"
             echo "   依赖已解锁状态（unlocked:yes）的 orange state 放行。"
             echo "   若 ABL 拒启：先刷回 \`vendor/boot\` 原厂件（\`xz -d\` 后 \`fastboot flash boot_b\`），"
-            echo "   见 docs/caihong-多系统菜单实施方案.md §回滚。"
+            echo "   见 docs/combined-boot-menu-plan.md §回滚。"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload combined artifacts

@@ -180,6 +180,7 @@
 ## 7. 未验证 / 风险
 
 - `mu-p1-win11.bin` 的具体 FFS 内容没拆（需要 CI 上 `uefi-firmware-parser` + `iasl`）；如果里面含 TB710FU 的 DSDT/触控上电代码，价值最高，优先拆。
+  > 注（2026-12-23）：仓库样本 `tools/ref/lenovo-uefi/mu-p1-win11.bin` 与一次性 CI job `fv-analyze` 已移除（第三方专有固件不随公开仓库分发；自 git 历史 `fd3dff3` 可恢复）。设备 ESP 上的同名文件不受影响。
 - 包内**源码 = 初版，二进制 = 最新版**（Adreno750.sys 有 5 个尺寸、tb710touch.sys 有 2 个），任何“照源码改”的结论都要与对应补丁 `.sys` 的版本号交叉核对。
 - 所有寄存器/偏移（`0x17D9xxxx`、`0x15E8`、`0x1FB605`、`0x17A20D44` 等）来自作者机型，**在 caihong 上未验证**，写入类操作必须先只读探针（存储变砖防线的一部分）。
 - SE4 上电的具体写法（QUPFirmware 调用序列、XPU 是否放行）尚需在 UEFI 里实测；若无 QUPFirmware 协议实例可用，则退到直接 GCC 寄存器写并验证不被 XPU 拦。

@@ -7,6 +7,7 @@
 - `MuChain.c`、`usbreplay_part.c`、`usbreplay_tables.inc`、`hidinstall.ps1`、`rm9hid_build.bat`：rm9-windows-arm64（`0Re0-8192`）参考实现（设备模式 USB link、SPMI 按键、HID 安装）。rm9 仓库许可证待核（疑似 GPL 系列）→ **caihong-woa 公开发布前必须确认许可证兼容性**。
 - `boot-flow.md`：rm9 启动流程文档（公开仓库文档）。
 - `lanai_RawPLATIDs.md`、`lanai_NTDBG.md`：WOA-Project Lanai（SM8650）公开调试资料。
+- `lenovo-uefi/mu-p1-win11.bin`（联想 TB710FU 私有 FV，4 MiB）：**已于 2026-12-23 移除**——第三方专有固件不随公开仓库分发；需要时自 git 历史 `fd3dff3` 取回。配套一次性分析 job `fv-analyze` 同步移除，分析结论见 `docs/lenovo-tb710fu-package-analysis.md`。
 
 ## 用途对照
 

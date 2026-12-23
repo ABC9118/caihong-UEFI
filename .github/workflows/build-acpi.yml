@@ -12,14 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build iasl from ACPICA source
+      - name: Install iasl (Ubuntu official sources)
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git
-          if command -v iasl; then iasl -v; exit 0; fi
-          git clone --depth 1 https://github.com/acpica/acpica /tmp/acpica
-          make -C /tmp/acpica -j"$(nproc)"
-          sudo make -C /tmp/acpica install
+          sudo apt-get install -y --no-install-recommends acpica-tools
           iasl -v
       - name: Compile DSDT candidate
         run: |
@@ -37,4 +33,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dsdt-caihong
-          path: acpi/asl/DSDT_caihong.aml
+          path: acpi/asl/DSDT_caihong_candidate_out.aml
