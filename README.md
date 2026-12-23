@@ -2,7 +2,9 @@
 
 一加平板 Pro（内部代号 `caihong`，SM8650 / Pineapple）Windows on ARM 适配项目与正式发布仓库。
 
-> 当前状态：**阶段 3 进行中**——UEFI/ACPI 源码与构建链（`uefi/` + `.github/workflows/`）、ACPI 表与候选（`acpi/`）、WinPE 驱动与注入脚本（`scripts/`）、合体 boot 工具链（`tools/combined-boot/` + `vendor/boot/` 原厂备份）均已入库；完整 Windows 已在真机进桌面（Administrator 自登录），输入/触控/合体切换/GPU 移植多线推进中。**仍未到可日用 Release**（Wi-Fi/BT、音频、GPU 加速未完成）；不要把本仓库当前内容视为可发布 WOA 方案。
+> **Agent 接手续开发：先读 `AGENTS.md`**（如何阅读/编辑本仓、记忆使用规范、三个必须安装的 skill）。用户可能切换不同智能体接续本项目——`AGENTS.md` 是交接入口。
+
+> 当前状态：**阶段 3 进行中**——UEFI/ACPI 源码与构建链（`uefi/` + `.github/workflows/` 6 个 workflow）、ACPI 表与候选（`acpi/`）、WinPE/Windows ARM64 驱动与注入脚本（`scripts/`）、合体 boot 工具链（`tools/combined-boot/` + `vendor/boot/` 原厂备份）均已入库；合体 boot 请求页 Android→Windows 冷切换已真机实证，selector v5 待真机四判据；完整 Windows 已在真机进桌面（Administrator 自登录）。**仍未到可日用 Release**（Wi-Fi/BT、音频、GPU 加速未完成）；不要把本仓库当前内容视为可发布 WOA 方案。
 
 ## 目标设备
 
@@ -18,11 +20,13 @@
 
 本仓库用于正式 WOA 工程交付：
 
-- 硬件基线与适配路线图
-- UEFI/ACPI 研究与源码（后续加入）
-- Windows ARM64 驱动与 INF（后续加入）
+- 硬件基线与适配路线图（`docs/hardware-baseline.md`、`docs/MASTER-PLAN-2026-12-21.md`）
+- UEFI/ACPI 研究与源码（`uefi/` Mu-Silicium 钉 commit + `caihongPkg/`、`acpi/` ASL/TDL 候选与参考 AML）
+- Windows ARM64 驱动与 INF（`scripts/stage3-drivers/`，CI 构建/签名/产物）
+- 合体 boot 工具链与原厂基线（`tools/combined-boot/`、`vendor/boot/`）
 - 安装/分区方案与脚本（必须先评审、备份并获得明确授权）
-- GitHub Actions 构建流程与 Release 资产
+- GitHub Actions 构建流程与 Release 资产（政策见 `docs/ci.md`）
+- agent 协作规范：`AGENTS.md`（交接入口）+ `agent-skills/`（三个必装 skill 的 vendored 副本）
 
 原始 ADB 日志、设备树输出、GPT 原始记录和厂商相机小文件保存在私有信息库 `caihong-woa-info`，不直接放入本公开/发布仓库。
 
@@ -36,10 +40,14 @@
 
 ## 当前文档
 
-- [进度与交接备忘（PROJECT-STATE）](docs/PROJECT-STATE.md) — 当前状态、环境约束、项目铁律、待办；接续开发先读这份
+- [AGENTS.md](AGENTS.md) — agent 接手指南（**先读**）
+- [进度与交接备忘（PROJECT-STATE）](docs/PROJECT-STATE.md) — 当前状态、环境约束、项目铁律、踩坑 §6、变更日志 §7
 - [文档索引（Diátaxis 分类）](docs/README.md)
-- [适配路线图（已归档）](docs/archive/roadmap.md)
+- [CI 清单与政策](docs/ci.md)
+- [适配总计划](docs/MASTER-PLAN-2026-12-21.md)
+- [合体 boot/多系统菜单方案](docs/combined-boot-menu-plan.md)
 - [硬件摘要](docs/hardware-baseline.md)
+- 被取代文档在 [docs/archive/](docs/archive/)（仅作历史索引）
 
 ## 免责声明
 
