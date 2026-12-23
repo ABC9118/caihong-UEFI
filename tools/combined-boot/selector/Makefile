@@ -30,8 +30,12 @@ DEFS = -DSEL_KREL=$(SEL_KREL)UL -DREQ_KREL=$(REQ_KREL)UL \
        -DSEL_KEYS=$(SEL_KEYS)
 
 # 裸机、无 PIC/GOT、只用通用寄存器、禁止非对齐访问（MMU 关闭态）。
+# v3：x17=ABL 交接 x0、x18=shim 运行时地址，由 naked 入口桩设置、供
+# chv_abort_go 使用，必须 -ffixed 禁编译器染指；私有栈立在前 0x80 内，
+# 之后 C 代码才允许压栈。
 CFLAGS = -ffreestanding -fno-pic -fno-pie -fno-builtin -fno-common \
          -fno-stack-protector -fno-asynchronous-unwind-tables \
+         -ffixed-x17 -ffixed-x18 \
          -mgeneral-regs-only -mstrict-align -Os -Wall -Werror \
          --target=aarch64-none-elf
 

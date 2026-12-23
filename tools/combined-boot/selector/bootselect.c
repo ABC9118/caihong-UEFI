@@ -1,4 +1,14 @@
-/* caihong 合体 BOOT 选择器（M2：SPMI 音量键逃逸窗口）
+/* caihong 合体 BOOT 选择器（M2-v3：私有栈 + SPMI 音量键逃逸窗口）
+ *
+ * v3 根因修复（2026-12-23 实测定案）：M2-v1/v2 双 900E 的真凶是【栈】，不是
+ * SPMI——反汇编证实 keys 版入口第一条就是 sub sp/sp+#0x70 + 7×stp，先于
+ * target 分支执行；而 ABL→内核交接态 SP 不可靠（原厂 head.S 与 M1.5 可用的
+ * 76B 选择器、88B nokeys 版全部零栈访问，故只有 keys 版 target=0/1 双崩）。
+ * v3 起 _start 为 naked 桩：先用自身 PC 在【选择器槽内零填充区】(self+0xFE00,
+ * 位于 620B 代码与 64KiB 槽尾 shim 之间，img 已核验全零) 立私有栈，再按
+ * CurrentEL 装 VBAR（异常表把一切当前 EL 异常兜到 shim = 放弃窗口进 UEFI），
+ * 然后才进 C。x17=ABL 的 x0、x18=shim 运行时地址，靠 -ffixed-x17/-ffixed-x18
+ * 保证 C 代码不碰，供 chv_abort_go 直接跳走。
  *
  * 运行环境：ABL 把 kernel 段整体加载到某基址后跳 Image 入口；Image 的 code1
  * 被改成 B 到本文件（krel = SEL_KREL）。此时 MMU 关闭、EL 由 ABL 决定，
@@ -52,13 +62,6 @@
 #ifndef SEL_KEYS
 #define SEL_KEYS 1                  /* 0 = 诊断变体：完全不碰 SPMI/计数器 */
 #endif
-
-static inline uintptr_t pc_here(void)
-{
-	uintptr_t a;
-	__asm__ volatile("adr %0, ." : "=r"(a));
-	return a;
-}
 
 static inline void jump(uintptr_t addr)
 {
@@ -187,9 +190,70 @@ static uint32_t keys_escape_window(void)
 static uint32_t keys_escape_window(void) { return 0; }
 #endif /* SEL_KEYS */
 
-void _start(void)
+/* ---- 异常向量（VBAR 指向，2KiB 对齐；当前 EL 的 8 项全部兜到 shim，
+ * 即「窗口期任何异常 = 放弃逃逸、照常进 UEFI」；低 EL 项内核未启动、
+ * 不可能命中，填 wfi 死循环只为卫生）。放在独立段 .text.vectors，
+ * selector.ld 的 *(.text .text.*) 收到输出 .text，lld 按 sh_addralign
+ * 自动留填充；objcopy 导出后仍在 64KiB 槽内。 ---- */
+__asm__(
+	".section .text.vectors, \"ax\"\n"
+	".balign 2048\n"
+"chv_vectors:\n"
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* S  cur EL, SP_EL0 */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* I  cur EL */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* FI cur EL */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* SE cur EL */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* S  cur EL, SP_ELx */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* I  */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* FI */
+	"b chv_abort_go\n"  ".balign 0x80\n"   /* SE */
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+	"b chv_halt\n"      ".balign 0x80\n"
+"chv_abort_go:\n"
+	"mov x0, x17\n"
+	"br  x18\n"
+"chv_halt:\n"
+	"1: wfi\n"
+	"	b 1b\n"
+	".previous\n"
+);
+
+/* naked 入口桩：顺序敏感，全程不压栈。独立段名让 selector.ld 第一行
+ * 保证它在 blob 偏移 0（不赌编译器对同一 .text 里的函数排布）。 */
+__attribute__((section(".text._start"))) __attribute__((naked)) void _start(void)
 {
-	uintptr_t self = pc_here();
+	__asm__ volatile(
+		"adr   x8, 0\n"          /* self = 槽运行时基址（_start 钉在偏移 0） */
+		"mov   x9, #0xFE00\n"
+		"add   sp, x8, x9\n"      /* 私有栈顶：槽内零区，shim(self+0x10000) 之下 */
+		"mov   x17, x0\n"         /* ABL 交接 x0（-ffixed 保证 C 不碰） */
+		"mov   x1, x8\n"          /* selector_main 从 x1 拿 self */
+		"mov   x9, #0x10000\n"
+		"add   x18, x8, x9\n"     /* shim 运行时地址（abort 兜底目标） */
+		"adr   x10, chv_vectors\n"
+		"mrs   x11, CurrentEL\n"
+		"cmp   x11, #4\n"
+		"b.eq  1f\n"               /* EL2 */
+		"b.lo  2f\n"               /* EL1 */
+		"msr   vbar_el3, x10\n"
+		"b     3f\n"
+		"1:msr   vbar_el2, x10\n"
+		"b     3f\n"
+		"2:msr   vbar_el1, x10\n"
+		"3:b     selector_main\n"
+	);
+}
+
+void selector_main(void)
+{
+	uintptr_t self;
+	__asm__ volatile("mov %0, x1" : "=r"(self));
 	uintptr_t base = self - SEL_KREL;          /* kernel 段运行时基址 */
 	volatile const uint32_t *r =
 		(volatile const uint32_t *)(base + REQ_KREL);
