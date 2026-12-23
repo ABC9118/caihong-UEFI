@@ -11,12 +11,12 @@
 
 | 项 | 值 |
 |---|---|
-| 主仓库 `caihong-woa` HEAD | `ee7ef6b`（**已推 origin/main**；selector v5：CurrentEL 分派 off-by-one 修正 + 安卓支路 x0=DTB 透传 + DAIF 逃逸窗；合体 boot 工具链 `tools/combined-boot/` + `build-combined-boot.yml` + 原厂 boot_b 备份 `vendor/boot/` 就绪） |
-| 证据库 `caihong-woa-info` HEAD | `ccc3fd9`（本地 main；证据链 01→81 已入库、MANIFEST 170 条全自校验；**远端推送因本壳 GCM 凭据失效被拒，待重新认证后推送**） |
+| 主仓库 caihong-woa（GitHub：`caihong-UEFI`）HEAD | `cfeb204`（**已推 origin/main**；selector v5：CurrentEL 分派 off-by-one 修正 + 安卓支路 x0=DTB 透传 + DAIF 逃逸窗；合体 boot 工具链 `tools/combined-boot/` + `build-combined-boot.yml` + 原厂 boot_b 备份 `vendor/boot/` 就绪；工作区重组+agent 基建+仓改名同步已落地 §7 #76/#77/#78） |
+| 证据库 caihong-woa-info（GitHub：`caihong-info`）HEAD | `0e964fd`（**已推 origin/main**；证据链 01→81 已入库、MANIFEST 171 条全自校验；2026-12-23 起 gh keyring 认证推送正常） |
 | 可见性 | 两库均 **PRIVATE**；`caihong-woa` 转公开需单独确认（决策仍生效：保持私有直到首个可验证 Release） |
 | CI | `build-drivers` 最新已验证 success run #30 / id 50950318920（caihongprobe v1.0.0.10，head `8fa8e16`）；`build-uefi` 最新派发 run #131 / id 51069713682（iter3.81 IORT 重开，head `2e984d9`，结果未回报——不轮询）；`build-combined-boot` 首绿 run 51270696732（`aba875b`）+ v5 派发 run 51314745645（head `ee7ef6b`，待真机）；产物用户自取 |
 | 阶段 | 0 完成；1A 9/9；1B 部分；**阶段 2 完成**（WinPE 桌面 run#85）；**阶段 3 进行中**：**完整 Windows 已进桌面**（12-22 #67，Administrator 自登录）；触控/按键部署链就绪（#68；12-23 touch 1.1.0.0 bit-bang 已提交 `9614eba`，经三次 900E 后降级为双通道打点定位）；输入四路线评估收编 `docs/input-device-analysis.md`；**合体 boot 线 12-23 落地**（M0–M2 完成、请求页切换真机实证；selector v5 `ee7ef6b` 待真机四判据）；GPU 移植线第二主线（只读探针先行，`docs/gpu-multisystem-plan.md`）；阶段 4 准备（小新包分析、驱动来源评估） |
-| 证据整理 | 编号 **01→81 已集中 `evidence/`（85 个文件）**；`MANIFEST.sha256` 170 条（全部跟踪文件除自身）自校验全过 |
+| 证据整理 | 编号 **01→81 已集中 `evidence/`（85 个文件）**；`MANIFEST.sha256` 171 条（全部跟踪文件除自身）自校验全过 |
 
 一句话：**阶段 2（WinPE 桌面）与阶段 3 关键里程碑（完整 Windows 进桌面 #67、4Kn NTFS 根因闭环、OOBE 绕过+Administrator 自登录）已达成；当前前沿三线并进——①合体 boot 免电脑切换（请求页 Android→Windows 冷切换已真机实证，selector v5 `ee7ef6b` 待真机四判据）②输入线（caihongkeys 可用；触摸经 XPU 墙 + 900E 三连后降级为 ESP 双通道打点定位）③GPU 移植线（只读探针先行）；存储防变砖基线（sda17 4Kn NTFS 重建 + storufs inbox 原件）已成立。**
 
@@ -405,3 +405,4 @@
         - **info 仓**：gitw.sh 路径推导化（.git-cfg-empty 随仓迁移）、extract-stage1c-key-dt-nodes.ps1 输入路径更新、extract_qcom_dtbo.py 输入指向工作区 镜像/（输出保持跟踪位置 dtbo-entries/）、.gitignore 瘦身（迁出目录规则退役）、README「本地仅存目录」节重写为「工作区本地分类目录」、MANIFEST 重算自校验 0 不匹配。
         - **伴随事实**：info 仓 `ccc3fd9` 本日推送成功（用户重签 fine-grained PAT 授权两仓后；gh 认证存 keyring）；git 网络配方=HTTPS_PROXY 127.0.0.1:7890 + http.sslBackend=openssl + HTTP/1.1（schannel 直连失败）。
       77. **2026-12-23 agent 协作基建批（用户三需求之①②）**：① `agent-skills/` vendored 三个 QwenWork 内置 skill 逐字节副本（tidy-up 3.0.0 / memory-bootstrap 1.0.0 / memory-rules 2.1.0，各仅 SKILL.md，哈希一致；tidy-up 源目录的 .SKILL.md.bak 宿主噪音未收）+ `agent-skills/README.md`（出处/安装法/强制声明：harness 默认不装、接手 agent 必装、memory-rules=本仓记忆规范）。② 两仓建 `AGENTS.md`（交接入口：定位与安全边界/如何读/如何编辑（拍板门控+提交纪律+PROJECT-STATE 同步）/记忆使用（memory-rules 规范）/必装三 skill 声明/工作区布局/交接清单；info 版特化：证据链只追加不重排+脱敏阻断+MANIFEST 重算+只读采集语义+安全债指针）。③ release-repo README 重写（顶部 agent 提示行、状态刷新至 selector v5 待真机四判据、修正「后续加入」过时表述、索引补 AGENTS.md/ci.md/agent-skills）；info README 增 AGENTS.md 行；工作区根 README 路径笔误修正。④ **附带发现**：推送时 GitHub 提示两仓已改名重定向（caihong-woa→caihong-UEFI、caihong-woa-info→caihong-info），推送经重定向成功；origin URL 与文档仓名引用是否同步改名待用户裁定（本批未动）。
+      78. **2026-12-23 GitHub 仓改名同步批**（用户裁定「同步改名」）：GitHub 侧两仓已改名（`caihong-woa`→`caihong-UEFI`、`caihong-woa-info`→`caihong-info`，旧 URL 重定向中）。本批：① 两仓 origin set-url 到新名，fetch/push 经新 URL 核实（ls-remote=本地 HEAD）；② 前向仓名引用同步（release：README×2、AGENTS×3、acpi/README、tools/ref/README 未收编节、§0 两行 HEAD 刷新——`cfeb204`/`0e964fd`+推送态纠正+MANIFEST 171；info：README 标题+关系节、AGENTS 标题/交付行、DEVICE-BASELINE L9）；③ 工作区根 README 两仓 bullet 补 GitHub 名；④ MEMORY 布局指针+证据库原则条补仓名事实（证据库原则条的 `_local-raw/` 过时表述同步修正为工作区 `未脱敏/`）。**本地目录标签沿用旧名**（`仓库/caihong-woa`、`仓库/caihong-woa-info`）——同步仅针对 GitHub 位置事实，避免全库路径二次手术；历史件（archive/、§7 历史条目、evidence 原文、legacy 转录）按忠实原则不改。

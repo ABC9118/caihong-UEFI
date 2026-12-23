@@ -15,6 +15,6 @@
 - hidinstall/rm9hid：rm9 HID 安装参考（`scripts/stage3-drivers/` 移植链）。
 - lanai_*：SM8650 平台调试参考（RawPLAT ID、NTDBG）。
 
-## 未收编（留在 info 仓工作区本地，gitignore）
+## 未收编（留在工作区 `工具/ref/`，仓外本地独有，严禁入库）
 
-设备派生件（`caihong.dtb`、`dtb/`、`dsdt/`，含序列号风险）与采集脚本（`dev_*.sh`、`dt_probe*.sh`、`extract_ssdt.py`、`fdt2dts.ps1`）留在 caihong-woa-info 工作区本地 `tools/ref/`，不入库。
+设备派生件（`caihong.dtb`、`dtb/`、`dsdt/`，含序列号风险）与采集脚本（`dev_*.sh`、`dt_probe*.sh`、`extract_ssdt.py`、`fdt2dts.ps1`）留在工作区 `工具/ref/`（仓外，本地独有），不入库。

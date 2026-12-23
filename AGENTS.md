@@ -14,14 +14,14 @@
 ## 1. 仓库定位与安全边界
 
 - 一加平板 Pro（代号 `caihong`，SM8650 / Pineapple）Windows on ARM 适配；当前阶段 3 进行中，**未到可日用 Release**。
-- 公开仓库。**禁止**把私有证据（设备序列号、GPT GUID、未脱敏采集原文）拖进本仓——它们在私有仓 caihong-woa-info（证据链 01→81）与工作区分类目录。
+- 公开仓库。**禁止**把私有证据（设备序列号、GPT GUID、未脱敏采集原文）拖进本仓——它们在私有仓 caihong-info（GitHub：`ABC9118/caihong-info`；证据链 01→81）与工作区分类目录。
 - 安全原则（README 有详版）：不修改安卓分区、不刷写 boot/vendor_boot/dtbo/uefi/vbmeta；不压缩 userdata、不新建 Windows 分区（须用户明确授权+评审+备份）；不无人值守真机测试；**一切构建走 GitHub Actions**（政策见 `docs/ci.md`），禁止本地/VM 构建；Actions 内只用 Ubuntu 官方源。
 
 ## 2. 如何阅读本仓库
 
 1. 先读 `docs/PROJECT-STATE.md` §0（HEAD/CI/阶段快照）与 §4.3（当前前沿）——进度交接层。
 2. `docs/README.md`（Diátaxis 索引）按主题找文档；`docs/ci.md` 看 6 个 workflow 的触发/产物/依赖与政策。
-3. 证据事实源在私有仓 caihong-woa-info 的 `evidence/` 编号链（只追加不重排）；本仓 docs 引用均带 `evidence/NN-` 前缀。
+3. 证据事实源在私有仓 caihong-info 的 `evidence/` 编号链（只追加不重排）；本仓 docs 引用均带 `evidence/NN-` 前缀。
 4. 设备基线：`docs/hardware-baseline.md` + info 仓 `DEVICE-BASELINE.md`。
 
 ## 3. 如何编辑本仓库
@@ -43,7 +43,7 @@
 
 工作区根 `C:\Users\ABC32\caihong-woa-readonly` = 纯工作区（非 git 仓），地图与旧→新路径对照见根 `README.md`：
 
-- `仓库/caihong-woa` = 本仓；`仓库/caihong-woa-info` = 私有证据仓。
+- `仓库/caihong-woa` = 本仓（GitHub：`ABC9118/caihong-UEFI`；本地标签沿用旧名）；`仓库/caihong-woa-info` = 私有证据仓（GitHub：`ABC9118/caihong-info`，本地标签沿用旧名）。
 - `未脱敏/ 回滚/ 厂商/ 镜像/ 工具/` = 工作区根分类目录（仓外、本地独有，严禁入库）。
 - 历史文档中的旧绝对路径 = 重组前布局快照（忠实不改），对照表在工作区根 README.md。
 

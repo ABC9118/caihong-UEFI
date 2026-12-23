@@ -1,6 +1,6 @@
 # caihong-woa
 
-一加平板 Pro（内部代号 `caihong`，SM8650 / Pineapple）Windows on ARM 适配项目与正式发布仓库。
+一加平板 Pro（内部代号 `caihong`，SM8650 / Pineapple）Windows on ARM 适配项目与正式发布仓库（GitHub：`ABC9118/caihong-UEFI`）。
 
 > **Agent 接手续开发：先读 `AGENTS.md`**（如何阅读/编辑本仓、记忆使用规范、三个必须安装的 skill）。用户可能切换不同智能体接续本项目——`AGENTS.md` 是交接入口。
 
@@ -28,7 +28,7 @@
 - GitHub Actions 构建流程与 Release 资产（政策见 `docs/ci.md`）
 - agent 协作规范：`AGENTS.md`（交接入口）+ `agent-skills/`（三个必装 skill 的 vendored 副本）
 
-原始 ADB 日志、设备树输出、GPT 原始记录和厂商相机小文件保存在私有信息库 `caihong-woa-info`，不直接放入本公开/发布仓库。
+原始 ADB 日志、设备树输出、GPT 原始记录和厂商相机小文件保存在私有信息库 `caihong-info`（GitHub：`ABC9118/caihong-info`），不直接放入本公开/发布仓库。
 
 ## 安全原则
 
