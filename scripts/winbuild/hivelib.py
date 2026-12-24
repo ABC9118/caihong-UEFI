@@ -29,7 +29,6 @@ class HiveError(Exception):
 class _HivexBackend:
     def __init__(self, path: str) -> None:
         import hivex  # type: ignore
-        self._hivex = hivex  # keep module ref: set_value needs hivex.Value
         self._path = path
         self._h = hivex.Hivex(path, write=True)
         if self._h is None:
@@ -69,7 +68,9 @@ class _HivexBackend:
             raw = (str(data) + "\0").encode("utf-16-le")
         else:
             raise HiveError(f"unsupported reg_type {reg_type}")
-        self._h.node_set_value(node, self._hivex.Value(name, reg_type, raw))
+        # python-hivex API: node_set_value takes a dict (the libhivex
+        # hivex_value struct mapping: key/t/value), not a Value object.
+        self._h.node_set_value(node, {"key": name, "t": reg_type, "value": raw})
 
     def delete_subkey(self, key_path: str, name: str) -> bool:
         parent = self._walk(key_path)
@@ -96,8 +97,9 @@ class _HivexBackend:
             return None
         for v in self._h.node_values(node):
             if self._h.value_key(v) == name:
-                t, raw = self._h.value_value(v)
-                return (t, raw)
+                # python-hivex: type and value are separate accessors
+                # (value_value returns bytes only, not a (type, value) pair).
+                return (self._h.value_type(v), self._h.value_value(v))
         return None
 
     def close(self) -> None:
