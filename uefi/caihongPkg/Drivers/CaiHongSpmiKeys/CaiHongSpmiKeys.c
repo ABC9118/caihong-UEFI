@@ -376,8 +376,8 @@ STATIC
 EFI_STATUS
 EFIAPI
 ChKeysSetState (
-  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
-  IN UINT32                              KeyToggleState
+  IN     EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
+  IN OUT EFI_KEY_TOGGLE_STATE               *KeyToggleState
   )
 {
   (VOID)This; (VOID)KeyToggleState;
