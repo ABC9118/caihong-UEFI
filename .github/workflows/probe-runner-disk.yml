@@ -1,0 +1,48 @@
+name: probe-runner-disk
+
+# 一次性探针（ci.md §6 模式）：测定 ubuntu-24.04 标准 runner 的可用磁盘/RAM/loop/ntfs3/tmpfs
+# 与卷构建原语（sparse 文件 + mkntfs 4Kn + losetup + ntfs3 挂载读写）。使命完成即删除本文件。
+# 背景：Windows 镜像流水线峰值磁盘 ~13GB（卷数据 ~12GB + 逐段上传即删），标准 runner 标称 14GB SSD，
+# 需实测剩余量决定架构（tmpfs 驻 ISO/wim vs 其它）。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Probe runner environment
+        shell: bash
+        run: |
+          set -x
+          echo "== identity =="; id
+          echo "== df =="; df -h; df -B1 /
+          echo "== mem =="; free -h; free -b
+          echo "== cpu =="; nproc
+          echo "== mounts =="; mount | head -20
+          echo "== apt install probe deps =="
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ntfs-3g wimtools p7zip-full zstd
+          echo "== tools =="; for t in wimlib-imagex mkntfs ntfs-3g ntfsfix 7z zstd python3 losetup; do command -v $t || echo "missing $t"; done
+          python3 --version
+          echo "== loop =="; ls -l /dev/loop-control /dev/loop0 2>&1; sudo losetup -f
+          echo "== ntfs3 module =="; modinfo ntfs3 2>&1 | head -3; sudo modprobe ntfs3 && echo ntfs3_ok
+          echo "== fuse =="; ls -l /dev/fuse 2>&1
+          echo "== tmpfs mount =="; sudo mount -t tmpfs -o size=1G none /mnt && echo tmpfs_ok && sudo umount /mnt
+          echo "== volume primitive test (1GiB sparse, 4Kn mkntfs, ntfs3 rw) =="
+          mkdir -p work/mnt
+          truncate -s 1G work/vol.raw
+          mkntfs -f -s 4096 -c 4096 -L PROBE work/vol.raw
+          python3 -c "b=open('work/vol.raw','rb').read(2); b2=open('work/vol.raw','rb').read(512); import sys; bp=b2[0x0B:0x0D]; sys.exit(0 if bp==b'\x00\x10' else 1)" && echo BPB_4K_OK
+          LOOP=$(sudo losetup -f --show work/vol.raw)
+          sudo mount -t ntfs3 "$LOOP" work/mnt
+          sudo sh -c 'echo hello > work/mnt/test.txt'
+          cat work/mnt/test.txt
+          sudo umount work/mnt
+          sudo losetup -d "$LOOP"
+          echo "== du of sparse vol =="; du -h --apparent-size work/vol.raw; du -h work/vol.raw
+          echo PROBE_DONE
