@@ -135,8 +135,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex \
-            android-tools
+            ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex
+          # android-tools (img2simg cross-check) intentionally omitted:
+          # package absent from Ubuntu 24.04 official repos (run 51552166121
+          # deps apt exit 100). The self-test cross-check guards with
+          # `command -v` and degrades to "skipped" — hand-written encoder is primary.
           sudo modprobe ntfs3 || true
           wimlib-imagex --version
           mkntfs --version 2>&1 | head -1
@@ -154,16 +157,16 @@ jobs:
           python3 - <<'PY'
           import os, sys, subprocess
           sys.path.insert(0, 'scripts/winbuild')
-          # 64 MiB synthetic: holes + zero runs + data runs
+          # 64 MiB = 16384 blocks: data@0, hole, data@8192, hole, zero-run@12288..12295, hole, data@16383
           p = 'work/selftest.raw'
           with open(p, 'wb') as f:
               f.write(b'A' * 4096)                       # data block 0
-              f.seek(20 * 4096)                          # hole 1..19
-              f.write(b'B' * 4096)                       # data block 20
-              f.seek(40 * 4096)                          # hole 21..39
-              f.write(b'\0' * (8 * 4096))                # zero run 40..47
-              f.seek(63 * 4096)
-              f.write(b'C' * 4096)                       # data block 63
+              f.seek(8192 * 4096)                        # hole 1..8191
+              f.write(b'B' * 4096)                       # data block 8192
+              f.seek(12288 * 4096)                       # hole 8193..12287
+              f.write(b'\0' * (8 * 4096))                # zero run 12288..12295
+              f.seek(16383 * 4096)                       # hole 12296..16382
+              f.write(b'C' * 4096)                       # data block 16383
           assert os.path.getsize(p) == 64 * 1024 * 1024
           # fake NTFS boot sector so img2simg's 4Kn BPB guard passes (fsTag + 0x1000 bps)
           with open(p, 'r+b') as f:
