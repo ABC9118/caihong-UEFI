@@ -93,7 +93,7 @@
 3. ~~Mu BootShim `BR x5→FD_BASE` 入口约定~~ **已闭合**：FD 基址执行约定=FV 入口分支（stock `da390014`@FV+0，我方 `00040014`@FV+0；stock ELF e_entry=0xA7000000=FD 基址实证）→ br-to-base 落地 FV 分支→SEC。
 4. ~~部署 FD 顶部 1MiB 未捕获~~ **已闭合**：二次窗起活体=CI FD（FV@0 单 FV，无独立 SECFV 顶部区；SEC=外层 FV 首文件 TE 69KB）；CI 完整 4MiB FD 85 件本地全有。
 5. 旧手工合体构建器脚本身份（git 史 2ed81a7 起为 CI 时代；此前本地脚本未入库）——不影响事实闭环，影响「复现」口径。
-6. **四判据实测结果**（用户设备侧进行中）：default-uefi 不按键进 Windows / default-android 进安卓 / 3 秒音量下改道 / nokeys 回归——待用户回报后归档（本批不打扰）。
+6. ~~四判据实测结果~~ **2026-12-24 当场回报：①③④ 通过**（① default-uefi 不按键冷启动直接进 Windows，无菜单画面=v5 纯后台跳转设计吻合，无 900E/橙屏；③ target=1 态 3 秒内按住音量下→本次改道进安卓、下次冷启动仍进 Windows=单次不持久吻合设计；④ nokeys 变体 fastboot boot RAM 零写入→直接进 Windows 无 900E）；**② default-android 待请求页切页**（bootswitch.ps1 用户未定位；切页=写类操作，待授权/用户自跑）——追记入 info 仓 `evidence/83-four-criteria-field-test-20261224.md`。
 
 ## 8. 产物位置（含状态标签）
 

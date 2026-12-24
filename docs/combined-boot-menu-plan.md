@@ -99,10 +99,12 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 |---|---|---|
 | **M0 准备（零风险）** | 校验 `boot_b.img` 备份 sha256；确认 `fastboot devices/flash` 通路；把 `boot.wim` 移出 ESP 并留档；在 CI 增加 `build-combined-boot.yml`（纯 Python 重排 boot_b：改 kernel_size、尾部追加载荷、patch code1、输出前后 sha256 与布局 JSON） | CI 产出 `caihong-combined-boot.img`，且脚本能“仅重排不改动”还原出与原 boot_b 逐字节一致的镜像（自检） |
 | **M1 透明直通** | 选择器 = 立即跳原厂 stext；刷 `boot_b` | Android 正常开机进系统（与刷前无差别）；`fastboot flash boot_b <原厂>` 回滚演练一次成功 |
-| **M2 按键选择（无图形）** | 3 秒窗口 + SPMI 按键判定 + 请求页默认；UEFI 分支接现有 BootShim+FD | 不按键 → Android；按住音量上 → UEFI → SimpleInit → Windows；两条路径各 3 次成功 |
+| **M2 按键选择（无图形）** | 3 秒窗口 + SPMI 按键判定 + 请求页默认；UEFI 分支接现有 BootShim+FD | 不按键 → Android；按住音量上 → UEFI → SimpleInit → Windows；两条路径各 3 次成功。**【2026-12-24 真机结果（CI `ee7ef6b` default-uefi 变体活体，选择器 v5）**：①default-uefi 不按键冷启动→直接 Windows ✓；③3 秒内按住**音量下**→本次改道进安卓、下次冷启动仍进 Windows（单次不持久）✓；④nokeys 变体 fastboot boot（RAM 零写入）→直接 Windows 无 900E ✓；②default-android 待请求页切页验证。**注：v5 逃逸键=音量下（或电源），非本表原写的音量上**；M2 字段闭环 3/4，详见 info 仓 `evidence/83`】** |
 | **M3 图形菜单（可选）** | 从 DTB 取 ABL framebuffer，画“Android / Windows”两项、音量键切换、电源确认 | 屏幕可见菜单，选择正确；取不到 fb 时自动回落 M2 行为 |
 | **M4 UEFI 侧写默认项** | SimpleInit 加“设为默认 Android/Windows”，由 UEFI 写请求页扇区 + 回读 | 设备端可改默认，无需电脑 |
 | **M5（方案 E）** | SSDT/ACPI 覆盖表 + 菜单资源改为 ESP 文件加载 | 改 ACPI 表只需拷文件并重启，验证生效 |
+
+> **2026-12-24 追记**：M2 四判据 3/4 真机通过（info 仓 `evidence/83-four-criteria-field-test-20261224.md`；②待请求页切页验证）。M3/M4/M5 行的 SimpleInit 框架已随 2026-12-23 晚裁定撤销（用户「SimpleInit 不做了」）——图形菜单层改由 Mu 原生 BDS BootManagerMenu 实现（`docs/菜单蓝图-2026-12-23.md` §4 R3 + `docs/caihong-单菜单定案.md` + PROJECT-STATE #84）；M3–M5 行原文按日志忠实原则保留，以蓝图/定案为准。
 
 ---
 
