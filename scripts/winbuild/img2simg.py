@@ -149,7 +149,11 @@ def main() -> None:
                     hole_off = total
                 region_end = min(hole_off, total)
                 while pos < region_end:
-                    buf = fin.read(SPARSE_BLOCK)
+                    # pread, not the buffered reader: the SEEK_DATA/SEEK_HOLE
+                    # probes move the shared fd position, so a buffered
+                    # fin.read() refills from the wrong offset (CI run
+                    # 51550788192: short read at the final data block).
+                    buf = os.pread(fd, SPARSE_BLOCK, pos)
                     if len(buf) != SPARSE_BLOCK:
                         die(f"short read at {pos}")
                     if buf.count(0) == SPARSE_BLOCK:

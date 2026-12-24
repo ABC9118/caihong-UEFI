@@ -71,7 +71,10 @@ def raw_block_iter(path):
                 hole_off = total
             data_end = min(hole_off, total)
             while pos < data_end:
-                buf = f.read(SPARSE_BLOCK)
+                # pread, not the buffered reader: SEEK_DATA/SEEK_HOLE probes
+                # move the shared fd position; buffered f.read() would refill
+                # from the wrong offset (same bug class as img2simg fast path).
+                buf = os.pread(fd, SPARSE_BLOCK, pos)
                 if len(buf) != SPARSE_BLOCK:
                     die(f"short read at block {pos // SPARSE_BLOCK}")
                 yield pos // SPARSE_BLOCK, buf
