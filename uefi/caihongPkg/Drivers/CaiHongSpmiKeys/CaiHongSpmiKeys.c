@@ -60,7 +60,7 @@
 #include <Library/UefiDriverEntryPoint.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/SimpleTextIn.h>
-#include <Protocol/SimpleTextInputEx.h>
+#include <Protocol/SimpleTextInEx.h>
 #include <Guid/ConnectConInEvent.h>
 
 #define CH_ARB_CORE       0x0C400000ULL
