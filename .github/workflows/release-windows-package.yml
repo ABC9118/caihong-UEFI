@@ -1,0 +1,131 @@
+name: release-windows-package
+
+# caihong Windows 镜像 Release 编排（v2 刻录模型）。
+# 手动 dispatch：取 build-windows-image 某次成功 run 的产物组装 GitHub Release。
+# 本期范围（用户裁定 2026-12-24）：不做链式触发（ci.md 政策 1 不变——跨产物
+# 依赖一律 gh run download）；Release assets = 脚本套件 zip ×2 + ISO 构建出的
+# windows 卷镜像分段（segments）+ 侧车 + manifest + 分区布局 + 构建清单；
+# notes 由 release_notes.py 自动生成（分区表/ISO 版本/精简细节/驱动/验证门/
+# 回滚）。合体 boot 集成与 boot 镜像刷入留待后续（涉 AGENTS.md 刷写红线，
+# 需另行评审）。
+#
+# 安全：本 workflow 只读取构建产物并打 Release，不刷写任何设备。
+
+on:
+  workflow_dispatch:
+    inputs:
+      winimg_run_id:
+        description: 'build-windows-image 的成功 run id（产物来源；Actions 页面 URL 可见）'
+        required: true
+        type: string
+      release_tag:
+        description: 'Release tag（留空 = build-manifest 的 image_version，如 winimg-20261224-75b21e1）'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: '标记为 prerelease（默认 true；v2 刷入链路待真机验证）'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write   # 创建 Release + 上传 assets
+  actions: read
+
+concurrency:
+  group: winimg-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sanity check source run (must be success)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.winimg_run_id }}
+        shell: bash
+        run: |
+          set -e
+          gh run view "$RUN_ID" -R ABC9118/caihong-UEFI \
+            --json status,conclusion,displayTitle,workflowName \
+            --jq '{status,conclusion,displayTitle,workflowName}'
+          CONC=$(gh run view "$RUN_ID" -R ABC9118/caihong-UEFI --json conclusion --jq '.conclusion')
+          [ "$CONC" = "success" ] || { echo "::error::source run $RUN_ID conclusion=$CONC (need success)"; exit 1; }
+
+      - name: Download source run artifacts (gh run download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.winimg_run_id }}
+        shell: bash
+        run: |
+          set -e
+          gh run download "$RUN_ID" -R ABC9118/caihong-UEFI -D dl
+          find dl -maxdepth 2 | sort
+
+      - name: Locate assets + generate release notes
+        id: pkg
+        shell: bash
+        run: |
+          set -e
+          BM=$(find dl -path '*reports*' -name build-manifest.json | head -1)
+          [ -n "$BM" ] || { echo "::error::build-manifest.json not found (reports artifact missing?)"; exit 1; }
+          LAY=$(find dl -name partition-layout.json | head -1)
+          SEGM=$(find dl -path '*segments*' -name manifest.json | head -1)
+          [ -n "$SEGM" ] || { echo "::error::segments manifest.json not found"; exit 1; }
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(python3 -c "import json; print(json.load(open('$BM'))['image_version'])")
+          fi
+          WINZIP=$(find dl -name winflash.zip | head -1)
+          ANDZIP=$(find dl -name androidflash.zip | head -1)
+          [ -n "$WINZIP" ] && [ -n "$ANDZIP" ] || {
+            echo "::error::winflash.zip/androidflash.zip missing — source run must be a v2 build (build-windows-image with windows_total_gb input)"; exit 1; }
+          SEGDIR=$(dirname "$SEGM")
+          python3 scripts/winbuild/release_notes.py \
+            --build-manifest "$BM" --layout "$LAY" --segments-manifest "$SEGM" \
+            --tag "$TAG" --out out/notes.md
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "winzip=$WINZIP" >> "$GITHUB_OUTPUT"
+          echo "andzip=$ANDZIP" >> "$GITHUB_OUTPUT"
+          echo "segdir=$SEGDIR" >> "$GITHUB_OUTPUT"
+          echo "---- notes.md ----"
+          cat out/notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -e
+          TAG="${{ steps.pkg.outputs.tag }}"
+          RID="${{ inputs.winimg_run_id }}"
+          # 已存在同名 tag = 明确失败（不覆盖；用户换 tag 或删旧 release）
+          if gh release view "$TAG" -R ABC9118/caihong-UEFI > /dev/null 2>&1; then
+            echo "::error::release tag $TAG already exists — pick another release_tag"; exit 1
+          fi
+          ASSETS=("${{ steps.pkg.outputs.winzip }}" "${{ steps.pkg.outputs.andzip }}")
+          while IFS= read -r f; do ASSETS+=("$f"); done < <(find "${{ steps.pkg.outputs.segdir }}" -type f | sort)
+          BM=$(find dl -path '*reports*' -name build-manifest.json | head -1); ASSETS+=("$BM")
+          LAY=$(find dl -name partition-layout.json | head -1); ASSETS+=("$LAY")
+          PRE=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then PRE=(--prerelease); fi
+          gh release create "$TAG" "${ASSETS[@]}" -R ABC9118/caihong-UEFI \
+            --title "caihong Windows 镜像 $TAG（v2 刻录模型，源 run #$RID）" \
+            --notes-file out/notes.md "${PRE[@]}"
+          gh release view "$TAG" -R ABC9118/caihong-UEFI --json url,tagName,name --jq '{url,tagName,name}'
+          echo "RELEASE_URL=$(gh release view "$TAG" -R ABC9118/caihong-UEFI --json url --jq '.url')" >> "$GITHUB_ENV"
+
+      - name: Summary
+        shell: bash
+        run: |
+          echo "### Release 已创建" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- tag: \`${{ steps.pkg.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 源 run: ${{ inputs.winimg_run_id }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL: ${RELEASE_URL}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- assets: winflash.zip / androidflash.zip / segments(11) + manifest + segments.sha256 / build-manifest.json / partition-layout.json" >> "$GITHUB_STEP_SUMMARY"

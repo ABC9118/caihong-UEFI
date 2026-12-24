@@ -2,7 +2,16 @@ name: build-windows-image
 
 # caihong Windows 镜像流水线（蓝图 docs/stage3-image-pipeline-blueprint.md）。
 # 单次 dispatch 产出「已安装+已精简+已烘补丁」的裸 NTFS 4Kn 卷镜像，
-# sparse+v1+zstd 分段发布，双刷入方案共用同一镜像（fastboot / 安卓直写）。
+# sparse+v1+zstd 分段发布。
+# v2 刻录模型（2026-12-24 用户裁定）：输入 windows_total_gb（整数 GB，
+# = ESP 1GB + windows 分区；卷从 userdata 刻录的新分区替代，小分区尺寸
+# 构建时定死、刷机端不可自定义）。产物 5 件：segments / tools / reports
+# + winflash.zip（PC fastboot 套件）/ androidflash.zip（设备端两阶段套件），
+# 套件内含设备端静态工具（gptwrite/sparseflash/mkfs.fat/mkntfs/ntfsfix，
+# aarch64 交叉静态编译——amd64 runner 无法 apt 装 aarch64 静态件，run
+# 51542246781 multiarch 404 实证，类比 sparseflash 的既有例外；源码仍来自
+# Ubuntu 官方 deb-src）。Release 编排 = release-windows-package.yml（手动
+# dispatch 取本 workflow 产物；不接力触发，ci.md 政策 1 不变）。
 #
 # 政策对齐（docs/ci.md）：Ubuntu 官方源 only；手动 dispatch；产物 30d；
 # 一次性探针模式用于本 workflow 的自检段。
@@ -23,10 +32,10 @@ on:
         description: 'ISO sha256（可选；有则校验）'
         required: false
         type: string
-      part_size:
-        description: '目标分区字节数；留空=默认 160694272000 (sda17 实测 149.7GiB)；接受 GiB 后缀'
+      windows_total_gb:
+        description: '分配给 Windows 的总空间 GB（整数；= ESP 1GB + windows 分区；64–200，默认 150；1 GB = 2^30 B。v2 刻录模型：从 userdata 刻录新 esp/windows 分区，尺寸构建时定死）'
         required: false
-        default: '160694272000'
+        default: '150'
         type: string
       image_tag:
         description: '镜像版本标签覆盖（默认 winimg-<日期>-<sha7>）'
@@ -135,15 +144,71 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex
+            ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex \
+            gcc-aarch64-linux-gnu make autoconf automake libtool pkg-config \
+            dpkg-dev libfuse3-dev
           # android-tools (img2simg cross-check) intentionally omitted:
           # package absent from Ubuntu 24.04 official repos (run 51552166121
           # deps apt exit 100). The self-test cross-check guards with
           # `command -v` and degrades to "skipped" — hand-written encoder is primary.
+          # v2 设备端静态工具链（gptwrite/mkfs.fat/mkntfs/ntfsfix/mkfs.f2fs 交叉
+          # 静态编译）：amd64 runner 无法 apt 装 aarch64 静态件（multiarch arm64
+          # 索引 404，run 51542246781 实证）→ 源码交叉静态编译，类比 sparseflash
+          # （设备零依赖静态件的既有例外）；源码仍来自 Ubuntu 官方 deb-src。
+          echo "deb-src http://archive.ubuntu.com/ubuntu noble main universe" | sudo tee /etc/apt/sources.list.d/deb-src.list
+          sudo apt-get update -qq
           sudo modprobe ntfs3 || true
           wimlib-imagex --version
           mkntfs --version 2>&1 | head -1
           python3 -c "import hivex; print('python3-hivex OK')"
+
+      - name: Cross-build device tools (aarch64 static, for flash kits)
+        # 保证集（失败即步骤红）：gptwrite（无依赖）、mkfs.fat（dosfstools 无依赖）、
+        # mkntfs/ntfsfix（ntfs-3g 源；仅 libntfs-3g，无 FUSE 依赖）。
+        # mkfs.f2fs = best-effort（需 libuuid 交叉静态；失败=警告+不打包，刷机脚本
+        # 回退设备自带 mkfs.f2fs——recovery/AOSP 自带）。ntfs-3g FUSE 挂载件不打包：
+        # 静态交叉需 arm64 libfuse.a（Ubuntu 无），且任何流程都不需要在设备上挂载
+        # NTFS（原始块写）；设备实测 /system_ext/bin 有 ntfs-3g 动态件可应急。
+        # 注意：apt-get source 以 runner 身份执行（sudo 会建 root 目录，runner
+        # 无法在其中写构建产物）；--disable-fuse 跳过挂载件构建（未知项 configure
+        # 仅警告不失败）；find 加 -perm -111 只取可执行件。
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out/device-tools work/src work/fusepc
+          CC=aarch64-linux-gnu-gcc
+          # ---- gptwrite (guaranteed) ----
+          $CC -static -O2 -s -o out/device-tools/gptwrite scripts/winbuild/gptwrite.c
+          # ---- dosfstools: mkfs.fat (guaranteed) ----
+          (cd work/src && apt-get source dosfstools > apt-dosfstools.log 2>&1)
+          (cd work/src/dosfstools-* && ./configure --host=aarch64-linux-gnu CC=$CC \
+              --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1 \
+            && cp "$(find . -name mkfs.fat -type f -perm -111 | head -1)" ../../out/device-tools/mkfs.fat)
+          # ---- ntfs-3g: mkntfs + ntfsfix (guaranteed) ----
+          printf 'Name: fuse3\nDescription: cross-build stub (probe only)\nVersion: 3.16\nCflags:\nLibs:\n' \
+            > work/fusepc/fuse3.pc
+          (cd work/src && apt-get source ntfs-3g > apt-ntfs.log 2>&1)
+          (cd work/src/ntfs-3g-* && PKG_CONFIG_PATH="$GITHUB_WORKSPACE/work/fusepc" \
+              ./configure --host=aarch64-linux-gnu CC=$CC --enable-static --disable-shared \
+              --disable-fuse > cfg.log 2>&1 \
+            && make -j$(nproc) mkntfs ntfsfix > build.log 2>&1 \
+            && cp "$(find . -name mkntfs -type f -perm -111 | head -1)" \
+                  "$(find . -name ntfsfix -type f -perm -111 | head -1)" ../../out/device-tools/)
+          # ---- mkfs.f2fs (best-effort) ----
+          if (cd work/src && apt-get source f2fs-tools > apt-f2fs.log 2>&1) \
+             && (cd work/src/f2fs-tools-* && ./configure --host=aarch64-linux-gnu CC=$CC \
+                   --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) mkfs.f2fs > build.log 2>&1); then
+            cp "$(find work/src/f2fs-tools-* -name mkfs.f2fs -type f -perm -111 | head -1)" out/device-tools/mkfs.f2fs
+            echo "mkfs.f2fs bundled"
+          else
+            echo "::warning::mkfs.f2fs cross build failed (libuuid cross static) — flash scripts fall back to the device's own mkfs.f2fs"
+          fi
+          # ---- toolcheck: everything bundled must be static ----
+          ls -l out/device-tools/
+          for f in out/device-tools/*; do
+            file "$f"
+            ldd "$f" 2>&1 | grep -q "not a dynamic executable" || { echo "::error::$f is not statically linked"; exit 1; }
+          done
 
       - name: Self-test (tools round-trip + sparseflash + volume primitive)
         shell: bash
@@ -232,6 +297,39 @@ jobs:
           sudo losetup -d "$LOOP"
           echo "SELFTEST_ALL_OK"
 
+      - name: Self-test gptwrite (x86 fixture round-trip) + layout units
+        shell: bash
+        run: |
+          set -e
+          gcc -O2 -o work/gptwrite-x86 scripts/winbuild/gptwrite.c
+          python3 scripts/winbuild/gptwrite_selftest.py work/gptwrite-x86
+
+      - name: Compute partition layout (v2 carve model; fail-fast)
+        shell: bash
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, 'scripts/winbuild')
+          from common import build_partition_layout
+          lay = build_partition_layout('${{ inputs.windows_total_gb }}')
+          os.makedirs('out', exist_ok=True)
+          with open('out/partition-layout.json', 'w', encoding='utf-8') as f:
+              json.dump(lay, f, indent=2, ensure_ascii=False); f.write('\n')
+          vals = {'MODEL_NAME': lay['model'], 'TOTAL_GB': lay['total_gb'],
+                  'ESP_GB': lay['esp_gb'], 'WINDOWS_GB': lay['windows_gb'],
+                  'ESP_BYTES': lay['esp_bytes'], 'WINDOWS_BYTES': lay['windows_bytes'],
+                  'UD_BASE': lay['userdata_baseline_bytes']}
+          with open('out/layout.env', 'w', encoding='utf-8') as f:
+              for k, v in vals.items():
+                  f.write(f"{k}='{v}'\n" if k == 'MODEL_NAME' else f"{k}={v}\n")
+          print('partition layout:', json.dumps(lay, ensure_ascii=False))
+          print(f"windows={lay['windows_gb']} GB = {lay['windows_bytes']} B; "
+                f"esp={lay['esp_gb']} GB = {lay['esp_bytes']} B")
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f"WINDOWS_BYTES={lay['windows_bytes']}\nESP_BYTES={lay['esp_bytes']}\n")
+          PY
+
       - name: Download ISO (24h direct link)
         env:
           MS_URL: ${{ inputs.ms_url }}
@@ -267,7 +365,7 @@ jobs:
           [ -f work/iso/sources/install.wim ] || { echo "::error::install.wim not found in ISO"; exit 1; }
           wimlib-imagex info work/iso/sources/install.wim | tee work/wim-info.txt
 
-      - name: Validate config + resolve part_size
+      - name: Validate config (wim image count) + echo layout
         shell: bash
         run: |
           set -e
@@ -289,11 +387,8 @@ jobs:
           [ "$COUNT" -ge "$IDX" ] || { echo "::error::ImageIndex $IDX out of range (wim has $COUNT images)"; exit 1; }
           echo "ImageIndex=$IDX (wim images=$COUNT)"
           echo "IMAGE_INDEX=$IDX" >> "$GITHUB_ENV"
-          RAW="${{ inputs.part_size }}"
-          [ -z "$RAW" ] && RAW="160694272000"
-          PART=$(python3 -c "import sys; sys.path.insert(0,'scripts/winbuild'); from common import parse_size; print(parse_size('$RAW'))")
-          echo "part_size=$PART bytes ($(( PART / 1073741824 )) GiB)"
-          echo "PART_SIZE=$PART" >> "$GITHUB_ENV"
+          . out/layout.env
+          echo "layout: total=${TOTAL_GB} GB = esp ${ESP_GB} GB + windows ${WINDOWS_GB} GB (windows=${WINDOWS_BYTES} B, esp=${ESP_BYTES} B)"
           TAG="${{ inputs.image_tag }}"
           [ -z "$TAG" ] && TAG="winimg-$(date -u +%Y%m%d)-$(echo $GITHUB_SHA | cut -c1-7)"
           echo "IMAGE_TAG=$TAG" >> "$GITHUB_ENV"
@@ -307,7 +402,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          truncate -s "$PART_SIZE" work/vol.raw
+          truncate -s "$WINDOWS_BYTES" work/vol.raw
           LOOP=$(sudo losetup -f --show work/vol.raw)
           echo "LOOP=$LOOP" >> "$GITHUB_ENV"
           sudo mkntfs -f -s 4096 -c 4096 -L Windows "$LOOP"
@@ -467,6 +562,80 @@ jobs:
           cp scripts/winbuild/common.py out/tools/
           ls -l out/tools
 
+      - name: Download platform-tools (adb/fastboot, official Google)
+        shell: bash
+        run: |
+          set -e
+          curl -sL --retry 4 -o work/platform-tools.zip \
+            https://dl.google.com/android/repository/platform-tools-latest-windows.zip
+          7z x -y -owork/pt work/platform-tools.zip > /dev/null
+          ls -l work/pt/platform-tools/
+
+      - name: Package flash kits (winflash.zip / androidflash.zip)
+        # 两 zip 均解压即用（自包含：脚本 + PC 端 adb/fastboot/zstd + 设备端静态工具
+        # + manifest + partition-layout.json + layout.env + README）。
+        shell: bash
+        run: |
+          set -e
+          PT=work/pt/platform-tools
+          cp work/devtools/sparseflash out/device-tools/
+          # ---- winflash.zip（PC 编排，fastboot 写入）----
+          rm -rf out/winflash
+          mkdir -p out/winflash/pc-tools
+          cp scripts/winbuild/flash-windows.ps1 scripts/winbuild/merge.ps1 out/winflash/
+          cp out/tools/zstd.exe out/winflash/
+          cp "$PT"/adb.exe "$PT"/fastboot.exe "$PT"/AdbWinApi.dll "$PT"/AdbWinUsbApi.dll out/winflash/pc-tools/ 2>/dev/null \
+            || cp "$PT"/adb.exe "$PT"/fastboot.exe out/winflash/pc-tools/
+          cp -r out/device-tools out/winflash/device-tools
+          cp out/manifest.json out/partition-layout.json out/layout.env out/winflash/
+          printf '%s\n' \
+            "caihong Windows 刷入套件（PC 编排，fastboot 写入）— $IMAGE_TAG" \
+            "" \
+            "运行：解压后在本目录打开 PowerShell，执行 .\flash-windows.ps1" \
+            "（-KeepGb 覆盖 userdata 保留量，默认 300 GB；-SkipGpt 用于已按布局分好区的设备）" \
+            "" \
+            "流程：merge.ps1 合并分段（zstd.exe 流式 + 逐段 sha256 + 总量终验）" \
+            "  → 预检（adb 在线 / 型号锁 512GB / 预算核算）" \
+            "  → GPT 备份（设备端执行，adb pull 回 PC 存证 = 回滚钥匙）" \
+            "  → 重启 recovery：旧分区 rename 消歧 + GPT 修补（userdata 收缩刻录 esp/windows）" \
+            "  → userdata 重格式（必须；捆绑 mkfs.f2fs 自动，失败指引 recovery 菜单手动）" \
+            "  → 新 ESP 格式化 + 旧 ESP 播种" \
+            "  → fastboot flash windows（精确尺寸匹配）→ 复核" \
+            "" \
+            "警告：userdata 原有数据全部销毁；GPT 改动经授权门确认；" \
+            "回滚 = gptwrite --restore（gpt-backup\ 头尾各 10MiB）。" \
+            "详见仓库 docs/windows-install-guide.md。设备端静态工具在 device-tools\。" \
+            > out/winflash/README.txt
+          # ---- androidflash.zip（设备端两阶段 + PC 端 adb 传输）----
+          rm -rf out/androidflash
+          mkdir -p out/androidflash/pc-tools
+          cp scripts/winbuild/flash-android.sh out/androidflash/
+          cp -r out/device-tools out/androidflash/device-tools
+          cp "$PT"/adb.exe "$PT"/fastboot.exe out/androidflash/pc-tools/ 2>/dev/null || true
+          cp out/manifest.json out/partition-layout.json out/layout.env out/androidflash/
+          printf '%s\n' \
+            "caihong Windows 刷入套件（安卓侧两阶段，root 运行）— $IMAGE_TAG" \
+            "" \
+            "传输：adb push 本目录 → 设备 /data/local/tmp/winflash/" \
+            "阶段一（recovery adb root 或 root 安卓）：" \
+            "  sh flash-android.sh" \
+            "  型号锁 → 逐个询问分区尺寸（userdata 保留荐 300GB；esp/windows 构建固定）" \
+            "  → userdata 必须重格式确认 → GPT 备份 → rename 消歧 → GPT 修补" \
+            "  → userdata 重格式（捆绑 mkfs.f2fs；失败则 recovery 菜单手动清数据）" \
+            "  【阶段一完成前不要复制镜像进设备】" \
+            "阶段二（开机后 root 安卓，镜像已 push）：" \
+            "  sh flash-android.sh --resume" \
+            "  布局复核 → 分段 sha256 → 新 ESP 格式化 + 旧 ESP 播种" \
+            "  → sparseflash 流式写入 windows（进度%+速度+ETA；MERGE_TO_FILE=1 合并到文件）" \
+            "  → ntfsfix 卫生 → 复核 → 过渡启动/BCD 重定向指引" \
+            "" \
+            "警告：userdata 全毁；GPT 改动经授权门；回滚 = gptwrite --restore。" \
+            "详见仓库 docs/windows-install-guide.md。" \
+            > out/androidflash/README.txt
+          (cd out/winflash && 7z a -tzip ../../out/winflash.zip ./* > /dev/null)
+          (cd out/androidflash && 7z a -tzip ../../out/androidflash.zip ./* > /dev/null)
+          ls -l out/*.zip out/device-tools/
+
       - name: Build manifest + Actions summary
         shell: bash
         run: |
@@ -482,6 +651,7 @@ jobs:
           bake = read_json('work/bake-report.json')
           sparse_stats = read_json('work/sparse-stats.json')
           man = read_json('out/manifest.json')
+          lay = read_json('out/partition-layout.json')
           vol_bytes = int(sparse_stats['virtual_bytes'])
           tag = os.environ['IMAGE_TAG']
           now = datetime.datetime.now(datetime.timezone.utc)
@@ -494,7 +664,7 @@ jobs:
             'workflow_run': os.environ['GITHUB_RUN_ID'],
             'iso': {'size': iso_size, 'sha256': iso_sha, 'image_index': int(os.environ['IMAGE_INDEX']),
                     'url': iso_url},
-            'part_size': int(os.environ['PART_SIZE']),
+            'partition_layout': lay,
             'volume_bytes': vol_bytes,
             'skip_oobe': os.environ['SKIP_OOBE'] == 'true',
             'drivers': {'status': os.environ.get('DRIVERS_STATUS', 'unknown')},
@@ -508,9 +678,9 @@ jobs:
           lines.append('')
           lines.append(f"- 镜像版本：`{tag}`")
           lines.append(f"- 构建日期：{build['build_date_utc']} UTC / {build['build_date_cst']}")
-          lines.append(f"- ISO：{iso_size/2**30:.2f} GiB, sha256 `{iso_sha[:16]}…`, index {os.environ['IMAGE_INDEX']}")
-          lines.append(f"- 卷：{vol_bytes/2**30:.2f} GiB 虚拟 / sparse 真实 {sparse_stats.get('data_bytes',0)/2**30:.2f} GiB")
-          lines.append(f"- 分段：{man['segment_count']} × zstd（共 {man['total_compressed_bytes']/2**30:.2f} GiB）")
+          lines.append(f"- ISO：{iso_size/2**30:.2f} GB, sha256 `{iso_sha[:16]}…`, index {os.environ['IMAGE_INDEX']}")
+          lines.append(f"- 卷：{vol_bytes/2**30:.2f} GB 虚拟 / sparse 真实 {sparse_stats.get('data_bytes',0)/2**30:.2f} GB")
+          lines.append(f"- 分段：{man['segment_count']} × zstd（共 {man['total_compressed_bytes']/2**30:.2f} GB）")
           lines.append('')
           lines.append('#### 精简项（失败=警告不停构建）')
           lines.append('')
@@ -535,11 +705,12 @@ jobs:
           for it in bake['items']:
               lines.append(f"- {it['item']}：{it['status']} — {it['detail'][:100]}")
           lines.append('')
-          lines.append('#### 刷入（两方案共用同一镜像）')
+          lines.append('#### 刷入（v2 刻录模型：userdata 收缩刻录 esp/windows）')
           lines.append('')
-          lines.append('- 方案 F（fastboot）：下载全部分段 → `merge.ps1` 合并校验 → `fastboot flash windows merged.sparse.img`')
-          lines.append('- 方案 D（安卓直写）：`adb push` 分段+manifest+sparseflash+`flash_windows.sh` → 设备 root 执行（免 fastboot 模式）')
-          lines.append('- part_size 默认 = sda17 实测 160,694,272,000 B；其它分区尺寸构建时传入')
+          lines.append(f"- 分区：esp {lay['esp_gb']} GB + windows {lay['windows_gb']} GB（构建输入 windows_total_gb={lay['total_gb']}，整数 GB）")
+          lines.append('- PC（fastboot）：winflash.zip → flash-windows.ps1（合并→预检→recovery 分区→写入→复核）')
+          lines.append('- 安卓 root：androidflash.zip → flash-android.sh 阶段一（GPT 修补+userdata 重格式）→ 开机拷镜像 → 阶段二（ESP 播种+流式写入）')
+          lines.append('- GPT 备份/回滚：gptwrite --backup/--restore（头尾各 10MiB）；详见 docs/windows-install-guide.md')
           lines.append('')
           lines.append('#### 首启验证门')
           lines.append('')
@@ -589,3 +760,22 @@ jobs:
             work/sparse-stats.json
             work/wim-info.txt
             out/build-manifest.json
+            out/partition-layout.json
+
+      - name: Upload winflash.zip (PC fastboot flash kit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-winflash-${{ env.IMAGE_TAG }}
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/winflash.zip
+
+      - name: Upload androidflash.zip (device-side two-phase kit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-androidflash-${{ env.IMAGE_TAG }}
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/androidflash.zip
