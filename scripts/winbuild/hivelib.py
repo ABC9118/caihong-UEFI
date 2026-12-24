@@ -29,6 +29,7 @@ class HiveError(Exception):
 class _HivexBackend:
     def __init__(self, path: str) -> None:
         import hivex  # type: ignore
+        self._hivex = hivex  # keep module ref: set_value needs hivex.Value
         self._path = path
         self._h = hivex.Hivex(path, write=True)
         if self._h is None:
@@ -68,7 +69,7 @@ class _HivexBackend:
             raw = (str(data) + "\0").encode("utf-16-le")
         else:
             raise HiveError(f"unsupported reg_type {reg_type}")
-        self._h.node_set_value(node, hivex.Value(name, reg_type, raw))
+        self._h.node_set_value(node, self._hivex.Value(name, reg_type, raw))
 
     def delete_subkey(self, key_path: str, name: str) -> bool:
         parent = self._walk(key_path)
