@@ -21,6 +21,7 @@
 - `stage2b-acpi-batch1.md` — ACPI 批 1（MADT/FADT/GTDT staged + 补丁脚本 + 审计工具）
 - `stage2-readonly-backup-plan.md` — 只读备份计划
 - `stage3-install-boot-plan.md` — Windows 安装/首启（刷写授权门）
+- `stage3-image-pipeline-blueprint.md` — Windows 镜像流水线蓝图（v1 定案：tiny11 JSON 驱动精简/双刷入方案 fastboot+安卓直写/同一镜像/构建总结契约；seed 配置 `../config/tiny11.json`）
 - `stage3-peripheral-bringup-plan.md` — 外设 bring-up 路线
 - `stage3-uefi-options.md` — UEFI 路线选项
 - `stage3-windows-plan.md` — Windows 侧计划（参考地图/ACPI 批 2/批 3）
