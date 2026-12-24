@@ -20,13 +20,18 @@ param(
     [string]$SegmentsDir = (Join-Path $PSScriptRoot "segments"),
     [string]$Manifest = (Join-Path $SegmentsDir "..\manifest.json"),
     [string]$OutFile = (Join-Path $PSScriptRoot "merged.sparse.img"),
-    [string]$ZstdExe = (Join-Path $PSScriptRoot "tools\zstd.exe")
+    [string]$ZstdExe = ""   # 空=自动定位：v2 winflash.zip 根 / v1 tools\ 子目录
 )
 
 $ErrorActionPreference = "Stop"
 
 if (-not (Test-Path $Manifest)) { throw "manifest not found: $Manifest" }
-if (-not (Test-Path $ZstdExe)) { throw "zstd.exe not found: $ZstdExe (expected bundled in tools\)" }
+if (-not $ZstdExe) {
+    # v2 winflash.zip: zstd.exe at zip root; legacy v1 tools artifact: tools\ subdir
+    $rootZ = Join-Path $PSScriptRoot "zstd.exe"
+    $ZstdExe = if (Test-Path $rootZ) { $rootZ } else { Join-Path $PSScriptRoot "tools\zstd.exe" }
+}
+if (-not (Test-Path $ZstdExe)) { throw "zstd.exe not found: $ZstdExe (expected bundled at zip root or tools\)" }
 $man = Get-Content -Raw -Encoding UTF8 $Manifest | ConvertFrom-Json
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()

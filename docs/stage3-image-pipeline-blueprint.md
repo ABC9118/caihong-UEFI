@@ -288,7 +288,7 @@ BSD-2-Clause，CI 下载不入库二进制）；设备端 = sparseflash 内嵌�
 - 落盘（本地提交，未推送）：`4487596` 工具链（gptwrite.c/sparseflash.c/
   common.py/gptwrite_selftest.py）→ `920ff97` 刷入脚本（flash-android.sh/
   flash-windows.ps1/merge.ps1 进度/release_notes.py）→ `1231157` CI
-  （build-windows-image.yml 改造 + release-windows-package.yml）→ 文档批 <sha>。
+  （build-windows-image.yml 改造 + release-windows-package.yml）→ 文档批 `4bbf7e0`。
 - 本地已验证：layout 单元测试（150→1+149；63/250/12.5 拒绝）、fixture CRC
   全链独立复算、sh -n、py_compile、PS1 AST（BOM 后 ParseFile OK）、
   pyyaml safe_load ×2、release_notes 假数据端到端。
