@@ -1,6 +1,8 @@
-# tools/menu — caihong 单菜单（SimpleInit）
+# tools/menu — caihong 单菜单（SimpleInit 路线已撤销 2026-12-23 晚；工具链暂停启用）
 
-设计依据：`../../docs/caihong-单菜单定案.md`（2026-12-22 定案；2026-12-23 增补 §8.2 语义）。**唯一菜单、选一次**：
+> **路线状态（2026-12-23 晚用户裁定「SimpleInit 不做了」）：UEFI 菜单层=Mu 原生 BDS BootManagerMenu（三仓同设备实证，`docs/菜单蓝图-2026-12-23.md` §2.5）。本目录 bootmanifest/gen/deploy 工具链与 `.github/workflows/build-simpleinit.yml` 暂停启用/闲置保留（不删除，留作历史与取证参照）；当前状态以蓝图 + 定案文档 + PROJECT-STATE §7 #84 为准。参考仓库 URL 全表：蓝图 §2.6。**
+
+设计依据：`../../docs/caihong-单菜单定案.md`（2026-12-22 定案；2026-12-23 增补 §8.2 语义与晚 SimpleInit 撤销裁定）。**唯一菜单、选一次**：
 ESP `\EFI\BOOT\BOOTAA64.EFI` 是图形菜单（BigfootACA/simple-init，AARCH64 UEFI
 应用）；菜单只列 `bootmanifest.toml` 里的系统，不再出现第二层选择。
 
