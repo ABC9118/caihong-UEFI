@@ -54,7 +54,7 @@
 - **G3 NVRAM 菜单状态盘**：不做——菜单状态由 ESP cfg 持有（`confd` store），无需独立 NVRAM 状态盘。
 - **双槽状态盘**：不做（无 `bootselect` 分区、`misc` 全零、`bootctl` 不可用——plan §8.1）。
 - **Windows/Android 侧「修复默认启动」功能**：不做（2026-12-23 用户裁定）——改默认唯一入口=启动菜单。
-- **SimpleInit 集成路线**：撤销（2026-12-23 晚用户裁定「SimpleInit 不做了」）——GPL-3.0 8MB 应用 + ESP cfg 部署链 + 崩溃未闭环风险；三仓实证的 Mu 原生 BDS BootManagerMenu 路线替代（蓝图 §2.5）。`build-simpleinit.yml` 闲置保留不删除（#82 ELF 归档=最后的取证增强）。
+- **SimpleInit 集成路线**：撤销（2026-12-23 晚用户裁定「SimpleInit 不做了」）——GPL-3.0 8MB 应用 + ESP cfg 部署链 + 崩溃未闭环风险；三仓实证的 Mu 原生 BDS BootManagerMenu 路线替代（蓝图 §2.5）。`build-simpleinit.yml` 闲置保留不删除（#82 ELF 归档=最后的取证增强）。**崩溃机制 2026-12-24 活体取证闭合**：退化环境 SetupKeypad 定位 SimpleTextIn 失败（Not Found，日志实证）→ 字符串构建路径收到近空指针 0xAF → `strlen(0xAF)` Data Abort（ELR 偏移 0x11EE4/FAR 0xAF，调用点 0x5f80 `bl strlen`，寄存器全转储+PDB 符号链归档，主仓 `docs/forensics-2026-12-24-live.md` §1）。
 
 ## 8. 部署与回滚
 

@@ -9,6 +9,7 @@
 - `combined-boot-menu-plan.md` — 多系统菜单/合体 boot 实施方案（mojito 式，M0–M3 里程碑）
 - `菜单蓝图-2026-12-23.md` — 菜单线蓝图（目标=SunUEFI 架构；三仓对照+缺口 G1–G8+参考仓 URL §2.6；**SimpleInit 撤销→Mu 原生 BDS BootManagerMenu**；R0 关闭；R0–R5，2026-12-23）
 - `caihong-单菜单定案.md` — 单菜单定案记录（2026-12-22 定案；2026-12-23 增补 §8.2 语义与裁定 + 晚 SimpleInit 撤销/BDS 路线裁定，tools/menu 真源设计依据）
+- `forensics-2026-12-24-live.md` — 2026-12-24 adb 活体只读取证批（SimpleInit R0 机制闭合 + 部署合体 boot_b 布局字节级破译 + G4/G5 ACPI/FvNameGuid 闭合 + stock BDS/ESP/BCD 活体事实；脱敏，原始件在工作区未脱敏/）
 
 ## 操作指南（how-to）
 
