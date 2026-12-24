@@ -273,8 +273,20 @@ jobs:
           set -e
           cd "$GITHUB_WORKSPACE"
           IDX=$(python3 -c "import json; print(json.load(open('config/tiny11.json'))['ImageIndex'])")
-          COUNT=$(grep -c "^Image Index:" work/wim-info.txt || true)
-          [ -n "$COUNT" ] && [ "$COUNT" -ge "$IDX" ] || { echo "::error::ImageIndex $IDX out of range (wim has $COUNT images)"; exit 1; }
+          # wimlib 1.14 (Ubuntu 24.04) prints per-image header "Index:" — older
+          # wimlib printed "Image Index:" (run 51556187726: grep "^Image Index:"
+          # matched 0 lines on a valid 1-image wim). Prefer the WIM header field
+          # "Image Count:" (stable across versions), fall back to entry count.
+          COUNT=$(grep -m1 -oP '^Image Count:\s*\K[0-9]+' work/wim-info.txt || true)
+          if [ -z "$COUNT" ]; then
+            COUNT=$(grep -cE '^(Image )?Index:' work/wim-info.txt || true)
+          fi
+          if [ -z "$COUNT" ] || [ "$COUNT" -lt 1 ]; then
+            echo "::error::cannot determine image count from work/wim-info.txt"
+            head -20 work/wim-info.txt
+            exit 1
+          fi
+          [ "$COUNT" -ge "$IDX" ] || { echo "::error::ImageIndex $IDX out of range (wim has $COUNT images)"; exit 1; }
           echo "ImageIndex=$IDX (wim images=$COUNT)"
           echo "IMAGE_INDEX=$IDX" >> "$GITHUB_ENV"
           RAW="${{ inputs.part_size }}"
