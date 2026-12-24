@@ -187,3 +187,114 @@ BSD-2-Clause，CI 下载不入库二进制）；设备端 = sparseflash 内嵌�
 - 消费版 Edge/OneDrive 文件级删除按 maker 同表执行
 - 分段产物存储：GitHub artifact 配额（Free 500MB 共享池）——每跑 ~5.5GB，下载后即删
 - fastboot 轨尺寸不匹配=明确失败语义（报错/脏尾），D 轨自适应兜底
+
+---
+
+# v2 刻录模型（2026-12-24 用户裁定批，实施落盘见 §17）
+
+> 本部分 = v1 蓝图的**取代性增量**。v1 口径「E（改 GPT）禁止」「不新建 Windows
+> 分区」被 2026-12-24 用户明示裁定取代：v2 = 授权 GPT 修补（userdata 收缩刻录
+> esp/windows），门控脚本化（显式确认 + 备份存证 + 回滚 + EDL/9008 预备，
+> evidence/65 授权门语言）。AGENTS.md §2.4「不新建 Windows 分区」的授权条件
+> 由该裁定满足。
+
+## 13. v2 裁定记录（用户拍板，勿翻案）
+
+1. **新分区名沿用 windows/esp**（用户设备已自行按此分好区）；旧 sda17/sda15
+   保留，apply 前脚本自动 `--rename` 为 `windows-legacy`/`esp-legacy` 消歧
+   （by-name 重名行为未定义；脚本定位分区一律走 gptwrite --info 的 GPT 扫描
+   node= 字段，禁靠 by-name）。
+2. **单位全程 GB**（1 GB = 2^30 B，与资源管理器一致）；userdata 保留荐 300 GB。
+3. **小分区固定**：esp = 1 GB（设备先例 sda15=1GiB），windows = total − 1 GB
+   （整数 GB ⇒ 天然 1MiB/4Kn 对齐）。构建输入 `windows_total_gb`（整数，
+   64–200，CI 宽松上限；刷机端 live 预算校验）。
+4. **阶段一主路径 = recovery adb root 自动**（device-tools 捆绑静态 mkfs.f2fs）；
+   plan B = root 安卓打补丁 + recovery 菜单手动清数据（拍板 2 OK）。
+   **补丁与清数据之间禁止启动安卓**（f2fs 越界）。
+5. **release 本期手动 dispatch**（release-windows-package.yml，gh run download
+   取 build-windows-image 产物；ci.md 政策 1 不变，不做链式触发）；
+   Release assets = 脚本 zip ×2 + segments（ISO 构建出的 windows 卷镜像）；
+   源 ISO 不挂 Release（A 方案）。
+6. **存储适配仅 512GB 型号**（型号锁：userdata/esp/windows 三项尺寸基线 + 盘
+   区间；其它型号先不管）。
+7. **用户已自行为其设备分区、不做测试员**（测试交他人或其 9008 恢复 GPT 表后）。
+8. mkntfs/ntfs-3g/ntfsfix 担忧 → 全部进 device-tools（ntfs-3g FUSE 挂载件
+   除外：静态交叉需 arm64 libfuse.a 不可得，且主流程无需挂载 NTFS；设备
+   /system_ext/bin 实测有动态 ntfs-3g 应急）。
+
+## 14. gptwrite 规格（scripts/winbuild/gptwrite.c）
+
+- `--info <disk>`：盘字节/逻辑扇区（BLKSSZGET 自适应 4Kn/512）/PMBR 0xEE 守卫/
+  全项表（name/type/first/last/size_bytes/size_gb/**node**）；node 经
+  /sys/class/block/*/partition+start+dev 扫描匹配 GPT 项（sysfs start 恒 512B
+  单位），输出 /dev/block/<maj:min> 或 /dev/block/<name>——重名安全。
+- `--backup/--restore <disk> <head> <tail>`：头尾各 10MiB（覆盖主表+备份表+
+  头+余量；storage-guard 34+33 扇区协议为其子集）。
+- `--apply <disk> --shrink <name> <new_end_lba> --add <name> <type> <size>…`
+  `[--dry-run|--force]`：收缩一项 + 其后 1MiB 对齐连续追加；守卫 = EFI PART
+  签名/头+项 CRC/PMBR 0xEE/重叠（对全部未动项）/usable-range/对齐/空闲槽/
+  写后回读 CRC 验证；**备份表+备份头先写、主表后写**（中断安全序）；
+  type ∈ esp|msdata（或 GUID 文本）；size 接受 B/MB/GB 后缀。
+- `--remove <disk> <name> --force` / `--rename <disk> <old> <new> --force`
+  （rename 须在 apply 前调用——此时名字尚唯一）。
+- CI：aarch64 交叉静态（保证集）+ x86 fixture 自测（gptwrite_selftest.py：
+  造 GPT→info/backup/rename/dry-run 零写入/force+独立 CRC 复算/remove/
+  restore 字节级往返/重叠守卫/无 force 拒绝）。
+
+## 15. 双刷入脚本契约
+
+- **flash-android.sh**（设备 root，`#!/system/bin/sh`，无 bashisms）：
+  阶段一 = 型号锁 → 重名检测 → 幂等跳过（尺寸匹配已存在）→ 逐个询问
+  （userdata 保留荐 300GB；esp/windows 构建固定仅展示）→ 预算核算（live
+  userdata 实测）→ **userdata 必须重格式确认门** → GPT 备份（+adb pull 提示）
+  → rename 消歧 → apply（dry-run→YES→force）→ resume.conf → mkfs.f2fs
+  （捆绑件→设备自带→recovery 菜单手动三级回退）。阶段二（--resume）= 布局复核
+  → 段 sha256 → ESP 格式化+旧 ESP 播种（mount vfat；失败 plan B 注记）→
+  sparseflash 流式写入（进度%+MiB/s+ETA；MERGE_TO_FILE=1 = --output-file 合并
+  +sha256 终验+--input-sparse 写入）→ ntfsfix → 复核 → 过渡启动指引。
+- **flash-windows.ps1**（PC 编排，UTF-8 **BOM**——PS5.1 无 BOM 按 GBK 解析会
+  吞中文字节后的 `{`/`}`，AST 实证）：merge.ps1 合并 → 预检/型号锁/预算 →
+  GPT 备份（adb pull 存证）→ **重启 recovery**：rename+apply（dry-run→YES→
+  force；recovery adb 非 root = 明确报错+plan B）→ userdata 重格式（捆绑
+  mkfs.f2fs→菜单手动）→ ESP 格式化+播种（vfat 挂载失败 plan B）→ fastboot
+  flash windows → 复核。尺寸全部来自 partition-layout.json（构建时规定）。
+- **sparseflash 扩展**：`--output-file`（分卷合并到文件）、`--input-sparse`
+  （从已解码文件刷写）、进度行加速度/ETA。
+- **merge.ps1**：逐段进度（序号/总数/累计%/速率 MB/s/ETA）。
+
+## 16. workflow 改造摘要（build-windows-image.yml）
+
+- 输入：删 `part_size`；增 `windows_total_gb`（默认 150）。
+- 新步「Cross-build device tools」：aarch64 交叉静态 gptwrite/mkfs.fat
+  （dosfstools）/mkntfs+ntfsfix（ntfs-3g 源，--disable-fuse + stub fuse3.pc
+  过 configure 探针；mkntfs/ntfsfix 仅 libntfs-3g 无 FUSE 依赖）；mkfs.f2fs
+  best-effort（libuuid 交叉静态不可得则警告+不打包）；toolcheck = ldd 全静态。
+  （政策例外注记：amd64 runner 无法 apt 装 aarch64 静态件——run 51542246781
+  multiarch 404 实证；源码交叉静态类比 sparseflash 既有例外；deb-src =
+  Ubuntu 官方源。）
+- 新步「Self-test gptwrite」：x86 编译 + gptwrite_selftest.py fixture 往返。
+- 新步「Compute partition layout」：fail-fast（ISO 下载前）→ partition-layout.json
+  + layout.env（sh 可 source）+ GITHUB_ENV WINDOWS_BYTES/ESP_BYTES。
+- 建卷 truncate 改 WINDOWS_BYTES；validate 步删 part_size 解析。
+- 打包：新步 platform-tools 官方下载 + winflash.zip/androidflash.zip（7z；
+  README 用 printf 生成——heredoc 在 YAML literal 块内列 1 非法，pyyaml 实证）。
+- 产物 3→5；build-manifest.json 增 partition_layout；summary 刷入节改 v2 口径。
+- **release-windows-package.yml（新）**：手动 dispatch → gh run download →
+  release_notes.py 生成 notes（分区表/ISO 版本/精简表/驱动/验证门/回滚）→
+  gh release create（tag 已存在=明确失败不覆盖）。
+
+## 17. 实施落点与待 CI 验证项
+
+- 落盘（本地提交，未推送）：`4487596` 工具链（gptwrite.c/sparseflash.c/
+  common.py/gptwrite_selftest.py）→ `920ff97` 刷入脚本（flash-android.sh/
+  flash-windows.ps1/merge.ps1 进度/release_notes.py）→ `1231157` CI
+  （build-windows-image.yml 改造 + release-windows-package.yml）→ 文档批 <sha>。
+- 本地已验证：layout 单元测试（150→1+149；63/250/12.5 拒绝）、fixture CRC
+  全链独立复算、sh -n、py_compile、PS1 AST（BOM 后 ParseFile OK）、
+  pyyaml safe_load ×2、release_notes 假数据端到端。
+- **待 CI 验证（首次 dispatch 门）**：①aarch64 交叉静态四件（尤其 ntfs-3g
+  --disable-fuse 配方）②gptwrite x86 fixture 自测全绿 ③zip 打包内容完整
+  ④release workflow 取产物打 Release ⑤（可选）真机两阶段——用户已裁定不自测。
+- 过渡期注记：v1 tools artifact（flash_windows.sh 等）保留作 legacy 参考；
+  BCD 重定向 = esp-bootstrap 扩展（接受 partition-layout.json 偏移参数），
+  未动 esp-bootstrap 文件（本批零触碰触摸/UEFI 内容，git status 实证）。
