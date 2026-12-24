@@ -113,3 +113,72 @@ def sparse_file_header(total_chunks: int, total_blocks: int, image_size: int) ->
 
 def sparse_chunk_header(chunk_type: int, block_sz: int, total_sz: int) -> bytes:
     return struct.pack("<HHI", chunk_type, block_sz, total_sz)
+
+
+# ---- v2 carve model: windows/esp carved from userdata (用户裁定 2026-12-24) --
+# 单位约定：全程 GB，1 GB = 2**30 B（与 Windows 资源管理器一致）。
+# 整数 GB ⇒ 字节数是 2^30 倍数 ⇒ 自动 1MiB 对齐且 4Kn 扇区整数倍。
+GB = 2**30
+MODEL_NAME = "OnePlus Pad Pro 512GB (SM8650, caihong)"
+MODEL_USERDATA_BYTES = 120_017_166 * 4096  # 491,589,517,312 B = 457.83 GB（基线 sda14）
+MODEL_ESP_TYPE_GUID = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+MODEL_WINDOWS_TYPE_GUID = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+LEGACY_SDA17_BYTES = 160_694_272_000  # v1 sda17 实测（legacy 复用路径参考）
+
+
+def gb_str(nbytes: int) -> str:
+    return f"{nbytes / GB:.2f} GB"
+
+
+def parse_gb_int(text: str) -> int:
+    """Parse a plain integer GB value (v2 inputs are GB, 1 GB = 2^30 B)."""
+    s = str(text).strip()
+    if not s.isdigit():
+        raise ValueError(f"not a plain integer GB value: {text!r}")
+    return int(s)
+
+
+def build_partition_layout(windows_total_gb: int) -> dict:
+    """v2 刻录模型布局数学：total = ESP + windows，小分区固定 1 GB。
+
+    返回 partition-layout.json 的 payload；校验失败抛 ValueError（CI fail-fast）。
+    """
+    if isinstance(windows_total_gb, str):
+        total = parse_gb_int(windows_total_gb)
+    else:
+        if isinstance(windows_total_gb, float) and windows_total_gb != int(windows_total_gb):
+            raise ValueError("windows_total_gb 必须是整数 GB")
+        total = int(windows_total_gb)
+    if not (64 <= total <= 200):
+        raise ValueError(
+            f"windows_total_gb={total} 超范围 64..200（512GB 型号锁；"
+            f"userdata 基线 {gb_str(MODEL_USERDATA_BYTES)}，保留 300 GB 时预算约 157 GB）"
+        )
+    esp_gb = 1
+    win_gb = total - esp_gb
+    return {
+        "format": "caihong-partition-layout-v2",
+        "model": MODEL_NAME,
+        "units": "GB = 2^30 bytes（与 Windows 资源管理器一致）",
+        "total_gb": total,
+        "esp_gb": esp_gb,
+        "windows_gb": win_gb,
+        "esp_bytes": esp_gb * GB,
+        "windows_bytes": win_gb * GB,
+        "esp_type_guid": MODEL_ESP_TYPE_GUID,
+        "windows_type_guid": MODEL_WINDOWS_TYPE_GUID,
+        "carve_source": "userdata (sda14) 收缩",
+        "userdata_baseline_bytes": MODEL_USERDATA_BYTES,
+        "userdata_baseline_gb": round(MODEL_USERDATA_BYTES / GB, 2),
+        "alignment": "1MiB（整数 GB 天然满足）",
+        "legacy_note": (
+            "v1 part_size/sda17 复用路径为 legacy；v2 从 userdata 刻录新 windows/esp 分区"
+        ),
+        "warnings": [
+            "userdata 全毁：收缩后 f2fs 必须重格式（刷机脚本阶段一执行，或 recovery 菜单清数据）",
+            "新分区名沿用 windows/esp：旧 sda17/sda15 由刷机脚本自动 rename 为 "
+            "windows-legacy/esp-legacy 消歧（by-name 重名未定义）",
+            "仅适配 512GB 型号（型号锁：userdata/esp/windows 三项尺寸基线比对）",
+            "刷写授权门：显式授权 + GPT 备份 + 回滚方案 + EDL/9008 预备（evidence/65）",
+        ],
+    }
