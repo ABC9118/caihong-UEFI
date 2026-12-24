@@ -79,10 +79,14 @@ class _HivexBackend:
         child = self._h.node_get_child(parent, name)
         if child is None:
             return False
-        # hivex has no recursive delete: delete children bottom-up first.
-        for sub in self._h.node_children(child):
-            self.delete_subkey(key_path + "\\" + name, self._h.node_name(sub))
-        self._h.node_delete_child(parent, name)
+        # python-hivex: node_delete_child(node) takes ONLY the node handle
+        # and deletes recursively (all values + subnodes). libguestfs
+        # hivex.3: "Delete the node. All values at the node and all
+        # subnodes are deleted (recursively)"; NIST CFReDS python-hivex
+        # sample calls h.node_delete_child(child). The old two-arg call
+        # (parent, name) raised TypeError on CI (run 51581546609: 13 trim
+        # app options failed AFTER filesystem payload deletion succeeded).
+        self._h.node_delete_child(child)
         return True
 
     def list_subkeys(self, key_path: str):
