@@ -16,6 +16,11 @@ for /f "delims=" %%v in ('dir /b /ad /o-n "%W10%\Include" 2^>nul') do (
 )
 if not defined WV ( echo [ERR] WDK km headers not found under %W10% - install WDK & exit /b 1 )
 echo [cfg] WDK=%WV%
+rem [diag] prove which source tree this build compiled (CI artifact-vs-source mismatch forensics, 2026-12-24)
+git rev-parse HEAD
+findstr /n "bb t1: map48-51" caihongtouch.c
+findstr /n "T0 g161=" caihongtouch.c
+findstr /n "TLMM_SPI48_PHYS" caihongtouch.c
 
 python gen_fw_blob.py fw\FW_NT36532_HUAXING.img nvt_fw_blob.h
 if errorlevel 1 ( echo [ERR] gen_fw_blob failed & exit /b 1 )
@@ -38,4 +43,13 @@ if errorlevel 1 ( echo [ERR] compile failed & exit /b 1 )
 if errorlevel 1 ( echo [ERR] link failed & exit /b 1 )
 copy /y caihongtouch.inf out\ >nul
 echo [OK] built out\caihongtouch.sys
+rem [diag] artifact-vs-source fingerprint forensics (2026-12-24: CI sys lacked log strings present in the committed source)
+echo [diag] source MD5:
+certutil -hashfile caihongtouch.c MD5
+echo [diag] sys string check:
+findstr /c:"T0 g161=" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_g161 || echo SYS_MISSING_T0_g161
+findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pins || echo SYS_MISSING_T0_pins
+findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
+findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
+findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
 exit /b 0
