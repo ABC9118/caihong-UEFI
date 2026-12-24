@@ -299,6 +299,9 @@ jobs:
           echo "IMAGE_TAG=$TAG" >> "$GITHUB_ENV"
           echo "SKIP_OOBE=${{ inputs.skip_oobe }}" >> "$GITHUB_ENV"
           echo "STRICT_DRIVERS=${{ inputs.strict_drivers }}" >> "$GITHUB_ENV"
+          # cache ISO size now: the ISO file itself is deleted after verify
+          # (disk budget), but the build manifest still reports it.
+          echo "ISO_SIZE=$(stat -c %s work/install.iso)" >> "$GITHUB_ENV"
 
       - name: Create 4Kn NTFS volume (losetup + mkntfs, BPB guard)
         shell: bash
@@ -354,7 +357,10 @@ jobs:
           mkdir -p work/keys
           gh run download "$rid" -n caihongkeys-arm64 -D work/keys -R ABC9118/caihong-UEFI
           ls -lR work/keys
-          if [ -f work/keys/out/caihongkeys.sys ]; then
+          # artifact layout is flat (verified by downloading run 51336025362's
+          # caihongkeys-arm64): sys/exe/ini/-test.cer sit at the artifact root
+          # next to build scripts (.obj/.cmd/.sh) — there is no out/ subdir.
+          if [ -f work/keys/caihongkeys.sys ]; then
             echo "DRIVERS_STATUS=ok" >> "$GITHUB_ENV"
           else
             echo "DRIVERS_STATUS=unexpected-layout" >> "$GITHUB_ENV"
@@ -370,7 +376,7 @@ jobs:
           ARGS=(--vol work/mnt --config config/tiny11.json
                 --stage3 scripts/stage3-esp-bootstrap/caihong
                 --report work/bake-report.json)
-          if [ -d work/keys/out ]; then ARGS+=(--keys-package work/keys/out); fi
+          if [ -f work/keys/caihongkeys.sys ]; then ARGS+=(--keys-package work/keys); fi
           if [ "$SKIP_OOBE" = "true" ]; then ARGS+=(--skip-oobe); fi
           sudo python3 scripts/winbuild/bake_layer.py "${ARGS[@]}"
           cat work/bake-report.json
@@ -408,6 +414,21 @@ jobs:
         run: |
           set -e
           python3 scripts/winbuild/verify_sparse.py work/vol.raw work/vol.sparse
+
+      - name: Free disk space (drop inputs no longer needed downstream)
+        shell: bash
+        run: |
+          set -e
+          # verify passed — the raw volume, ISO, wim and sxs payload are fully
+          # consumed by this point. The standard runner has ~89 GiB free;
+          # holding iso+wim+sxs (~14 GiB) plus vol.raw (~35 GiB actual blocks)
+          # alongside vol.sparse + zstd segments risks ENOSPC later in the job.
+          # Reports artifacts keep their own inputs (json/txt only).
+          rm -f work/install.iso
+          rm -f work/iso/sources/install.wim
+          rm -rf work/iso/sources/sxs
+          rm -f work/vol.raw
+          df -h "$GITHUB_WORKSPACE"
 
       - name: Split + zstd segments + manifest
         shell: bash
@@ -455,13 +476,13 @@ jobs:
           sys.path.insert(0, 'scripts/winbuild')
           from common import read_json, write_json, sha256_file, DEFAULT_PART_SIZE
           iso_sha = open('work/iso.sha256').read().split()[0]
-          iso_size = os.path.getsize('work/install.iso')
+          iso_size = int(os.environ['ISO_SIZE'])
           iso_url = os.environ.get('MS_URL_SAFE', 'redacted')
           trim = read_json('work/trim-report.json')
           bake = read_json('work/bake-report.json')
           sparse_stats = read_json('work/sparse-stats.json')
           man = read_json('out/manifest.json')
-          vol_bytes = os.path.getsize('work/vol.raw')
+          vol_bytes = int(sparse_stats['virtual_bytes'])
           tag = os.environ['IMAGE_TAG']
           now = datetime.datetime.now(datetime.timezone.utc)
           build = {

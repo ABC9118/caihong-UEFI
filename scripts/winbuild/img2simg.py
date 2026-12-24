@@ -44,6 +44,12 @@ from common import (
 
 SEEK_DATA, SEEK_HOLE = 3, 4
 RAW_COALESCE_BLOCKS = 1024  # 4 MiB per RAW chunk cap
+# FILL/DONTCARE merge cap: the chunk header carries n_blocks in a u16 field
+# (sparse v1 compact 8-byte header shared with sparseflash.c / simg2img.py /
+# verify_sparse.py). A 149.7 GiB volume has multi-million-block holes; without
+# this cap the first big DONTCARE range overflows struct.pack("<H") (CI run
+# 51565918688: "struct.error: 'H' format requires 0 <= number <= 65535").
+NONRAW_COALESCE_BLOCKS = 65535
 
 
 class Emitter:
@@ -79,7 +85,8 @@ class Emitter:
                 self.pending = [CHUNK_TYPE_RAW, 1, [buf]]
         else:
             k = CHUNK_TYPE_FILL if kind == "zero" else CHUNK_TYPE_DONTCARE
-            if self.pending and self.pending[0] == k:
+            if (self.pending and self.pending[0] == k
+                    and self.pending[1] < NONRAW_COALESCE_BLOCKS):
                 self.pending[1] += 1
             else:
                 self.flush()
@@ -171,6 +178,7 @@ def main() -> None:
         os.fsync(out.fileno())
 
     stats["total_chunks"] = em.chunks
+    stats["data_bytes"] = stats["data_blocks"] * SPARSE_BLOCK
     stats["out_path"] = out_path
     stats["out_bytes"] = os.path.getsize(out_path)
     stats["out_sha256"] = sha256_file(out_path)

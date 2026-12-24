@@ -44,7 +44,10 @@ def main() -> None:
         if fh_sz != SPARSE_FILE_HDR_SZ or ch_sz != 8 or blk_sz != SPARSE_BLOCK:
             die(f"unexpected geometry fh={fh_sz} ch={ch_sz} blk={blk_sz}")
         # image_size is u32 and wraps above 4 GiB; total_blocks is authoritative.
-        advisory = None if image_size == 0xFFFFFFFF else image_size
+        # Trust the advisory field only when it agrees with total_blocks (images
+        # below 4 GiB); wrapped/large images skip the advisory size check.
+        advisory = (image_size if image_size != 0xFFFFFFFF
+                    and image_size == total_blocks * SPARSE_BLOCK else None)
         log(f"sparse v{major}.{minor}: blocks={total_blocks} chunks={total_chunks} "
             f"image_size_field={image_size} advisory={advisory}")
 
