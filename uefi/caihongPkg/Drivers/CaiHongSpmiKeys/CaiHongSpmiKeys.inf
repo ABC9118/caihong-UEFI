@@ -2,20 +2,27 @@
 #  Copyright (c) 2026, caihong-woa project. All rights reserved.
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
-##
 #
-#  caihong SPMI observer 按键驱动（阶段 2 批 2 输入解锁）。
-#  只读 EXT_READL 一字节命令（零 PMIC 写）；发布 EFI_SIMPLE_TEXT_INPUT
-#  （电源=0x0D 确认 / RESIN=SCAN_UP / GPIO6 低有效=SCAN_DOWN，100ms 采样
-#  上升沿）。事实引用 pad2-os Pad2Keys（GPL），本模块 BSD 新写。
+#  caihong SPMI observer 按键驱动（阶段 2 批 2 输入解锁；R3 批 #102 扩展）。
+#  只读 EXT_READL 一字节命令（零 PMIC 写）；发布：
+#    - EFI_SIMPLE_TEXT_INPUT_PROTOCOL（poll 式 100ms，上升沿入队；
+#      电源=0x0D 确认 / RESIN=SCAN_UP / GPIO6 低有效=SCAN_DOWN）
+#    - EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL（R3：菜单内导航 + stock
+#      KeyCallback RegisterKeyNotify(SCAN_UP) 进菜单窗口）
+#  设备路径 = KeypadDevicePath 同形节点（D7F58A0E-BED2-4B5A-BB43-
+#    8AB2-3DD0E2B0，Silicium BootDevices.h 同值）——闭合 ConIn 变量
+#    解析与 stock KeyCallback 定位（R1 评估 §6）。
+#  按键入队信令 gConnectConInEventGuid（lazy ConIn on-demand 连接）。
+#  事实引用 pad2-os Pad2Keys（GPL），本模块 BSD 新写。
 #  首读探针失败（SPMI XPU 类）= 驱动惰性，不影响诊断巡游。
-#
+##
+
 [Defines]
   INF_VERSION                    = 0x00010005
   BASE_NAME                      = CaiHongSpmiKeys
   FILE_GUID                      = 9A4B2E61-5C3F-4D8E-A90F-1B2C3D4E5F60
   MODULE_TYPE                    = UEFI_DRIVER
-  VERSION_STRING                 = 0.1
+  VERSION_STRING                 = 0.2
   ENTRY_POINT                    = CaiHongSpmiKeysEntry
 
 [Sources]
@@ -40,3 +47,10 @@
   # EFI_SIMPLE_TEXT_INPUT_PROTOCOL 不同名（EDK2 经典不一致；MdePkg.dec
   # L1594 实证）。run#34 error 4000 即误用 gEfiSimpleTextInputProtocolGuid。
   gEfiSimpleTextInProtocolGuid
+  # R3（批 #102）：STIEx（菜单导航 + KeyCallback 窗口）+ ConIn 事件组
+  gEfiSimpleTextInputExProtocolGuid
+
+[Guids]
+  # R3（批 #102）：lazy ConIn on-demand 连接触发（MdeModulePkg.dec 声明，
+  # 值 db4e8151-57ed-4bed-8833-6751b5d1a8d7；MuBdsEntry.c L903-915 消费）
+  gConnectConInEventGuid

@@ -87,6 +87,11 @@ READ_LOCK_STATUS   = TRUE
 
   !include QcomPkg/Extra.fdf.inc
 
+  # R3 菜单线（批 #102）：默认系统设置薄应用（FV 驻留 UEFI_APPLICATION，
+  #   写合体 boot 请求页 CHSB + 暖重置；经 Boot#### 动作型条目从 BDS
+  #   菜单启动，CATEGORY_APP 不进默认启动序列；M4 UFS 写验证载体）。
+  INF caihongPkg/Applications/CaiHongSetDefault/CaiHongSetDefault.inf
+
   # 板级只读诊断驱动（迭代 2）：放 FV 末尾，depex=TRUE 使其在
   # SimpleFbDxe/控制台之后自动运行（v1 无输入通道，不依赖 Shell/键盘）。
   INF caihongPkg/Applications/CaiHongDiag/CaiHongDiag.inf

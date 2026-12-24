@@ -24,12 +24,25 @@
  *                                                          bit6 RESIN（音量上）
  *       PM8550  GPIO6 SID 1 / PPID 0x18D / RT_STS 0x8D10：bit0 低有效（音量下）
  *
- * 输出：EFI_SIMPLE_TEXT_INPUT_PROTOCOL（poll 式，100ms 定时器采样，
- *   上升沿入队，释放前不重复）：
- *   电源  -> Unicode 0x0D（确认/Enter）
- *   音量上 -> SCAN_UP；音量下 -> SCAN_DOWN
- *   消费方：阶段 2 自绘菜单（LocateProtocol 直取）；控制台聚合走 Bds
- *   ConnectAll（与 SimpleTextInOutSerial 同模式，best-effort）。
+ * 输出：
+ *   - EFI_SIMPLE_TEXT_INPUT_PROTOCOL（poll 式，100ms 定时器采样，上升
+ *     沿入队，释放前不重复）：电源 -> Unicode 0x0D（确认/Enter）；
+ *     音量上 -> SCAN_UP；音量下 -> SCAN_DOWN。
+ *   - R3 菜单线（批 #102，2026-12-24）增量——输入集成闭合（设计稿 §7）：
+ *     1) 设备路径改绑 KeypadDevicePath（厂商 GUID 硬件节点
+ *        D7F58A0E-BED2-4B5A-BB43-8AB2-3DD0E2B0，与 Silicium
+ *        BootDevices.h 同值）——stock BeforeConsole 写的 ConIn 变量
+ *        从此解析到本驱动句柄，闭合 live "[Bds] Connect ConIn failed"；
+ *     2) 同句柄加装 EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL（STIEx）——
+ *        菜单内导航（BootManagerMenuApp 用 ConIn 2.0 API，SimpleTextIn
+ *        保留）+ stock KeyCallback RegisterKeyNotify(SCAN_UP) 进菜单
+ *        窗口（R1 评估 §6 键路径全链）；
+ *     3) 按键入队时信令 gConnectConInEventGuid（MdeModulePkg
+ *        Guid/ConnectConInEvent.h，db4e8151-…）——lazy ConIn
+ *        on-demand 连接触发（PcdConInConnectOnDemand=TRUE 拍板①）；
+ *     4) STIEx RegisterKeyNotify 维护通知列表（精确匹配语义：注册
+ *        {CHAR_NULL, SCAN_UP, 状态掩码全 0} 只匹配音量上；EDK2 完整
+ *        Toggle/Shift 掩码语义首版不实现，注释留档）。
  *
  * 风险与纪律：SPMI 仲裁器 MMIO 在 DXE 阶段的可访问性为本驱动首读
  *   （ARB_CORE version）——若真机在驱动派发处同步外部异常（SPMI XPU
@@ -47,6 +60,8 @@
 #include <Library/UefiDriverEntryPoint.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/SimpleTextIn.h>
+#include <Protocol/SimpleTextInputEx.h>
+#include <Guid/ConnectConInEvent.h>
 
 #define CH_ARB_CORE       0x0C400000ULL
 #define CH_ARB_CFG        0x0C42D000ULL
@@ -55,6 +70,7 @@
 #define CH_PPID_GPIO6     0x18DU      // PM8550 GPIO6 (SID 1)
 #define CH_KEYS_QUEUE     4
 #define CH_KEYS_POLL_MS   100
+#define CH_KEYS_NOTIFY_MAX 4          // STIEx 通知槽（stock KeyCallback 占 1）
 
 // 采样位图：bit0 电源 / bit1 音量上 / bit2 音量下
 STATIC UINT8  mChKeysLast = 0;
@@ -68,10 +84,62 @@ STATIC UINTN mChKeyTail = 0;
 STATIC UINTN mChKeyCount = 0;
 STATIC EFI_EVENT mChKeysWaitEvent = NULL;
 STATIC EFI_EVENT mChKeysTimerEvent = NULL;
+STATIC EFI_EVENT mChKeysConInEvent = NULL;   // gConnectConInEventGuid 组成员
+
 STATIC EFI_SIMPLE_TEXT_INPUT_PROTOCOL mChKeysConIn = {
   NULL,   // Reset (bound below)
   NULL    // ReadKeyStroke (bound below)
 };
+
+STATIC EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL mChKeysConInEx = {
+  NULL,   // Reset
+  NULL,   // ReadKeyStrokeEx
+  NULL,   // SetState
+  NULL,   // RegisterKeyNotify
+  NULL,   // UnregisterKeyNotify
+  NULL    // WaitForKeyEx (bound below)
+};
+
+// STIEx 键通知槽（RegisterKeyNotify 维护；精确匹配派发）。
+STATIC struct {
+  EFI_KEY_DATA            KeyData;
+  EFI_KEY_NOTIFY_FUNCTION Function;
+  EFI_HANDLE              Handle;
+  BOOLEAN                 Used;
+} mChKeysNotifies[CH_KEYS_NOTIFY_MAX];
+
+//
+// KeypadDevicePath = Silicium BootDevices.h 同值厂商 GUID 硬件节点
+//   （D7F58A0E-BED2-4B5A-BB43-8AB2-3DD0E2B0）：stock ConIn 变量与
+//   Silicium KeyCallback SetupKeypad 的定位路径都指它（R1 评估 §6）。
+//   本驱动改绑此前为本地 GUID 节点——R3 输入集成的核心改动。
+//
+STATIC CONST EFI_GUID gChKeypadDevicePathGuid = {
+  0xD7F58A0E, 0xBED2, 0x4B5A, { 0xBB, 0x43, 0x8A, 0xB2, 0x3D, 0xD0, 0xE2, 0xB0 }
+};
+
+STATIC
+VOID
+ChKeysDispatchNotify (
+  IN CONST EFI_INPUT_KEY *Key
+  )
+{
+  UINTN I;
+
+  // STIEx 通知派发：精确匹配（注册 KeyData 的 UnicodeChar/ScanCode
+  // 全等；KeyState 掩码全 0 = 精确语义——stock KeyCallback 注册
+  // {CHAR_NULL, SCAN_UP, 0, 0} 即只匹配音量上）。EDK2 完整匹配语义
+  // （含 Toggle/Shift 掩码）首版不实现，注释留档。
+  for (I = 0; I < CH_KEYS_NOTIFY_MAX; I++) {
+    if (!mChKeysNotifies[I].Used || mChKeysNotifies[I].Function == NULL) {
+      continue;
+    }
+    if (mChKeysNotifies[I].KeyData.Key.UnicodeChar == Key->UnicodeChar &&
+        mChKeysNotifies[I].KeyData.Key.ScanCode == Key->ScanCode) {
+      mChKeysNotifies[I].Function (&mChKeysNotifies[I].KeyData);
+    }
+  }
+}
 
 STATIC
 VOID
@@ -87,6 +155,12 @@ ChKeysPush (
   mChKeyCount++;
   if (mChKeysWaitEvent != NULL) {
     gBS->SignalEvent (mChKeysWaitEvent);
+  }
+  // R3 增量：STIEx 通知派发（stock KeyCallback SCAN_UP 窗口经此触发）
+  //          + lazy ConIn on-demand 连接事件组信令。
+  ChKeysDispatchNotify (Key);
+  if (mChKeysConInEvent != NULL) {
+    gBS->SignalEvent (mChKeysConInEvent);
   }
 }
 
@@ -159,8 +233,8 @@ STATIC
 VOID
 EFIAPI
 ChKeysTimerCallback (
-  IN EFI_EVENT  Event,
-  IN VOID       *Context
+  IN EFI_EVENT Event,
+  IN VOID      *Context
   )
 {
   UINT8 Pon, Gpio, Now;
@@ -213,8 +287,8 @@ STATIC
 VOID
 EFIAPI
 ChKeysWaitNotify (
-  IN EFI_EVENT  Event,
-  IN VOID       *Context
+  IN EFI_EVENT Event,
+  IN VOID      *Context
   )
 {
   (VOID)Event; (VOID)Context;
@@ -255,9 +329,112 @@ ChKeysReadKeyStroke (
 }
 
 //
-// 虚拟输入设备路径（caihong 本地标识 GUID，项目自生成——非任何厂商
-// 官方 GUID；控制台聚合 best-effort，阶段 2 菜单经 LocateProtocol
-// 直取本协议，不依赖控制台变量）。
+// STIEx 实例（同句柄加装；语义与 SimpleTextIn 队列同源）：
+//   Reset/ReadKeyStrokeEx = 队列语义直转；SetState = 不支持（无
+//   Shift/Toggle 状态跟踪——SPMI observer 只读 RT_STS）；
+//   RegisterKeyNotify/UnregisterKeyNotify = 固定槽数组；
+//   WaitForKeyEx = 与 WaitForKey 同事件（键入队即信号）。
+//
+STATIC
+EFI_STATUS
+EFIAPI
+ChKeysResetEx (
+  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
+  IN BOOLEAN                             ExtendedVerification
+  )
+{
+  (VOID)This; (VOID)ExtendedVerification;
+  mChKeyHead = 0;
+  mChKeyTail = 0;
+  mChKeyCount = 0;
+  mChKeysLast = 0;
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+ChKeysReadKeyStrokeEx (
+  IN  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
+  OUT EFI_KEY_DATA                       *KeyData
+  )
+{
+  EFI_STATUS Status;
+  (VOID)This;
+  if (KeyData == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  Status = ChKeysReadKeyStroke (&mChKeysConIn, &KeyData->Key);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  ZeroMem (&KeyData->KeyState, sizeof (KeyData->KeyState));
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+ChKeysSetState (
+  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
+  IN UINT32                              KeyToggleState
+  )
+{
+  (VOID)This; (VOID)KeyToggleState;
+  return EFI_UNSUPPORTED;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+ChKeysRegisterKeyNotify (
+  IN  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
+  IN  EFI_KEY_DATA                       *KeyData,
+  IN  EFI_KEY_NOTIFY_FUNCTION            NotifyFunction,
+  OUT EFI_HANDLE                         *NotifyHandle
+  )
+{
+  UINTN I;
+  (VOID)This;
+  if (KeyData == NULL || NotifyFunction == NULL || NotifyHandle == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  for (I = 0; I < CH_KEYS_NOTIFY_MAX; I++) {
+    if (mChKeysNotifies[I].Used) {
+      continue;
+    }
+    mChKeysNotifies[I].KeyData  = *KeyData;
+    mChKeysNotifies[I].Function = NotifyFunction;
+    mChKeysNotifies[I].Handle   = (EFI_HANDLE)(UINTN)(I + 1);   // 槽索引作不透明句柄
+    mChKeysNotifies[I].Used     = TRUE;
+    *NotifyHandle = mChKeysNotifies[I].Handle;
+    return EFI_SUCCESS;
+  }
+  return EFI_OUT_OF_RESOURCES;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+ChKeysUnregisterKeyNotify (
+  IN EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *This,
+  IN EFI_HANDLE                          NotifyHandle
+  )
+{
+  UINTN I;
+  (VOID)This;
+  for (I = 0; I < CH_KEYS_NOTIFY_MAX; I++) {
+    if (mChKeysNotifies[I].Used && mChKeysNotifies[I].Handle == NotifyHandle) {
+      mChKeysNotifies[I].Used = FALSE;
+      return EFI_SUCCESS;
+    }
+  }
+  return EFI_NOT_FOUND;
+}
+
+//
+// 虚拟输入设备路径 = KeypadDevicePath 同形（厂商 GUID 硬件节点，
+// 见上方 gChKeypadDevicePathGuid 注释）。
 //
 STATIC struct {
   VENDOR_DEVICE_PATH        Vendor;
@@ -265,9 +442,12 @@ STATIC struct {
 } mChKeysDp = {
   {
     { HARDWARE_DEVICE_PATH, HW_VENDOR_DP, { sizeof (VENDOR_DEVICE_PATH), 0 } },
-    { 0x1a2b3c4d, 0x5e6f, 0x4a7b, { 0x8c, 0x9d, 0x0e, 0x1f, 0x2a, 0x3b, 0x4c, 0x5d } }
+    gChKeypadDevicePathGuid
   },
-  { END_DEVICE_PATH_TYPE, END_ENTIRE_DEVICE_PATH_SUBTYPE, { sizeof (EFI_DEVICE_PATH_PROTOCOL), 0 } }
+  {
+    END_DEVICE_PATH_TYPE, END_ENTIRE_DEVICE_PATH_SUBTYPE,
+    { sizeof (EFI_DEVICE_PATH_PROTOCOL), 0 }
+  }
 };
 
 STATIC
@@ -321,17 +501,44 @@ ChKeysStart (
     return Status;
   }
 
+  // lazy ConIn on-demand 连接事件组（MdeModulePkg Guid/ConnectConInEvent.h，
+  // 令牌 gConnectConInEventGuid 由 MdeModulePkg.dec 声明，inf [Guids]
+  // 引用）。BdsDxe 注册的 BdsDxeOnConnectConInCallBack 经此触发
+  // （MuBdsEntry.c L903-915）。best-effort：失败仅 DEBUG，驱动其余
+  // 功能不受影响（菜单 App ConnectAll 仍兜底连接）。
+  Status = gBS->CreateEventEx (
+                  EVT_NOTIFY_SIGNAL,
+                  TPL_CALLBACK,
+                  NULL,
+                  NULL,
+                  &gConnectConInEventGuid,
+                  &mChKeysConInEvent
+                  );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "CaiHongSpmiKeys: CreateEventEx ConIn group %r (best-effort)\n", Status));
+    mChKeysConInEvent = NULL;
+  }
+
   mChKeysConIn.Reset = ChKeysReset;
   mChKeysConIn.ReadKeyStroke = ChKeysReadKeyStroke;
   mChKeysConIn.WaitForKey = mChKeysWaitEvent;
 
-  // 虚拟输入设备：本地标识设备路径 + SimpleTextIn，安装于新句柄。
-  // GUID 变量名 = gEfiSimpleTextInProtocolGuid（SimpleTextIn.h 声明；
-  // 与协议类型名 EFI_SIMPLE_TEXT_INPUT_PROTOCOL 不同名，勿混）。
+  mChKeysConInEx.Reset = ChKeysResetEx;
+  mChKeysConInEx.ReadKeyStrokeEx = ChKeysReadKeyStrokeEx;
+  mChKeysConInEx.SetState = ChKeysSetState;
+  mChKeysConInEx.RegisterKeyNotify = ChKeysRegisterKeyNotify;
+  mChKeysConInEx.UnregisterKeyNotify = ChKeysUnregisterKeyNotify;
+  mChKeysConInEx.WaitForKeyEx = mChKeysWaitEvent;
+
+  // 虚拟输入设备：KeypadDevicePath 同形节点 + SimpleTextIn(2.0) +
+  // SimpleTextInputEx，安装于新句柄。ConIn 变量（stock BeforeConsole
+  // 已写 KeypadDevicePath）从此解析到本句柄；ConSplitter 聚合双协议
+  // （与 UsbKbDxe 同形）。
   Status = gBS->InstallMultipleProtocolInterfaces (
                   &Handle,
                   &gEfiDevicePathProtocolGuid,      &mChKeysDp,
                   &gEfiSimpleTextInProtocolGuid,    &mChKeysConIn,
+                  &gEfiSimpleTextInputExProtocolGuid, &mChKeysConInEx,
                   NULL
                   );
   if (EFI_ERROR (Status)) {

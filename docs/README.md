@@ -11,6 +11,7 @@
 - `caihong-单菜单定案.md` — 单菜单定案记录（2026-12-22 定案；2026-12-23 增补 §8.2 语义与裁定 + 晚 SimpleInit 撤销/BDS 路线裁定，tools/menu 真源设计依据）
 - `forensics-2026-12-24-live.md` — 2026-12-24 adb 活体只读取证批（SimpleInit R0 机制闭合 + 部署合体 boot_b 布局字节级破译 + G4/G5 ACPI/FvNameGuid 闭合 + stock BDS/ESP/BCD 活体事实；脱敏，原始件在工作区未脱敏/）
 - `r1-bds-bootoption-eval.md` — R1 评估：Mu BDS 启动选项枚举与条目注册机制（2026-12-24 闭合；BmEnumerate 语义/RefreshAll 调和/平台钩子/注册先例/BDS 挂点全图；源件 pin 与用途见 info `evidence/84`）
+- `r3-bds-bootmanager-impl.md` — R3 落码记录（批 #102，2026-12-24：Mu 原生 BDS BootManagerMenu 启用=平台库 fork+RefreshAllBootOptions 钩子+CaiHongSetDefault 动作薄应用（CHSB 请求页双槽写）+CaiHongSpmiKeys R3 输入集成（KeypadDevicePath 改绑+STIEx+ConIn 事件信令）+PCD 审计集显式化；用户拍板 8 项；设计稿在工作区 UEFI/）
 - `handoff-2026-12-24-pause.md` — 暂停交接备忘（2026-12-24；零上下文恢复包：git 快照/已闭合战线/R3 设计输入与拍板点/判据②解锁/环境陷阱/恢复第一步；恢复点=R3 设计）
 
 ## 操作指南（how-to）

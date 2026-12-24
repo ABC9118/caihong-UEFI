@@ -4,7 +4,7 @@
 #  Copyright (c) 2014, Linaro Limited. All rights reserved.
 #  Copyright (c) 2015 - 2020, Intel Corporation. All rights reserved.
 #  Copyright (c) 2018, Bingxing Wang. All rights reserved.
-#  Copyright (c) Microsoft Corporation.
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 #
@@ -95,6 +95,24 @@
   #
   gQcomPkgTokenSpaceGuid.PcdPlatformType|"LA"
 
+  #
+  # R3 菜单线（批 #102，2026-12-24；拍板①-⑧见 docs/r3-bds-bootmanager-impl.md
+  #   与工作区 UEFI/R3-design-*.md）：下列 PCD 显式写链默认值 = 审计闭合。
+  #   G4 ACPI 三件套活体已证无 OEM 校验（#85 forensics §4④）→ 保真对齐
+  #   非功能必需（维持 R1 评估裁定）；值与链上默认逐字一致
+  #   （LanaiPkg.dsc.inc L34-35、QcomPkg.dsc.inc L19、SiliciumPkg.dsc.inc
+  #   L83/L89-91/L102——注意 PcdPlatformBootTimeOut 令牌空间是
+  #   gEfiMdePkgTokenSpaceGuid，其余是 gEfiMdeModulePkgTokenSpaceGuid）。
+  #
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemId|"QCOM  "
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemTableId|0x20202049414E414C
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemRevision|0x00008650
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|3
+  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0xDC, 0x5B, 0xC2, 0xEE, 0xF2, 0x67, 0x95, 0x4D, 0xB1, 0xD5, 0xF8, 0x1B, 0x20, 0x39, 0xD1, 0x1D }
+  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerInBootOrder|FALSE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand|TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable|TRUE
+
 [LibraryClasses]
   #
   # 板级内存/配置映射（本库自带，值见 MemoryMapLib.c / ConfigurationMapLib.c）
@@ -117,7 +135,7 @@
   # Protocol，run#17 活体 ASSERT 根源）。无 Sec handoff HOB 时（1C 现状）
   # RamManagerDxe 入口优雅返回 EFI_NOT_FOUND（RamManager.c ManageRam：
   # cleanup 释放缓冲、无内存图副作用、DXE 派发继续）——1C 行为与 iter3.4
-  # 排除时一致；阶段 2 Sec 保存 ABL FDT 后自动激活全功能发现。
+  # 排除时一致；阶段 2 Sec FDT 保存后自动激活全功能发现。
   RamManagerLib|caihongPkg/Library/FdtRamManagerLib/FdtRamManagerLib.inf
 
   # 注：LZMA 解压 scratch 修复不走板级 NULL| 库覆盖（重复 NULL 绑定会把 vendor
@@ -141,6 +159,14 @@
   #   PE build green. To activate: uncomment the next line, build, fastboot-boot-test.
   DebugLib|caihongPkg/Library/CaiHongDebugLib/CaiHongDebugLib.inf
 
+  # R3 菜单线（批 #102）：fork Silicium BootManagerLib → 板级覆盖
+  #   PlatformBootManagerLib（DSC 键控覆盖同 MemoryMapLib 等先例模式）。
+  #   保留 stock BDS 行为 + 安装 EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL
+  #   （RefreshAllBootOptions 钩子注册 Android/Windows-default 动作条目
+  #   + Linux UKI 文件条目）+ 替换 UnableToBoot 为菜单回落。
+  #   覆盖对象 = 全构建（仅 BdsDxe 消费该库类）。
+  PlatformBootManagerLib|caihongPkg/Library/CaiHongPlatformBootManagerLib/CaiHongPlatformBootManagerLib.inf
+
 [Components]
   # 板级模块全部来自上游 include 链：
   #   LanaiPkg.dsc.inc -> QcomPkg.dsc.inc -> SiliciumPkg.dsc.inc
@@ -149,17 +175,23 @@
   #   SimpleFb/MassStorage/UFLoader 等，含 HiiDatabaseDxe、
   #   EmbeddedMonotonicCounter、SetupBrowserDxe、BootManagerMenuApp）。
   # Mu 构建规则：FDF 引用的 INF 必须在 DSC [Components] 列出（否则 GenFds
-  # 报 F001 "NOT found in DSC file"）。Shell 三件套是本板级为诊断能力
-  # 自上游链之外新增的模块，必须在此显式声明。
+  #   报 F001 "NOT found in DSC file"）。Shell 三件套是本板级为诊断能力
+  #   自上游链之外新增的模块，必须在此显式声明。
   # 注意：DSC [Components] 条目是裸路径，不带 FDF 式的 "INF" 前缀
-  # （带前缀会被当作路径字面量 "INF" 而解析失败）。
+  #   （带前缀会被当作路径字面量 "INF" 而解析失败）。
   ShellPkg/Application/Shell/Shell.inf
   ShellPkg/Application/AcpiViewApp/AcpiViewApp.inf
   ShellPkg/DynamicCommand/DpDynamicCommand/DpDynamicCommand.inf
   # 只读诊断驱动（迭代 2）：开机自动运行（depex TRUE，FV 末尾），
   # GOP/内存表/配置表自检 + GIC/SMMU/PCIe ECAM/TLMM/MDSS/DSI/USB/UFS/SPMI/UART
-  # 只读导出；屏幕分页轮播 + 内存区原始导出（详见该模块头注释）。
+  # 只读导出；屏幕分页轮游 + 内存区原始导出（详见该模块头注释）。
   caihongPkg/Applications/CaiHongDiag/CaiHongDiag.inf
+  # R3 菜单线（批 #102）：默认系统设置薄应用（FV 驻留 UEFI_APPLICATION）——
+  #   BDS 菜单动作条目（CATEGORY_APP，不进默认启动序列）选中后写合体
+  #   boot 请求页 CHSB（boot_a/boot_b 双槽，扇区 73608 起 4KiB，三重门控
+  #   + 回读校验）+ 暖重置。M4 = UEFI 侧 UFS 写活体验证载体。
+  #   详见 docs/r3-bds-bootmanager-impl.md §3。
+  caihongPkg/Applications/CaiHongSetDefault/CaiHongSetDefault.inf
   # 阶段 2 批 2（设备无关准备，run#33 起）：开源 UFS/SCSI 存储栈 + SPMI
   # 按键 + 板级 Sec（ABL FDT 保存 + handoff HOB）。5 个上游模块在
   # Mu_Basecore pin（cfb93724）存在且可构建（UfsPassThru.h 为模块本地
@@ -179,9 +211,7 @@
   #   SiliciumPkg/Sec/Sec.inf { <LibraryClasses>
   #     NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf }
   # 链上块键控上游 Sec 路径——板级 Sec 换路径后键不匹配，NULL| 强制链接丢失
-  # → LzmaDecompressLibConstructor 不运行 → PrePiExtractGuidedSection 的
-  # guided-section handler 表为空 → ExtractGuidedSectionGetInfo 查 EE4E5898
-  # 失败返 INVALID_PARAMETER → Sec 停于 DecompressFirstFv
+  # → LzmaDecompressLibConstructor 不运行 → handler 表空 → Sec 停于 DecompressFirstFv
   # （run#38 真机实证：Decompress GetInfo Failed - Invalid Parameter）。
   caihongPkg/Sec/Sec.inf {
     <LibraryClasses>
@@ -200,7 +230,8 @@
   #
   # 静态 ACPI 候选表（acpi/tdl、acpi/asl）按 stage1c 方案 §3.4 门控：
   # 取得真机 UEFI dump 之前不嵌入、不伪装成可启动 ACPI。
+  #
   caihongPkg/AcpiTables/AcpiTables.inf
   # 批 1 启用（iter3.19）：真实表内容（live.fdt 事实 + Lenovo TB321FU 出厂参考），
   # 门控解除记录见 docs/stage2-prep.md §10；AcpiTableDxe/AcpiPlatformDxe 由链
-  # SiliciumPkg.dsc.inc L495-496 声明，无需板级重复。
+  # SiliciumPkg.dsc.inc L495-496 声明，无需板级重复声明。

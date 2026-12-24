@@ -1,0 +1,92 @@
+# R3 落码记录：Mu 原生 BDS BootManagerMenu 启用（批 #102）
+
+> 2026-12-24。菜单线 R3（蓝图 §4 R3；恢复点=handoff-2026-12-24-pause §3）。
+> 设计稿（用户已审+拍板）= 工作区 `UEFI/R3-design-CaiHongPlatformBootManagerLib.md`（本会话=并行开发线 A；设计稿含完整推导与源坐标，本记录只留落码不变量与裁定）。
+> R1 评估=`docs/r1-bds-bootoption-eval.md`（+ info `evidence/84` pin 源归档）；三仓对照=`UEFI/三仓对照与可复用资产方案指导-2026-12-24.md`。
+
+## 0. 批信息
+
+| 项 | 值 |
+|---|---|
+| 主题 | R3 BDS 菜单启用：平台库 fork + RefreshAllBootOptions 钩子 + 动作薄应用 + 输入集成 |
+| 用户拍板（8 项，2026-12-24，全按建议默认） | ①lazy ConIn ②菜单英文 ASCII ③单薄应用+OptionalData ④RegisterFvBootOption ACTIVE 翻转去重 ⑤ACPI 三件套=链默认值显式化 ⑥动作条目始终注册+失败语义兜底 ⑦请求页双槽都写 ⑧FD 断言 5MiB |
+| 并发 | 多线程并行开发（本会话=菜单线；另一会话=winbuild/ISO 线）。**本批零触碰 ISO 工作流文件**（`.github/workflows/build-windows-image.yml`、`scripts/winbuild/*`、`docs/stage3-image-pipeline-blueprint.md`、`docs/windows-install-guide.md`、`config/tiny11.json`——git status/diff 实证仅本批清单文件）。批号撞号注记：winbuild 线下一批亦可能编号 #102，以主题区分，git log 为准 |
+| 提交 | 单提交本地（**未推送**——推送须用户明示；CI build-uefi 在推送后 dispatch） |
+| 基础 HEAD | `75b21e1`（#101，winbuild 线，已推 origin/main；`git rev-parse HEAD origin/main` 同值实证） |
+
+## 1. 文件清单
+
+**新增（8=代码 7 + 本记录文档 1）**：
+- `uefi/caihongPkg/Library/CaiHongPlatformBootManagerLib/CaiHongPlatformBootManager.c` — fork 主体：stock Silicium 行为逐字保留（Before/AfterConsole/PriorityBoot/WaitCallback/OnDemandConInConnect/ProcessBootCompletion/BdsEntry）；增量=BeforeConsole 装 `EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL`（Revision=1）+ UnableToBoot 替换（菜单尝试→回落首 ACTIVE BOOT 项→30s 观察窗→Shutdown 原终态）+ 钩子实现。
+- `.../CaiHongPlatformBootManager.h` — 键回调 ABI（同 Silicium BootManager.h 形）。
+- `.../CaiHongKeyCallback.c` — Silicium KeyCallback BSD 移植（署名保留；SCAN_UP 过滤语义逐字；SetupKeypad 优雅降级）。
+- `.../CaiHongPlatformBootManagerLib.inf` — LIBRARY_CLASS PlatformBootManagerLib|DXE_DRIVER；[Protocols] 6 枚（含 gEdkiiPlatformBootManagerProtocolGuid/gEfiSimpleFileSystemProtocolGuid/gEfiLoadedImageProtocolGuid）。
+- `uefi/caihongPkg/Applications/CaiHongSetDefault/CaiHongSetDefault.c` — 动作薄应用（自识别 Boot#### OptionalData→GPT 自解析→三重门控+双槽写 CHSB 页→回读→暖重置；拒绝优先）。
+- `.../CaiHongSetDefault.inf` — UEFI_APPLICATION。
+- `uefi/caihongPkg/Include/CombinedBoot.h` — CHSB/布局常量+薄应用 FILE_GUID 单一来源。
+- `uefi/caihongPkg/Include/` 位置即包 Include 目录（Mu 自动纳入包包含路径）。
+
+**修改（4 代码；另随批改文档 2：`docs/README.md` 索引、`docs/PROJECT-STATE.md` §0+§7 #102 条目）**：
+- `caihong.dsc` — [PcdsFixedAtBuild] +9 行（ACPI 三件套链默认显式 + TimeOut/MenuFile/InBootOrder/ConIn/EmuVariable 审计集）；[LibraryClasses] +PlatformBootManagerLib 覆盖；[Components] +薄应用 INF。
+- `caihong.fdf` — FvMain +薄应用 INF（CaiHongDiag 前）。
+- `Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.c` — R3 输入集成：设备路径改绑 KeypadDevicePath（D7F58A0E-BED2-4B5A-BB43-8AB2-3DD0E2B0）+同句柄加装 STIEx（Reset/ReadKeyStrokeEx/SetState=UNSUPPORTED/Register-UnregisterKeyNotify 精确匹配/WaitForKeyEx 同事件）+按键信令 gConnectConInEventGuid（CreateEventEx 组成员）+键通知派发（ChKeysDispatchNotify）。
+- `Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf` — [Protocols] +gEfiSimpleTextInputExProtocolGuid；[Guids] +gConnectConInEventGuid；VERSION_STRING 0.2。
+
+**未动**：APRIORI.inc/DXE.inc/RAW.inc/dec/toml/build.sh/Sec/库其余/AcpiTables（ACPI 三件套显式值=链默认，保真审计闭合，活体已证无 OEM 校验功能影响——#85 G4 裁定）。
+
+## 2. 关键设计不变量（CI 失败回溯用）
+
+1. **钩子契约**（evidence/84 MuPlatformBootManagerProtocol.h 逐字）：GUID `aa17add4-756c-460d-94b8-4388d7fb3e59`，Revision=1，单成员；输入数组调用方释放、输出数组平台分配调用方释放 → 钩子内深拷贝（ChDuplicateLoadOption），不与输入共享缓冲。
+2. **条目类别**：动作项 `LOAD_OPTION_CATEGORY_APP|ACTIVE`（BootBootOptions L409-411 跳过非 BOOT 类→永不误入默认自动启动序列）；UKI 项 `CATEGORY_BOOT|ACTIVE`。
+3. **AutoCreate 标记分配**：仅 Linux 文件项带 `mBmAutoCreateBootOptionGuid`（8108ac4e-…）OptionalData（介质驱动 stale 自清，BmBoot L5247-5263）；动作项不带（FV 恒在）。
+4. **默认启动路径零回归**：BdsEntry 默认路径不调 RefreshAllBootOption（仅菜单 App L1034/UiApp 调）→ BeforeConsole 注册的 MsBootPolicy 两条不受影响；钩子不直接写 Nv（落 Nv 由 BmBoot 调和 L5273-5287 完成）。
+5. **键路径三兜底**（R1 §6 + 设计稿 §7.3）：①KeyCallback SCAN_UP notify（STIEx 直注册，不依赖 ConIn 连接）②菜单 App L1033 ConnectAll 聚合 ③按键信令 gConnectConInEventGuid→BdsDxeOnConnectConInCallBack 连 ConIn 变量。ConIn 变量=KeypadDevicePath（stock BeforeConsole 已写）→ 解析到改绑后的驱动句柄。
+6. **请求页写门控**（薄应用）：Gate D 尺寸≥kernel_size+页；Gate A 分区 LBA0=="ANDROID!"；Gate B code1（Image+0x08，分区字节偏移 FirstLBA*512+0x1008）为 B/BL 且目标落 [0x2400000, 0x2812000)；Gate C 页 CHSB 自洽或全零（+Gate B）。任一不过→跳过该分区（Print 原因）。写=磁盘句柄 raw BlockIo（RMW 按 Media->BlockSize 切片，ChReadBytes/ChWriteBytes 块粒度兼容）；只动 4KiB@LBA 73608（分区相对）；seq++ & 0x7FFFFFFF；回读逐字节比对。
+7. **失败语义**：薄应用拒绝/零写入→Print+10s Stall+Shutdown（确定态不变砖）；部分写入→Print+Shutdown（防 split-brain）；全通过→Print+3s+WarmReset（ABL 路径，选择器消费）。
+8. **许可**：库/键回调=结构参照 Silicium（BSD，署名头注）+增量自写；薄应用/输入集成=BSD 新写；GPL（Invoker）仅模式参照零代码；专有件零入境。
+
+## 3. 拍板裁定落点
+
+| # | 裁定 | 落点 |
+|---|---|---|
+| ① | lazy（PcdConInConnectOnDemand=TRUE 链默认，显式化） | dsc PCD 块 |
+| ② | 英文 ASCII 条目名（"Android (set default & reboot)"/"Windows (set default & reboot)"/"Linux (UKI)"；ComboMessage 保留 stock 英文） | 库 .c |
+| ③ | 单薄应用 CaiHongSetDefault + OptionalData '0'/'1' | 库 ChBuildActionOption + 应用自识别 |
+| ④ | RegisterFvBootOption ACTIVE 翻转去重先例（对累计数组 FindLoadOption；Nv 调和去重靠 BmBoot） | 库 ChAppendActionOption |
+| ⑤ | ACPI 三件套=链默认显式（"QCOM  "/0x20202049414E414C"LANAI   "/0x8650） | dsc PCD 块 |
+| ⑥ | 动作条目始终注册；写失败=拒绝+Shutdown（不停机循环、不乱跳） | 应用入口 |
+| ⑦ | boot_a/boot_b 双槽都写（bootswitch.ps1 同款） | 应用 ChLocateBootParts |
+| ⑧ | FD≤5MiB 断言沿用 build.sh 既有检查 | （未改 build.sh） |
+
+## 4. 静态自检（主机侧，2026-12-24；本地构建按 AGENTS §1 禁止——一切构建走 CI）
+
+- chstaticcheck.py（临时脚本，未入库）：括号配对 4 文件 OK；残留禁用符号 0（EfiInitializeFwVolDevicepathNode/StrSize/StrnCpyS/旧设备路径 GUID）；全仓 16 INF FILE_GUID 唯一；DSC/FDF 引用闭合（应用 DSC✓FDF✓；库 DSC✓ 且不在 FDF）；keys inf 新令牌齐；CombinedBoot.h GUID 与应用 inf FILE_GUID 逐字一致（9F4B3C2D-5E6F-4A70-8B1C-3D4E5F607182）。
+- PCD 区段归属核实：8 个显式 PCD 在链上均由 [PcdsFixedAtBuild] 设置（SiliciumPkg.dsc.inc L83-102、LanaiPkg.dsc.inc L30-35、QcomPkg.dsc.inc L15-19，evidence/84 本地归档逐字核实）→ 我方 DSC 同区段放置，类型匹配。
+- 并发安全：git status/diff 实证本批仅触及 §1 清单文件；winbuild/ISO 线文件零触碰；工作树交接时干净（origin/main==HEAD==75b21e1）。
+
+## 5. 构建与验证计划
+
+- **CI**：推送后 dispatch build-uefi（DEBUG+RELEASE）；预期风险点低（新模块依赖面=标准库+链令牌；Mu 规则=FDF 引用 INF 必须 DSC 声明——已遵守）。
+- **设备窗口 B1（一次合批，用户在场+授权）**：场记模板=设计稿 §11.2（9 项：不按键回归 Windows / 音量上进菜单 / 导航确认各 3 次 / 3s 超时 / Set-Windows-default 写页+暖重置 / Android 写页+暖重置（M4 闭合判据）/ Connect ConIn failed 消失 / 巡游不回归）。
+- **M4 门控**：UEFI 侧 UFS 写从未活体验证——薄应用即 M4 载体；B1 项 6 失败时降级语义已设计（条目保留，失败=Print+Shutdown，菜单/Windows 回归不受影响）。
+- **回退**：单批 revert（库覆盖一行注释即回 stock；薄应用/keys 扩展随批撤）；BDS 默认行为可配置回落（dsc 键控）。
+
+## 6. 风险登记（增量）
+
+| 风险 | 处置 |
+|---|---|
+| keys 改绑 KeypadDevicePath 后 ConSplitter 聚合异常 | B1 场记项 8（巡游）+ 项 7（ConIn 日志闭合）验证；回退=恢复本地 GUID 路径单文件 revert |
+| gConnectConInEventGuid 令牌解析 | MdeModulePkg.dec 已声明（gh api pin 树核实 db4e8151-57ed-4bed-8833-6751b5d1a8d7）；若 CI 报未声明→inf [Guids] 降级为本地 STATIC GUID 定义（值已核实） |
+| 薄应用 Boot#### 自识别（OptionalData 传递不经 EfiBootManagerBoot 参数） | 自读 BootOrder/Boot#### 变量+FilePath 匹配（标准 EDK2 模式，不依赖 PcBdsPkg/MsBootPolicy 未归档消费机制） |
+| 请求页协议未来升级（R2 NEXTv1 双页 CRC） | CombinedBoot.h 常量集中；选择器 v5 消费端不变；R2=合体线独立决策 |
+| 动作项误入默认序列 | CATEGORY_APP 位（BdsEntry L409-411 skip）+ UnableToBoot 回落显式过滤，双保险 |
+| 撞号（winbuild 线 #102） | §0 注记；git log/主题区分 |
+
+## 7. 指针
+
+- 设计稿（含完整推导/源坐标/通过标准 9 条/B1 模板）：工作区 `UEFI/R3-design-CaiHongPlatformBootManagerLib.md`（仓外，本批未入仓——入仓待用户裁定）。
+- 运行笔记（防上下文丢失）：工作区 `UEFI/NOTES-2026-12-24.md`。
+- 上游源坐标：info `evidence/84-bds-r1-sources-20261224/`（16 件 pin 归档）。
+- 合体线事实源：`docs/combined-boot-menu-plan.md`+`docs/caihong-单菜单定案.md`+`docs/forensics-2026-12-24-live.md` §2。
+
+核对日期：2026-12-24。

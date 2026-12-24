@@ -1,0 +1,79 @@
+##
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#  caihong 平台启动管理库（R3 菜单线，批 #102，2026-12-24）。
+#
+#  定位：fork SiliciumPkg/Library/BootManagerLib（BSD-2-Clause-Patent，
+#  DuoWoA/Microsoft；同 pin 源件归档于 caihong-info evidence/84）作板级
+#  PlatformBootManagerLib 覆盖（DSC 键控），保留其 BeforeConsole/
+#  AfterConsole/PriorityBoot/WaitCallback/OnDemandConInConnect/
+#  ProcessBootCompletion/BdsEntry 与 KeyCallback（SCAN_UP 过滤）行为，
+#  增量自写：
+#    1. BeforeConsole 追加安装 EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL
+#       （RefreshAllBootOptions 钩子）——Silicium 链未装该协议（R1 评估
+#       闭合，docs/r1-bds-bootoption-eval.md §3）；
+#    2. 钩子内注册 Android/Windows-default 动作条目（FV 薄应用
+#       CaiHongSetDefault，CATEGORY_APP 防误入默认启动序列）与 Linux
+#       UKI 文件条目（CATEGORY_BOOT + AutoCreate 标记，介质驱动 stale
+#       自清）；
+#    3. 替换 UnableToBoot：菜单尝试 → 回落 BootOrder 首 ACTIVE BOOT
+#       项 → 原终态（30s 观察窗 + Shutdown）保留。
+#
+#  许可：结构参照 Silicium（BSD，署名见各文件头），增量 BSD 新写。
+#  不复制任何厂商专有二进制；SMBIOS/原厂标识不抄。
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongPlatformBootManagerLib
+  FILE_GUID                      = 8E3A2B1C-4D5E-4F60-9A1B-2C3D4E5F6071
+  VERSION_STRING                 = 0.1
+  MODULE_TYPE                    = DXE_DRIVER
+  UEFI_SPECIFICATION_VERSION     = 2.7
+  LIBRARY_CLASS                  = PlatformBootManagerLib|DXE_DRIVER
+
+[Sources]
+  CaiHongPlatformBootManager.c
+  CaiHongKeyCallback.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  PcBdsPkg/PcBdsPkg.dec
+  MsCorePkg/MsCorePkg.dec
+  MsGraphicsPkg/MsGraphicsPkg.dec
+  SiliciumPkg/SiliciumPkg.dec
+
+[LibraryClasses]
+  PcdLib
+  DebugLib
+  AcpiTableUpdateLib
+  DeviceBootManagerLib
+  UefiRuntimeServicesTableLib
+  UefiBootServicesTableLib
+  SecureBootHandlerLib
+  MemoryAllocationLib
+  MsBootOptionsLib
+  BootGraphicsLib
+  DevicePathLib
+  PrintLib
+  UefiLib
+  BaseLib
+  BaseMemoryLib
+  UefiBootManagerLib
+
+[Protocols]
+  gKeypadDeviceProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiSimpleTextInputExProtocolGuid
+  gEdkiiPlatformBootManagerProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiLoadedImageProtocolGuid
+
+[Guids]
+  gEfiEndOfDxeEventGroupGuid
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut

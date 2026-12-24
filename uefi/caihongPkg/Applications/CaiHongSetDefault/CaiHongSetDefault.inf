@@ -1,0 +1,60 @@
+##
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#  caihong 默认系统设置薄应用（R3 菜单线，批 #102，2026-12-24）。
+#
+#  定位：FV 驻留 UEFI 应用（UEFI_APPLICATION），经 Boot#### 动作型
+#  条目（CATEGORY_APP）从 BDS 菜单启动——不在默认自动启动序列。
+#  参数化：单一 FV 应用 + 两个 Boot#### 条目，OptionalData 首字节
+#  ASCII '0'/'1' = 请求页 target（MsBootOptionsLib "SSD"/"USB"
+#  OptionalData 先例同款风格）。
+#
+#  行为：自识别启动它的 Boot####（FilePath 匹配）→ 读 OptionalData
+#  → 自解析 GPT 定位 boot_a/boot_b（按分区名，不依赖私有 GUID）
+#  → 三重门控（ANDROID! 头 / code1 B 指令跳合体区 / 请求页 CHSB
+#  自洽或全零+合体特征）→ 双槽都写请求页（target + ~target + seq++）
+#  → 回读校验 → 暖重置（走原厂 ABL 路径，选择器消费新页）。
+#  任一拒绝/失败 = Print 原因 + Stall + Shutdown（确定态，不变砖）。
+#
+#  依赖：M4 = UEFI 侧 UFS 写活体验证（本应用即 M4 载体）；写路径经
+#  我方全开源栈 CaiHongUfsHc→UfsPassThru→ScsiDisk→BlockIo。
+#
+#  许可：BSD 新写。GPT 解析/门控纪律参照 tools/combined-boot/windows/
+#  bootswitch.ps1（自研，双证一致），不复制其代码。
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010018
+  BASE_NAME                      = CaiHongSetDefault
+  FILE_GUID                      = 9F4B3C2D-5E6F-4A70-8B1C-3D4E5F607182
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = CaiHongSetDefaultEntry
+
+[Sources]
+  CaiHongSetDefault.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  UefiLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  DevicePathLib
+  MemoryAllocationLib
+  DebugLib
+  PrintLib
+  BaseLib
+  BaseMemoryLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiLoadedImageProtocolGuid
+  gEfiDevicePathProtocolGuid
+
+[Guids]
+  gEfiGlobalVariableGuid
