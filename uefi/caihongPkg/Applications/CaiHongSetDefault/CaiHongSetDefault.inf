@@ -26,7 +26,7 @@
 ##
 
 [Defines]
-  INF_VERSION                    = 0x00010018
+  INF_VERSION                    = 0x00010005
   BASE_NAME                      = CaiHongSetDefault
   FILE_GUID                      = 9F4B3C2D-5E6F-4A70-8B1C-3D4E5F607182
   MODULE_TYPE                    = UEFI_APPLICATION
@@ -44,6 +44,7 @@
   UefiLib
   UefiBootServicesTableLib
   UefiRuntimeServicesTableLib
+  UefiApplicationEntryPoint
   DevicePathLib
   MemoryAllocationLib
   DebugLib

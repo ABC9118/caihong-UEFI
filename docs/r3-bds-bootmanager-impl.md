@@ -93,5 +93,6 @@
 
 - **首跑双失败（2026-12-24，DEBUG run 51595707305 / RELEASE 51595715117，均 ~2.5min 失败）**：同一根因 `CaiHongPlatformBootManager.c:66: fatal error: 'CombinedBoot.h' file not found`（CaiHongSetDefault.c:63 同病）。根因=包级头包含路径：caihong.dec 为最小 [Defines]（无 [Includes]，Mu 包发现锚点专用，grep 实证全树无模块引用），`Include/` 不在任何模块搜索路径；INF [Packages] 链本身正常（同文件 :64 `<Configuration/BootDevices.h>` 解析通过实证）。修复=两处 include 改相对包根带引号包含 `"../../Include/CombinedBoot.h"`（纯 C 语义确定性；Sec.c 本地头引号包含先例）。keys 驱动预扫无同病（未包含该头；keypad GUID 本地手搓非令牌；STIEx/ConIn 事件令牌 INF 已声明）。教训：主机静态检查不解析包含路径（盲区）→ CI 即编译器；新模块首跑预期 1–2 轮迭代。
 - 修复批=仓库 #104（`fix(menu): resolve CombinedBoot.h include path via package-relative quoted include (batch #104)`）。
+- **第二轮失败（run 51598146964/51598154627，~2.5min）**：同一模块链接失败 `lld-link: undefined symbol: _ModuleEntryPoint`（CaiHongSetDefault.dll）。根因=应用 INF 未对齐链内 UEFI_APPLICATION 先例（Mu-Silicium 顶树 SiliciumPkg/Applications/UFPLoader.inf、QcomPkg/Applications/MassStorage.inf，gh api pin 树逐字取证）：①缺 `UefiApplicationEntryPoint` 入口垫片库——链内 make 构建对所有模块统一 `/ENTRY:_ModuleEntryPoint` 链接，应用入口函数经该库 shim 调用（同包 CaiHongDiag 的 DXE_DRIVER+`UefiDriverEntryPoint` 同机制）；②`INF_VERSION=0x00010018` 非法值（先例全 `0x00010005`）。修复=INF 两处对齐先例。#104 包含修复实证生效（lib/keys/应用模块均编译通过，仅应用链接失败）。修复批=仓库 #105。
 
 核对日期：2026-12-24。
