@@ -66,7 +66,7 @@
 
 ## 5. 构建与验证计划
 
-- **CI**：推送后 dispatch build-uefi（DEBUG+RELEASE）；预期风险点低（新模块依赖面=标准库+链令牌；Mu 规则=FDF 引用 INF 必须 DSC 声明——已遵守）。
+- **CI**：build-uefi 为**手动 dispatch 工作流**（Actions 页 132 run 全 "Manually run" 实证；推送不自动触发——推送后需用户在 Actions 手动触发 DEBUG+RELEASE）；预期风险点低（新模块依赖面=标准库+链令牌；Mu 规则=FDF 引用 INF 必须 DSC 声明——已遵守）。
 - **设备窗口 B1（一次合批，用户在场+授权）**：场记模板=设计稿 §11.2（9 项：不按键回归 Windows / 音量上进菜单 / 导航确认各 3 次 / 3s 超时 / Set-Windows-default 写页+暖重置 / Android 写页+暖重置（M4 闭合判据）/ Connect ConIn failed 消失 / 巡游不回归）。
 - **M4 门控**：UEFI 侧 UFS 写从未活体验证——薄应用即 M4 载体；B1 项 6 失败时降级语义已设计（条目保留，失败=Print+Shutdown，菜单/Windows 回归不受影响）。
 - **回退**：单批 revert（库覆盖一行注释即回 stock；薄应用/keys 扩展随批撤）；BDS 默认行为可配置回落（dsc 键控）。
