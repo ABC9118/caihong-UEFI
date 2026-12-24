@@ -39,6 +39,12 @@ from hivelib import REG_DWORD, control_set, open_hive
 
 STAGE3_FILES = ["run.cmd", "recon.cmd", "recon.ps1", "gpu.cmd", "probe.cmd"]
 
+# Path convention: --vol is a POSIX mount point (CI = Linux runner). On-volume
+# relative paths below use "/" even though they denote Windows layout;
+# Windows-style backslashes appear ONLY inside .cmd/unattend content strings
+# (executed on Windows). Backslash paths here become literal directory names
+# on Linux and silently no-op (run 51572781234: bake/trim layer).
+
 SPEC_CMD = """@echo off
 rem specialize-pass activation (RunSynchronous, SYSTEM). Log to C:\\caihong.
 set LOG=C:\\caihong\\spec.log
@@ -203,7 +209,7 @@ def main():
         log(f"bake {name}: {status} — {detail}")
 
     # 1) SanPolicy=4 (partmgr disk-offline guard; make-image.ps1 recipe verbatim)
-    sy_path = os.path.join(vol, r"Windows\System32\config\SYSTEM")
+    sy_path = os.path.join(vol, "Windows/System32/config/SYSTEM")
     if os.path.isfile(sy_path):
         hive = open_hive(sy_path)
         try:
@@ -230,8 +236,8 @@ def main():
             item("driver-keys", "failed", f"missing in keys package: {missing}")
             report["warnings"].append("caihongkeys package incomplete — image boots without key driver")
         else:
-            drivers = os.path.join(vol, r"Windows\System32\drivers")
-            keysdir = os.path.join(vol, r"caihong\keys")
+            drivers = os.path.join(vol, "Windows/System32/drivers")
+            keysdir = os.path.join(vol, "caihong/keys")
             os.makedirs(keysdir, exist_ok=True)
             shutil.copy2(os.path.join(kp, "caihongkeys.sys"), os.path.join(drivers, "caihongkeys.sys"))
             for f in ("caihongkeys.exe", "caihongkeys.ini", "caihongkeys-test.cer"):
@@ -269,13 +275,13 @@ def main():
          f"{', '.join(staged)}); loop.cmd seeds ESP from image copy if ESP package missing")
 
     # 5) unattend.xml (skip_oobe)
-    if not os.path.isdir(os.path.join(vol, r"Windows\Panther")):
-        os.makedirs(os.path.join(vol, r"Windows\Panther"), exist_ok=True)
+    if not os.path.isdir(os.path.join(vol, "Windows/Panther")):
+        os.makedirs(os.path.join(vol, "Windows/Panther"), exist_ok=True)
     unattend = build_unattend(args.skip_oobe, bool(cfg.get("PreferLocalAccount")))
-    panther = os.path.join(vol, r"Windows\Panther\unattend.xml")
+    panther = os.path.join(vol, "Windows/Panther/unattend.xml")
     with open(panther, "w", newline="\r\n", encoding="utf-8") as f:
         f.write(unattend)
-    sysprep = os.path.join(vol, r"Windows\System32\Sysprep")
+    sysprep = os.path.join(vol, "Windows/System32/Sysprep")
     if os.path.isdir(sysprep):
         with open(os.path.join(sysprep, "autounattend.xml"), "w", newline="\r\n",
                   encoding="utf-8") as f:

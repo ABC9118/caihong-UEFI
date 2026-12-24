@@ -283,8 +283,13 @@ class Report:
 
 
 def _safe(vol, rel):
-    """Containment guard: every touched path must resolve under --vol."""
-    full = os.path.normpath(os.path.join(vol, rel))
+    """Containment guard: every touched path must resolve under --vol.
+
+    rel uses Windows separator style (mirrors on-volume layout); normalize
+    to POSIX before joining — CI runs on Linux where a backslash is a legal
+    filename character, NOT a separator (run 51572781234: literal-backslash
+    directory names made the entire trim layer silently no-op)."""
+    full = os.path.normpath(os.path.join(vol, rel.replace("\\", "/")))
     if os.path.commonpath([full, vol]) != vol:
         die(f"path escape refused: {rel}")
     return full
@@ -589,7 +594,13 @@ def exec_redundant(vol, rep, sw_hive_path):
                     if delete_tree(p, stats):
                         removed.append(rel + "\\" + name)
             else:
-                if delete_tree(p, stats):
+                # directory target without extension filter: delete file
+                # children too (tiny11builder OfflineDataCleaner semantics);
+                # delete_tree alone silently skipped files.
+                if os.path.isfile(p):
+                    if delete_file(p, stats):
+                        removed.append(rel + "\\" + name)
+                elif delete_tree(p, stats):
                     removed.append(rel + "\\" + name)
     if not removed:
         rep.option("remove-redundant-data", "data", "skipped",
