@@ -92,14 +92,15 @@ jobs:
           mkdir -p work
           python3 - <<'PY'
           import os
+          # 64 MiB = 16384 blocks: data@0, hole, data@8192, hole, zero-run@12288..12295, hole, data@16383
           p = 'work/st.raw'
           with open(p, 'wb') as f:
               f.write(b'A' * 4096)
-              f.seek(20 * 4096)
+              f.seek(8192 * 4096)
               f.write(b'B' * 4096)
-              f.seek(40 * 4096)
+              f.seek(12288 * 4096)
               f.write(b'\0' * (8 * 4096))
-              f.seek(63 * 4096)
+              f.seek(16383 * 4096)
               f.write(b'C' * 4096)
           assert os.path.getsize(p) == 64 * 1024 * 1024
           with open(p, 'r+b') as f:
