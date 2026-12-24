@@ -22,6 +22,7 @@
 - `stage2-readonly-backup-plan.md` — 只读备份计划
 - `stage3-install-boot-plan.md` — Windows 安装/首启（刷写授权门）
 - `stage3-image-pipeline-blueprint.md` — Windows 镜像流水线蓝图（v1 定案：tiny11 JSON 驱动精简/双刷入方案 fastboot+安卓直写/同一镜像/构建总结契约；seed 配置 `../config/tiny11.json`）
+- `windows-install-guide.md` — Windows 镜像安装指南（**草案 v0.1，2026-12-24 本地未推送**：警告红线/分区现状/方案 F fastboot/方案 D 安卓直写/首启验证门/回滚）
 - `stage3-peripheral-bringup-plan.md` — 外设 bring-up 路线
 - `stage3-uefi-options.md` — UEFI 路线选项
 - `stage3-windows-plan.md` — Windows 侧计划（参考地图/ACPI 批 2/批 3）
