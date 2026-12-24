@@ -53,7 +53,7 @@ workflow_dispatch：`ms_url`（必填，env 传递不回显）/ `ms_sha256`（�
 2. 7z 提取 sources/install.wim + sources/sxs；守卫拒 .esd
 3. truncate -s part_size → losetup → `mkntfs -f -s 4096 -c 4096 -L Windows /dev/loopN` →
    BPB 守卫 → mount -t ntfs3（回退 ntfs-3g -o big_writes）
-4. `wimlib-imagex apply` 直灌挂载卷（无中间树；--threads=4）
+4. `wimlib-imagex apply` 直灌挂载卷（无中间树；wimlib 1.14 apply 无 --threads 选项——run 51562867583 实证 usage 拒绝）
 5. trim 层（trim_tiny11.py，sudo）
 6. bake 层（bake_layer.py，sudo）
 7. umount + losetup -d → BPB/fsTag 守卫

@@ -321,7 +321,9 @@ jobs:
         shell: bash
         run: |
           set -e
-          sudo wimlib-imagex apply work/iso/sources/install.wim "$IMAGE_INDEX" work/mnt --threads=4
+          # wimlib 1.14 (Ubuntu 24.04) apply has no --threads option —
+          # run 51562867583: "apply: unrecognized option '--threads=4'" (exit 255)
+          sudo wimlib-imagex apply work/iso/sources/install.wim "$IMAGE_INDEX" work/mnt
           sudo chown -R runner:runner work/mnt || true
           du -sh work/mnt
           ls work/mnt/Windows/System32/winload.efi && echo "winload present"
