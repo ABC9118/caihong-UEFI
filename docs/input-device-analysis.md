@@ -134,10 +134,7 @@ Device (TPL0) {
 
 **下一步验证顺序**（每次改动都可通过 `fastboot boot` 进 Windows 后经 Android 侧 adb 回收日志，无需键盘）
 
-1. 抓/反编译当前 caihong DSDT，确认 `NVT36532` 节点的 `_CRS` 内容（是否有 mem `0xA90000`、IRQ 声明）；
-2. 先只修 `_CRS` + 恢复驱动，看 `0xC0000018` 是否消失、Code 12 是否变为 Code 10/正常；
-3. 移植 `GeniSpi.c` 初始化，加读 ID 探针（SID `0xA3`），用日志确认 SPI 是否通；
-4. 通了再接完整协议/固件，做坐标上报。
+> 2026-12-24 更新：本节 1-2 步已由真机取证闭合——①ACPI 不必动：部署固件的 TSC1 _CRS = mem 0xA90000 + IRQ 0x185 形状正确（hive LogConf 解码实证），NVT36532 ConfigFlags=0 无 Code 12；`0xC0000018` 历史冲突 = 已修复的 SPI4 自冲突节点（70b5fd7）+ 部署固件已是修复后形态（QCOM8054\4 仅为 hive 残留死条目）。②根因改写：T0 崩溃真因是 bit-bang 运输层的 TLMM pin 页基址错误（0x0F030000 → 应为 0x0F130000；pin 寄存器文件在 0x0F100000 tile，0x0F000000 是全局 tile），不是 XPU 写墙——v1.2.0.0 已落码（逐写标记 bb t1..t10 + 读回 + 部署链 purging/md5/ESP 通道），详情与判据见 `docs/gpu-multisystem-plan.md` §4.1 的 2026-12-24 收口块。路径 A（驱动内 GENI 上电）维持冻结：GCC 投票被 XPU 拦（UEFI 期同步异常 + Windows 期 900E 双证）；bit-bang 是已验证可行形态（同 SoC 三份工作参考：tb710touch 常量、mojito 运输层、caihongprobe 读值）。
 
 **风险**：XPU 时钟锁（路径 A 绕开 UEFI，但也可能被拦）；ACPI 资源冲突定位需要读 DSDT；SE4 上电异常时早期在 PE 触发过 WHEA 0x124（驱动配错时钟时），所以第一步只做最小读探针，逐步加功能，避免再次陷入"开机失败"。
 

@@ -15,6 +15,13 @@
  *   - TLMM GPIO 161 = RESX (0x0F1A1000), GPIO 162 = INT (0x0F1A2000)
  *   - Firmware embedded from FW_NT36532_HUAXING.img +0x50 (HW-CRC cascade download)
  *   - v1.1.0.0 = T0: bit-bang pin config + chip-id read only (no firmware download)
+ *   - v1.2.0.0 = T0': FIX TLMM pin-page base 0x0F030000 -> 0x0F130000. The pin
+ *     register file is the 0x0F100000 tile (0x0F000000 is the controller global
+ *     tile); the old base made every GPIO48-51 write hit TLMM global registers
+ *     and fault the SoC - the T0 log died between the g161/g162 map line and
+ *     the pin readback, i.e. at the first BbWr in TouchBbPrepare. Plus per-write
+ *     staged markers bb t1..t10 (flushed) so one boot localizes any residual
+ *     trap to a single register.
  */
 
 #include "wdm_arm64.h"
@@ -27,7 +34,7 @@
 /* SM8650 (pineapple) QUP1 SE4 bring-up resources - caihong UEFI never touches SE4 */
 #define GCC_PHYS           0x00100000ULL
 #define GCC_MAP_SIZE       0x00054000u   /* covers 0x52020 (gpll0) and 0x183c8 (s4 rcg) */
-#define TLMM_SPI48_PHYS    0x0F030000ULL /* GPIO48..51 = qup1_se4 MISO/MOSI/CLK/CS */
+#define TLMM_SPI48_PHYS    0x0F130000ULL /* GPIO48 pin page; 48-51 = 0x0F130000..0x0F133000 (0x0F100000 tile) */
 #define SMMU_PHYS          0x15000000ULL
 #define SMMU_MAP_SIZE      0x000D0000u
 #define SE4_SMMU_SID       0x00A3u
@@ -263,7 +270,7 @@ static PDEVICE_OBJECT GetNextDev(PDEVICE_OBJECT DevObj) {
     return hidExt->NextDeviceObject;
 }
 
-/* ---- Simple ring-to-file boot log (written at PASSIVE_LEVEL to \SystemRoot\tb710touch.log) ---- */
+/* ---- Simple ring-to-file boot log (written at PASSIVE_LEVEL to \SystemRoot\caihongtouch.log) ---- */
 static VOID LogAppendStr(PTOUCH_DEV_EXT E, PCSTR s) {
     while (*s && E->LogLen + 1 < sizeof(E->LogBuf)) {
         E->LogBuf[E->LogLen++] = *s++;
@@ -316,8 +323,16 @@ static VOID DelayMs(ULONG ms) {
  * mojito_touch.c by driving the very same 4 pins as plain GPIO: no GCC vote, no
  * SE4 register access, no SMMU bypass, no DMA.
  *
- * pin map (caihong live DT: qup1_se4_l0..l3): GPIO48=MISO 49=MOSI 50=CLK 51=CS
- * TLMM: 0x0F000000 + pin*0x1000:  +0x00 CFG, +0x04 IN_OUT (bit0=IN, bit1=OUT)
+ * pin map (caihong live DT: spi@a90000 pinctrl-0 = qupv3_se4_spi_pins):
+ * GPIO48=MISO(qup1_se4_l0) 49=MOSI(l1) 50=CLK(l2) 51=CS(l3); cs-gpio=51,
+ * reset-gpio=161, int=162 (nt36532@0 node).
+ * TLMM pin pages: 0x0F100000 + pin*0x1000:  +0x00 CFG, +0x04 IN_OUT (bit0=IN, bit1=OUT)
+ * The DT pinctrl@f000000 node base 0x0F000000 is the controller GLOBAL tile;
+ * the per-pin register file is a separate tile at +0x100000 (SM8650 TLMM tiles;
+ * matches tb710touch's proven GPIO161=0x0F1A1000/GPIO162=0x0F1A2000, mojito_touch
+ * TLMM_PA(n)=0x0F100000+n*0x1000, Sharky TouchBoard.h TB_TLMM_BASE=0x0F100000,
+ * and caihongprobe PE readouts). v1.1.0.0 used 0x0F030000 here (global tile) -
+ * every GPIO48-51 write faulted the SoC (see header).
  * CFG = pull[1:0] | func<<2 | drv[2:0]<<6 | OE<<9
  * pin values = mojito_touch stock pinctrl: MISO in drv2, MOSI out drv2, CLK out
  * drv6, CS out drv4 pull-up (idle high). SPI mode 0, sample MISO at rising edge.
@@ -351,7 +366,10 @@ static BOOLEAN BbPinIn(PTOUCH_DEV_EXT E, ULONG pin) {
     return (BbRd(E, BB_PAGE(pin) + BB_IO) & 1u) != 0u;
 }
 
-/* Map TLMM pages 48..51 and put the pins into GPIO bit-bang state. */
+/* Map TLMM pages 48..51 and put the pins into GPIO bit-bang state.
+ * v1.2.0.0: staged bb t1..t9 markers (flushed after every write group) so one
+ * boot localizes any residual register trap to a single write, plus CFG/IO
+ * readback proving the writes landed. */
 static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
     PHYSICAL_ADDRESS pa;
 
@@ -360,23 +378,45 @@ static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
         E->TlmmSpiBase = (PUCHAR)MmMapIoSpaceEx(pa, 0x4000u, PAGE_READWRITE | PAGE_NOCACHE);
     }
     if (E->TlmmSpiBase == NULL) return FALSE;
+    LogAppendStr(E, "bb t1: map48-51 ok\r\n"); LogFlushToFile(E);
 
     /* idle levels before enabling outputs */
     BbWr(E, BB_PAGE(BB_PIN_CLK) + BB_IO, 0u);
     BbWr(E, BB_PAGE(BB_PIN_MOSI) + BB_IO, 0u);
     BbWr(E, BB_PAGE(BB_PIN_CS) + BB_IO, 2u);
+    LogAppendStr(E, "bb t2: idle io\r\n"); LogFlushToFile(E);
 
     BbWr(E, BB_PAGE(BB_PIN_MISO) + BB_CFG, 0x081u); /* in,  drv2, pull-down */
+    LogAppendStr(E, "bb t3: miso cfg\r\n"); LogFlushToFile(E);
     BbWr(E, BB_PAGE(BB_PIN_MOSI) + BB_CFG, 0x281u); /* out, drv2, pull-down, OE */
+    LogAppendStr(E, "bb t4: mosi cfg\r\n"); LogFlushToFile(E);
     BbWr(E, BB_PAGE(BB_PIN_CLK)  + BB_CFG, 0x381u); /* out, drv6, pull-down, OE */
+    LogAppendStr(E, "bb t5: clk cfg\r\n"); LogFlushToFile(E);
     BbWr(E, BB_PAGE(BB_PIN_CS)   + BB_CFG, 0x303u); /* out, drv4, pull-up,   OE */
+    LogAppendStr(E, "bb t6: cs cfg\r\n"); LogFlushToFile(E);
     BbWr(E, BB_PAGE(BB_PIN_CS)   + BB_IO,  2u);     /* CS high */
+    LogAppendStr(E, "bb t7: cs high\r\n"); LogFlushToFile(E);
 
     if (E->Gpio162Base != NULL) {
         /* INT pin: plain input with pull-up (polled for now) */
         WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x03u);
     }
+    LogAppendStr(E, "bb t8: g162 int cfg\r\n"); LogFlushToFile(E);
     BbDelay();
+
+    /* readback: the written CFG/IO words must round-trip (write-landed proof) */
+    LogAppendStr(E, "bb t9: rb io48="); LogAppendHex(E, BbRd(E, BB_PAGE(0) + BB_IO), 2);
+    LogAppendStr(E, " io49="); LogAppendHex(E, BbRd(E, BB_PAGE(1) + BB_IO), 2);
+    LogAppendStr(E, " io50="); LogAppendHex(E, BbRd(E, BB_PAGE(2) + BB_IO), 2);
+    LogAppendStr(E, " io51="); LogAppendHex(E, BbRd(E, BB_PAGE(3) + BB_IO), 2);
+    LogAppendStr(E, " cfg48="); LogAppendHex(E, BbRd(E, BB_PAGE(0) + BB_CFG), 3);
+    LogAppendStr(E, " cfg49="); LogAppendHex(E, BbRd(E, BB_PAGE(1) + BB_CFG), 3);
+    LogAppendStr(E, " cfg50="); LogAppendHex(E, BbRd(E, BB_PAGE(2) + BB_CFG), 3);
+    LogAppendStr(E, " cfg51="); LogAppendHex(E, BbRd(E, BB_PAGE(3) + BB_CFG), 3);
+    LogAppendStr(E, " g162=");
+    LogAppendHex(E, (E->Gpio162Base != NULL) ? ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x00u)) : 0xFFFFFFFFu, 8);
+    LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
     return TRUE;
 }
 
@@ -1119,6 +1159,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     DelayMs(10);
     NvtSetResetPin(E, TRUE);
     DelayMs(60);
+    LogAppendStr(E, "bb t10: rst pulse done\r\n"); LogFlushToFile(E);
     TouchRegStr(L"Phase", L"t0-read-id");
     {
         UCHAR rb[8];

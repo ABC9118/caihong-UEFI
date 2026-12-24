@@ -19,6 +19,7 @@ S2="$M/ProgramData/Microsoft/Windows/Start Menu/Programs/StartUp"
 cp $K/ca11.cmd "$S1/ca.cmd"
 cp $K/ca11.cmd "$S2/ca.cmd"
 cp $K/ca11.cmd "$M/caihong/keys/ca11.cmd"
+cp $K/ca11.cmd "$M/caihongtouch/ca11.cmd"
 sync
 echo "--- touch pkg ---"
 ls -la "$M/caihongtouch"

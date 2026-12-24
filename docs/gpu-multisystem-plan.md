@@ -116,6 +116,14 @@
 
 **性能预估**：bit-bang 约数百 kHz–1 MHz 级；固件 250 KB 级约需数秒（一次性），事件帧 ~8 ms 一次可接受。
 
+**2026-12-24 真机取证收口（v1.2.0.0 T0' 已落码，CI 构建待推送批准）**：
+- **T0 崩溃根因（坐实，非 XPU 写墙）**：`caihongtouch.c` bit-bang 的 GPIO48-51 基址误用 `0x0F030000`（= DT 节点基址 0x0F000000+48×0x1000，落在 TLMM **全局/中断聚合 tile**）。SM8650 的 pin 寄存器文件是独立 tile：**pin 页 = 0x0F100000 + pin×0x1000**——四份工作参考一致（tb710touch 的 GPIO161=0x0F1A1000/GPIO162=0x0F1A2000 常量、mojito_touch `TLMM_PA(n)`、Sharky `TouchBoard.h TB_TLMM_BASE`、本仓 caihongprobe PE 读值），内核 pinctrl-msm.c 注释 "TLMM tiles" 同架构。GPIO161/162 常量原本就正确（0x0F1A1000/0x0F1A2000），只有 48-51 块在移植时混入了节点基址。T0 日志死在 g161/g162 映射行之后、pin 读回之前 = `TouchBbPrepare` 第一次 BbWr（写全局 tile）即崩。
+- **真机证据链**（设备时钟 2026-12-25 04:01 那班，adb 只读 + ntfs-3g ro 挂 sda17/ESP）：`C:\Windows\caihongtouch.log` 66B = `T0 enter…` + `T0 g161=1 g162=1`（逐级 flush，硬崩幸存）→ 崩溃于 pin 写区间；同刻 `DumpStack.log.tmp` 更新（bugcheck 机已启动）；hive 证 stale binding（`Services\caihongtouch Owners=oem0.inf`、Enum NVT36532 Service 指向旧包、DriverStore 双包并存）；setupapi 证 12-22 Code 12/0xC0000018 真实存在 + 12-23 证书有效期导入失败（0x800B0101）；LogConf 解码证部署固件 TSC1 _CRS = mem 0xA90000 + IRQ 0x185 形状正确、NVT36532 ConfigFlags=0（ACPI 健康；QCOM8054\4 是 12-22 时代残留死条目，无 Service/Driver 绑定）。
+- **v1.2.0.0 改动**：①基址修复 0x0F030000→0x0F130000；②`TouchBbPrepare` 逐写分写标记 `bb t1..t9`（每次 `ZwFlushBuffersFile`）+ CFG/IO 读回（写落地证明）；③复位脉冲后 `bb t10`；④INF DriverVer 1.2.0.0。
+- **部署链改造**（ca11.cmd/puttouch.sh/gettouch.sh）：装前 purge 旧 caihongtouch DriverStore 包（扫描 `Windows\INF\oem*.inf` 内容）+ del 旧 `caihongtouch.sys*` + `sc delete`；装后 md5 校验 staged vs deployed sys；ESP 通道 `X:\caihong\touch-deploy.txt/touch-log.txt/ca_log.txt`（FAT32 硬崩幸存）；时钟钉住（防 0x800B0101 类）；gettouch.sh 加 ESP vfat 只读回收。
+- **T0' 判读**：日志到 `bb t9` + `T0 raw:` 非全 FF + `T0 chipid ok=1` = 运输层通 → T1 解固件下载闸门（一行）；死在 t2..t8 之间 = 该 pin 页写仍被拦 → 转 UEFI 侧 pin mux 指示（给 UEFI 对线会话）；`t1` 后即死 = 映射问题。
+- **ACPI/UEFI 边界**：本轮**不需要 UEFI 改动**——bit-bang 只写 pin tile（0x0F130000-0x0F133000）+ GPIO161/162 页，全在已验证可读的 TLMM tile 内；仓库内 SSDT_input 已是修复后形态（70b5fd7）且部署固件 ACPI 健康。若 T0' 证伪 pin tile 可写性，再发 UEFI 指示。
+
 ### 4.2 GPU（Adreno 750，`ACPI\QCOM0750`）
 
 | 步骤 | 内容 | 通过标准 |
