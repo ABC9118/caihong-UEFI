@@ -60,7 +60,7 @@
 
 #include <Guid/GlobalVariable.h>
 
-#include "CombinedBoot.h"
+#include "../../Include/CombinedBoot.h"
 
 #define CH_SETDEFAULT_MAX_DISKS     8
 #define CH_SETDEFAULT_MAX_PARTS     16

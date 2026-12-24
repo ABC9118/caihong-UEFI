@@ -11,7 +11,7 @@
 | 主题 | R3 BDS 菜单启用：平台库 fork + RefreshAllBootOptions 钩子 + 动作薄应用 + 输入集成 |
 | 用户拍板（8 项，2026-12-24，全按建议默认） | ①lazy ConIn ②菜单英文 ASCII ③单薄应用+OptionalData ④RegisterFvBootOption ACTIVE 翻转去重 ⑤ACPI 三件套=链默认值显式化 ⑥动作条目始终注册+失败语义兜底 ⑦请求页双槽都写 ⑧FD 断言 5MiB |
 | 并发 | 多线程并行开发（本会话=菜单线；另一会话=winbuild/ISO 线）。**本批零触碰 ISO 工作流文件**（`.github/workflows/build-windows-image.yml`、`scripts/winbuild/*`、`docs/stage3-image-pipeline-blueprint.md`、`docs/windows-install-guide.md`、`config/tiny11.json`——git status/diff 实证仅本批清单文件）。批号撞号注记：winbuild 线下一批亦可能编号 #102，以主题区分，git log 为准 |
-| 提交 | 单提交本地（**未推送**——推送须用户明示；CI build-uefi 在推送后 dispatch） |
+| 提交 | 批 #102 单提交 `1e93c9f` 已推 origin/main（用户明示推送；含文档闭环 `983b026`）；CI=build-uefi **手动 dispatch** 工作流（推送不自动触发） |
 | 基础 HEAD | `75b21e1`（#101，winbuild 线，已推 origin/main；`git rev-parse HEAD origin/main` 同值实证） |
 
 ## 1. 文件清单
@@ -67,7 +67,7 @@
 ## 5. 构建与验证计划
 
 - **CI**：build-uefi 为**手动 dispatch 工作流**（Actions 页 132 run 全 "Manually run" 实证；推送不自动触发——推送后需用户在 Actions 手动触发 DEBUG+RELEASE）；预期风险点低（新模块依赖面=标准库+链令牌；Mu 规则=FDF 引用 INF 必须 DSC 声明——已遵守）。
-- **设备窗口 B1（一次合批，用户在场+授权）**：场记模板=设计稿 §11.2（9 项：不按键回归 Windows / 音量上进菜单 / 导航确认各 3 次 / 3s 超时 / Set-Windows-default 写页+暖重置 / Android 写页+暖重置（M4 闭合判据）/ Connect ConIn failed 消失 / 巡游不回归）。
+- **设备窗口 B1（一次合批，用户在场+授权）**：场记模板=设计稿 §11.2（8 项：不按键回归 Windows / 音量上进菜单 / 导航确认各 3 次 / 3s 超时 / Set-Windows-default 写页+暖重置 / Android 写页+暖重置（M4 闭合判据）/ Connect ConIn failed 消失 / 巡游不回归）。
 - **M4 门控**：UEFI 侧 UFS 写从未活体验证——薄应用即 M4 载体；B1 项 6 失败时降级语义已设计（条目保留，失败=Print+Shutdown，菜单/Windows 回归不受影响）。
 - **回退**：单批 revert（库覆盖一行注释即回 stock；薄应用/keys 扩展随批撤）；BDS 默认行为可配置回落（dsc 键控）。
 
@@ -88,5 +88,10 @@
 - 运行笔记（防上下文丢失）：工作区 `UEFI/NOTES-2026-12-24.md`。
 - 上游源坐标：info `evidence/84-bds-r1-sources-20261224/`（16 件 pin 归档）。
 - 合体线事实源：`docs/combined-boot-menu-plan.md`+`docs/caihong-单菜单定案.md`+`docs/forensics-2026-12-24-live.md` §2。
+
+## 8. CI 迭代记录
+
+- **首跑双失败（2026-12-24，DEBUG run 51595707305 / RELEASE 51595715117，均 ~2.5min 失败）**：同一根因 `CaiHongPlatformBootManager.c:66: fatal error: 'CombinedBoot.h' file not found`（CaiHongSetDefault.c:63 同病）。根因=包级头包含路径：caihong.dec 为最小 [Defines]（无 [Includes]，Mu 包发现锚点专用，grep 实证全树无模块引用），`Include/` 不在任何模块搜索路径；INF [Packages] 链本身正常（同文件 :64 `<Configuration/BootDevices.h>` 解析通过实证）。修复=两处 include 改相对包根带引号包含 `"../../Include/CombinedBoot.h"`（纯 C 语义确定性；Sec.c 本地头引号包含先例）。keys 驱动预扫无同病（未包含该头；keypad GUID 本地手搓非令牌；STIEx/ConIn 事件令牌 INF 已声明）。教训：主机静态检查不解析包含路径（盲区）→ CI 即编译器；新模块首跑预期 1–2 轮迭代。
+- 修复批=仓库 #104（`fix(menu): resolve CombinedBoot.h include path via package-relative quoted include (batch #104)`）。
 
 核对日期：2026-12-24。

@@ -63,7 +63,7 @@
 
 #include <Configuration/BootDevices.h>
 
-#include "CombinedBoot.h"
+#include "../../Include/CombinedBoot.h"
 #include "CaiHongPlatformBootManager.h"
 
 //
