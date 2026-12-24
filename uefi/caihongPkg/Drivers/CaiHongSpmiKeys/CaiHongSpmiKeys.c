@@ -141,6 +141,26 @@ ChKeysDispatchNotify (
   }
 }
 
+// CreateEventEx 组事件要求 EVT_NOTIFY_SIGNAL 的 NotifyFunction 非 NULL
+// （Mu_Basecore@cfb93724 MdeModulePkg/Core/Dxe/Event/Event.c CoreCreateEvent
+// L432-441 校验实证；Mu 内部 idle loop 注册 gIdleLoopEventGuid 同款空回调
+// 形态 EfiEventEmptyFunction）。本回调无动作——事件仅用于
+// gConnectConInEventGuid 组成员身份：按键入队 ChKeysPush 的 SignalEvent
+// 经组播（CoreSignalEvent L557-565：EVT_EXFLAG_EVENT_GROUP 成员→
+// CoreNotifySignalList 组内全触发）唤起 BdsDxe 的 on-demand ConIn 连接
+// 回调（MuBdsEntry.c L903-915 同组注册，有回调）。
+STATIC
+VOID
+EFIAPI
+ChKeysEmptyNotify (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  (VOID)Event;
+  (VOID)Context;
+}
+
 STATIC
 VOID
 ChKeysPush (
@@ -509,7 +529,7 @@ ChKeysStart (
   Status = gBS->CreateEventEx (
                   EVT_NOTIFY_SIGNAL,
                   TPL_CALLBACK,
-                  NULL,
+                  ChKeysEmptyNotify,
                   NULL,
                   &gConnectConInEventGuid,
                   &mChKeysConInEvent
