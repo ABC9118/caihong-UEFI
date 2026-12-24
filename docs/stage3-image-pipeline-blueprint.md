@@ -1,152 +1,189 @@
-# Stage3 Windows 镜像流水线蓝图（v1 设计定案）
+# Stage3 Windows 镜像流水线蓝图（v1 实施修订版）
 
-> 状态：设计定稿，待实施批。2026-12-24 定案。
-> 用户裁定记录：tiny11 JSON 直识别（仓库固定路径 `config/tiny11.json`）/ 未知选项跳过+警告不硬错误 / 双刷入方案 F+D / part_size 留空即默认 / 精简失败=警告不停构建 / 驱动注入失败现=警告不停（`strict_drivers` 后期切停）。
-> 关联：`stage3-install-boot-plan.md`（旧安装指南与刷写授权门）、`MASTER-PLAN-2026-12-21.md` §1.2/A3、PROJECT-STATE §7 #62/#63/#66/#67/#85。
+> 状态：**实施批已落地**（2026-12-24：`scripts/winbuild/` 工具集 + `build-windows-image.yml` +
+> `config/tiny11.json` seed），首跑测试中。本版 = 早版蓝图的证据驱动修正版，修正全部有探针/源码/
+> 历史判据支撑（§11）。关联：`stage3-install-boot-plan.md`（刷写授权门）、PROJECT-STATE §7
+> #62/#63/#66/#67/#85/#90/#91。
 
 ## 0. 目标
 
-单次 CI 构建产出「已安装 + 已精简 + 已烘补丁」的裸 NTFS 卷镜像（4Kn BPB），sparse 分段 + zstd 压缩发布，双轨刷入（PC fastboot / 安卓直写），精简配置直接复用 tiny11builder 的 JSON（任何人用 Tiny11 Builder 生成的配置即插即用）。
+单次 CI 构建产出「已安装 + 已精简 + 已烘补丁」的裸 NTFS 卷镜像（4Kn BPB），sparse+v1+zstd
+分段发布，双轨刷入（F=fastboot / D=安卓直写）共用**同一镜像**，精简配置直接复用
+tiny11builder 的 JSON（Tiny11 Builder 生成的配置即插即用）。
 
 ## 1. 统一图像规格
 
-- 裸 NTFS 卷：偏移 0 = NTFS 引导扇区，**无 MBR**（make-image VHD 教训）
-- BPB BytesPerSector=4096（4Kn 卷）。512-BPB-on-4Kn = 当年 0xED / 0xC000014F 根因（#62 静态体检 + #63 真机 format 闭环）。构建守卫：mkntfs 后校验 `BPB[0x0B:0x0C]==0x1000`
-- 卷虚拟大小 = `part_size`（默认 160,694,272,000 B = sda17 实测 149.7GiB；留空=默认）
-- 内容 = LTSC install.wim（索引由 JSON `ImageIndex` 指定）apply + tiny11 移植层（§4）+ 项目 bake 层（§6）
-- 边界：BCD/引导物料**不在**本镜像内（ESP 侧现有 BCD 已含 testsigning/nointegritychecks，由 esp-bootstrap 环管理；固件不读 NTFS）
+- 裸 NTFS 卷：偏移 0 = NTFS 引导扇区，无 MBR
+- BPB BytesPerSector=4096（4Kn 卷；512-BPB-on-4Kn = 0xED/0xC000014F 根因，#62/#63）。
+  构建守卫：mkntfs 后校验 `BPB[0x0B:0x0C]==0x1000`；成品再验 fsTag
+- 卷虚拟大小 = part_size（默认 160,694,272,000 B = sda17 实测 149.7GiB；留空=默认）
+- 内容 = install.wim 索引直灌挂载卷 + trim 层（§4）+ bake 层（§6）
+- 边界：BCD/引导物料不在本镜像（ESP sda15 现有 BCD 含 testsigning/nointegritychecks；
+  刷 sda17 不动 ESP；固件不读 NTFS）
 
 ## 2. 输入契约
 
-### 2.1 workflow_dispatch
+workflow_dispatch：`ms_url`（必填，env 传递不回显）/ `ms_sha256`（可选）/ `part_size`
+（留空=160694272000，接受 GiB 后缀）/ `image_tag` / `skip_oobe`（默认 true）/
+`strict_drivers`（默认 false=警告不停）/ `zstd_level`（19）/ `segment_gib`（1.5）。
 
-| 输入 | 语义 |
-|---|---|
-| `ms_url` | 微软 24h 下载直链（必填） |
-| `ms_sha256` | 可选校验 |
-| `part_size` | 目标分区字节数；**留空=默认 160694272000**；接受 GiB 后缀 |
-| `image_tag` | 版本号覆盖（默认 `winimg-<YYYYMMDD>-<git_sha7>`） |
-| `strict_drivers` | 驱动注入失败策略；默认 false=警告不停构建（后期切 true=停止构建） |
+`config/tiny11.json`（仓库固定路径，fork 即改）字段映射（语义取自 tiny11builder
+**winui-preview** 分支 C# 源码逐行）：
 
-### 2.2 config/tiny11.json（仓库固定路径，fork 即改）
+- **使用**：ImageIndex（构建期上界校验）/ SelectedOptions（§4 动作表）/ EnableNetFx3
+  （守卫 + ISO sources\sxs 首启 staging）/ CompactInstallation（首启 compact）/
+  RemoveRedundantData（§4 冗余 9 目标）/ PreferLocalAccount（BypassNRO+autologon）/
+  Compression·Flavor（仅 manifest 记录；不重导 WIM）
+- **忽略+警告**：SourcePath/WorkspacePath/OutputPath/DismPath/OscdimgPath/KeepWorkingFiles/
+  TurboMode/ShrinkBootImage/IsoSizeLimitBytes/Core·ExpertAcknowledged/ExpertActions
+- **v1 不支持**：UpdatePackages（MSU 需 DISM/CBS；只接受空数组）
+- **硬错误**（仅配置不可读）：SchemaVersion≠1 / JSON 解析失败 / ImageIndex 越界
+- **未知选项 = 跳过+警告**（manifest unknown_options + 总结单列）。tiny11builder 原版对
+  未知选项硬失败——有意分歧（用户裁定）
+- 语义：选项认得、目标在 ISO 里没有（LTSC 无消费者 appx）→ no-op 记日志；消费版 ISO
+  同一 JSON 自然多删
 
-字段映射：
+## 3. 流水线（ubuntu-24.04 标准 runner；apt 官方源 only）
 
-- **使用**：`ImageIndex`（构建时校验上界）/ `SelectedOptions`（→§4 动作表）/ `EnableNetFx3`（do-not-trim 守卫）/ `CompactInstallation`（→首启 compact）/ `RemoveRedundantData`（语言资源清理）/ `PreferLocalAccount`（→autologon 烘入）/ `Compression`·`Flavor`（仅 manifest 记录）
-- **忽略+警告**（Windows 本地路径 / WinUI 门控 / ISO 层概念，CI 无意义）：`SourcePath`/`WorkspacePath`/`OutputPath`/`DismPath`/`OscdimgPath`/`KeepWorkingFiles`/`TurboMode`/`ShrinkBootImage`/`IsoSizeLimitBytes`/`CoreAcknowledged`/`ExpertAcknowledged`/`ExpertActions`
-- **v1 不支持**：`UpdatePackages`（MSU 集成需 DISM/CBS，Linux 不可复刻；只接受空数组）
-- **校验硬错误**（构建前失败，仅限配置不可读）：`SchemaVersion≠1` / JSON 解析失败 / `ImageIndex` 越界
-- **未知选项名 = 跳过+警告**（translation manifest `unknown_options` 区 + 构建总结单列一行），不中断构建
+0. **自检段 fail-fast（ISO 下载前）**：py_compile；合成 64MiB 卷
+   img2simg→simg2img→verify_sparse round-trip；zstd 帧往返；sparseflash x86 构建+解码写入
+   比对；aarch64 静态交叉编译；android-tools img2simg 魔数交叉（可选）；**losetup+mkntfs 4Kn+
+   ntfs3 挂载读写原语**（探针教训：mkntfs 拒绝普通文件，必须先 losetup）
+1. curl 下载 ISO（--retry；ChinaOnly 直链的 CI 可达性 = 首跑验证点）+ sha256 记录/校验
+2. 7z 提取 sources/install.wim + sources/sxs；守卫拒 .esd
+3. truncate -s part_size → losetup → `mkntfs -f -s 4096 -c 4096 -L Windows /dev/loopN` →
+   BPB 守卫 → mount -t ntfs3（回退 ntfs-3g -o big_writes）
+4. `wimlib-imagex apply` 直灌挂载卷（无中间树；--threads=4）
+5. trim 层（trim_tiny11.py，sudo）
+6. bake 层（bake_layer.py，sudo）
+7. umount + losetup -d → BPB/fsTag 守卫
+8. img2simg.py（sparse v1；SEEK_HOLE 快路径 + 顺序回退；4KiB 块；孔=DONTCARE/零=FILL/数据=RAW）
+9. verify_sparse.py 流式逐块比对（构建侧验证门）
+10. split_zstd.py：1.5GiB 分段 × 独立 zstd 帧 + manifest.json + segments.sha256 侧车
+11. artifacts ×3（30d）：`caihong-winimg-segments-<tag>`（分段+manifest+侧车）/
+    `caihong-winimg-tools-<tag>`（sparseflash aarch64 静态+x86 件、flash_windows.sh、merge.ps1、
+    CI 下载的官方 zstd.exe v1.6.0 + LICENSE、工具源码、README）/
+    `caihong-winimg-reports-<tag>`（build-manifest.json、trim/bake 报告、wim-info）
 
-语义保证：选项认得、目标在 ISO 里没有（如 LTSC 无消费者 appx）→ no-op 记日志跳过；消费版 ISO 同一 JSON 自然多删。
+## 4. tiny11 移植（46 个选项 id 全覆盖；源 = CleanupCatalog/PolicyCatalog/OfflineRegistry/
+## OfflineDataCleaner/EdgeRegistration/FilePayloadCatalog/BuildEngine 逐行）
 
-## 3. 流水线步骤（Ubuntu runner）
+- **App×20**（copilot-app/outlook/teams/xbox/news-weather/office-promos/clipchamp/solitaire/
+  phone/feedback/devhome/social/maps/media/utilities/quickassist/paint/camera/terminal/oem）：
+  WinSxS 载荷目录前缀删除 + Program Files\WindowsApps / Windows\SystemApps 扫描 +
+  AppxAllUserStore 子树前缀清注册。CBS 正规卸载不可离线复刻（已知边界：WinSxS 孤儿清单，
+  appx 非安全更新通道；macOS wimlib+libhivex 移植先例）→ 首启验证门覆盖
+- **File×2**：edge-files（Edge/EdgeUpdate/EdgeCore/EdgeWebView 双 Program Files 根 +
+  System32/SysWOW64 Microsoft-Edge-Webview + 身份校验的 Uninstall 项删除，
+  EdgeRegistration.cs 语义）；onedrive-files（双架构 OneDriveSetup.exe + 目录）
+- **Capability×2 / Feature×4**：WinSxS token 扫描删载荷 + CBS 孤儿警告
+  （language-extras/legacy-capabilities/xps/workfolders/legacy-IE/recall）
+- **Policy×12**：PolicyCatalog 逐值移植（ads/privacy/copilot/widgets/search/onedrive/edge/
+  oobe/hardware-bypass/reserved-storage/device-encryption + edge），三 hive：
+  SOFTWARE、DefaultUser NTUSER.DAT、SYSTEM（{CS} 动态解析 ControlSet00N）
+- **冗余数据**（RemoveRedundantData）：OfflineDataCleaner 9 目标（SoftwareDistribution\
+  Download、Windows\Temp、Default Temp、CBS CbsPersist_*、DISM .bak、MEMORY.DMP、Minidump、
+  WER ReportArchive/Queue）+ pending servicing 守卫。**纠正早版**：非语言包
+- **NetFx3**：守卫 + ISO sxs → C:\caihong\netfx3\sxs staging + 首启 DISM 在线启用
+- **cleanup**（StartComponentCleanup）：离线 N/A → 警告跳过
+- **Native payload×6**（remove-wow64/ime/speech/print-drivers/extra-media）：安全文件夹子集；
+  remove-desktop-netfx v1 警告跳过（需精确 Framework/运行时拆分）
+- **早版纠正**：新构建器已**无计划任务 XML 删除段**（经典 tiny11maker.ps1 有，WinUI 线已弃）
 
-1. 下载 ISO + sha256 校验
-2. 提取 install.wim（7z；守卫：**拒 .esd**——wimlib 不支持）
-3. `wimlib-imagex apply <ImageIndex>`
-4. tiny11 移植层（按 JSON 选项；目标不存在=no-op 记日志）
-5. 项目 bake 层（§6）
-6. `mkntfs -s 4096` 建卷（part_size）→ BPB 守卫
-7. loop 挂载 + rsync 灌入
-8. 手写 img2simg（sparse v1；chunk 对齐 0x1000；~40 行，可单测 round-trip；android-tools 仅一次交叉验证，不进依赖树）
-9. 分段 1.5GiB + 每段独立 zstd 帧（level 输入默认 19，-T0）+ manifest.json（总长/段 sha256/顺序/构建元信息）
-10. artifacts：分段 + manifest + build-manifest.json + PC 合并脚本 + **安卓刷入脚本** + sparseflash 二进制
+## 5. skip_oobe（默认 true）
 
-## 4. tiny11 选项移植表
+机制 = unattend.xml（#67 闭环的 clean-image 形态）：
+`Windows\Panther\unattend.xml`（+ Sysprep\autounattend.xml 备份）——
+specialize: Microsoft-Windows-Deployment\RunSynchronous → `C:\caihong\spec.cmd`
+（net user Administrator /active:yes）；oobeSystem: Shell-Setup\OOBE 全隐藏 +
+ProtectYourPC=3 + AutoLogon(Administrator, 空密码, LogonCount=3) +
+FirstLogonCommands → `C:\caihong\bake.cmd`。**早版纠正**：SetupComplete.cmd 只在
+Windows Setup 运行时触发，纯 wim-apply 镜像不跑——故用 unattend。
+不勾选 = 保留 OOBE（spec.cmd 仍激活 Administrator，bake.cmd 仍随首登录执行）。
 
-机制四类（源自 tiny11builder maker 脚本逐行取证）：① appx 前缀匹配卸载 = 文件级删 WinSxS 载荷 + hive 清 AppxAllUserStore/AppModel 注册；② 策略 hive（ContentDeliveryManager/CloudContent/DeviceEncryption）；③ 计划任务 XML 删除（CEIP/AppCompat）；④ NetFx3 守卫。先例：macOS 移植版（wimlib + libhivex 非 Windows 主机复刻同语义）证明 Linux CI 路线成立。
+## 6. bake 层（bake_layer.py；复现 sda17 事实基线的**经证据修正**链）
 
-| 选项组 | 成员 | 离线卷图像实现 | LTSC 2026 有效性 |
-|---|---|---|---|
-| appx 卸载（16） | copilot-app/copilot/teams/xbox/news-weather/clipchamp/solitaire/phone/feedback/devhome/social/maps/quickassist/paint/widgets/search | 文件级删载荷 + hive 清注册 | 多数 no-op（LTSC 天然缺席），容错；消费版有效 |
-| 组件/预装 | onedrive/onedrive-files/oem/legacy | 文件删 + hive/策略 | LTSC 部分有效 |
-| 策略开关 | ads/privacy/device-encryption/office-promos | hive 策略 | **LTSC 真收益** |
-| OOBE/硬件绕过 | oobe/hardware-bypass | 语义绑定 Setup 阶段（autounattend/LabConfig），卷图像架构 N/A | 由 §5 skip_oobe 替代 |
-| 守卫/行为 | EnableNetFx3/CompactInstallation/RemoveRedundantData/PreferLocalAccount | do-not-trim 守卫 / 首启 compact / 语言资源清理 / autologon 烘入 | 有效 |
-| ISO/WIM 层 | Compression/Flavor/UpdatePackages/Core*/Turbo/ShrinkBootImage/IsoSizeLimit | 不重导 WIM（直接 apply）；UpdatePackages v1 不支持 | 仅 manifest 记录 |
-
-已知边界：DISM/CBS 正规卸载不可离线复刻 → 文件级+hive；代价=WinSxS 孤儿清单（appx 非安全更新通道，影响小），由验证门覆盖。
-
-## 5. skip_oobe（默认勾选）
-
-#67 已闭环烘入法：`unattend.xml`→`C:\Windows\Panther\`（oobeSystem 全隐藏 + ProtectYourPC=3）+ 离线启用内置 Administrator + autologon（SAM/SYSTEM hive 编辑）+ FirstLogonCommands→CaiHongLoop（触摸证书 certutil、pnputil 收尾、recon 日志）。不勾选=保留正常 OOBE。
-
-## 6. 项目 bake 层（复现 sda17 事实基线补丁链）
-
-- storufs.sys 三处补丁（文件级；配方见 info 仓 evidence）+ 测试证书签名
-- 离线 hive 编辑（regipy vendored，MIT，零 CI 网络依赖）：测试证书 Root+TrustedPublisher（#66 CertOpenStore(CERT_STORE_PROV_REG) 配方）、SanPolicy=4、tiny11 策略开关
-- 已知驱动集文件级 DriverStore + hive 注册（通用 inf 注册留 PE 首启 pnputil）
-- SetupComplete/CaiHongLoop 烘入
-- 触摸驱动首启禁载守卫（caihongtouch 0x124 SE4 未上电教训）
-- compact：首启 `compact.exe /CompactOS:always`（CI 无法造 NTFS compact 文件；Windows 自带，确定性）
-- KEP semester 校验行（26300 winload）留首启固件日志判读
+- **storufs.sys = INBOX，不打补丁**（纠正早版"三处补丁"：#43 实验 A 换回原件 + #44 无罪
+  判决 + §0/§4.3 收尾定案；DMA 一致性根因由固件 IORT + DSDT _CCA/_CRS 修复，不在图像侧）
+- **SanPolicy=4**：SYSTEM hive `ControlSet00N\Services\partmgr\Parameters\SanPolicy=4`
+  （make-image.ps1/bake-windows-safety.ps1 配方逐字；partmgr 磁盘离线守卫，防 storufs 自动
+  online Android LUN 重写 GPT 的 rm9 变砖类；**非** CodeIntegrity）
+- **驱动 v1 = caihongkeys 单件**：文件级 staging（sys→System32\drivers；exe/ini/cer→
+  C:\caihong\keys）+ 首启 bake.cmd 激活（certutil Root+TrustedPublisher + sc
+  create/config/start kernel 需求→system + helper）——#68 实测部署模式；无 INF/CAT
+  （legacy control 设备）。**早版纠正**：证书=首启 certutil（非离线 hive 注入：#29 的
+  CryptoAPI addcert 工具源已失，且 CI 签名证书为每次构建临时生成，离线烘入不可行）
+- **触摸守卫**：caihongtouch 故意不灌入（0x124 SEA；QUP1-SE4 未上电；触摸线挂起）
+- **控制平面**：C:\caihong\{spec,bake,loop}.cmd + stage3 包（run/recon/gpu/probe）→
+  loop.cmd = ESP 引导器回退（mountvol S: /S → S:\caihong\run.cmd；ESP 缺失时从镜像副本
+  xcopy 播种）；CaiHongLoop ONSTART 计划任务
+- **compact**：首启 `compact.exe /CompactOS:always`（once 守卫 compact.done；CI 不能造
+  NTFS compact 文件）
+- **NetFx3**：首启 `dism /Online /Enable-Feature /FeatureName:NetFx3 /All /LimitAccess
+  /Source:C:\caihong\netfx3\sxs`（staging 由 trim 层完成）
+- **记录项**：KEP semester 行（26300 winload）留首启固件日志判读；BCD 不在图像内
 
 ## 7. 分段·压缩·下载时间
 
-约束：用户下载 ~10MB/s；CI 无人值守可堆压缩。数据流：40GiB 卷 → 真实数据 ~13GB → sparse（空块=don't-care 零字节）→ compact 后 ~9-10GB → zstd。
+sparse（孔=0 字节）→ 每段独立 zstd 帧（默认 -19，-T0）→ 1.5GiB 分段 + manifest。
+10MB/s 用户下载：sparse only ~13GB≈22min；**sparse+zstd-19 ~5-6GB≈9-11min（推荐）**；
+-22 边际小。PC 合并 = merge.ps1 + 产物捆绑 zstd.exe（官方 v1.6.0 win64 zip，
+BSD-2-Clause，CI 下载不入库二进制）；设备端 = sparseflash 内嵌静态 libzstd 流式解码。
 
-| 方案 | CI 成本 | 需下载 | @10MB/s |
-|---|---|---|---|
-| raw 40GiB | ~0 | 40GB | ~68min |
-| sparse only | ~2min | ~13GB | ~22min |
-| **sparse + zstd-19 分段（推荐）** | +8-15min | **~5-6GB** | **~9-11min** |
-| sparse + zstd-22 | +30-45min | ~4.5-5.5GB | ~8-9min（边际小） |
+## 8. 双刷入方案（同一镜像；同分段同 manifest 同 sha256，仅写入器不同）
 
-每段独立 zstd 帧（随机访问、失败重传粒度=段）；段 1.5GiB；PC 合并=仓库捆绑 zstd.exe（BSD-2-Clause）流式解压拼接；每段 sha256 先验后拼。
+- **方案 F（fastboot）**：PC merge.ps1 合并校验 → `fastboot flash windows merged.sparse.img`。
+  part_size 须精确等于目标分区（fastboot 无自适应）
+- **方案 D（安卓直写，免 fastboot 模式）**：adb push 分段+侧车+sparseflash+flash_windows.sh →
+  设备 root 执行：逐段 sha256 先验 → sparseflash 流式 zstd 解码 + sparse 解析直写
+  /dev/block/by-name/windows（不落 13GB 中间文件）→ ntfsfix 卫生
+- **sparseflash 自适应**：ioctl BLKGETSIZE64；镜像=分区→直写；<→零填尾（根治脏尾；
+  NTFS 结构元数据均非零必然写入，don't-care 仅覆盖空闲簇）；>→拒刷提示传 part_size；
+  `--info` = 分区尺寸发现手段
+- **part_size**：默认 160,694,272,000 B（sda17 #62）；留空=默认。非本机用户传自己分区尺寸
+  （发现命令：`adb shell su -c 'cat /sys/dev/block/$(stat -Lc %t:%T /dev/block/by-name/windows)/size'`
+  扇区×512）
+- **C（小镜像+设备端 ntfsresize 扩展）v1 延后**：设备实测 2026-12-24 仅 mkntfs/ntfs-3g/
+  ntfsfix，无 ntfsresize。**E（改 GPT）禁止**（rm9 变砖红线）
 
-## 8. 双刷入方案（同一镜像）
+## 9. 构建总结（Actions summary + build-manifest.json）
 
-**两方案共用同一份构建产物**（同分段、同 manifest、同 sha256）；差异只在写入器。
-
-### 方案 F — fastboot（PC）
-
-merge.ps1 合并解压 → merged.sparse.img → `fastboot flash windows`。要求 `part_size`=目标分区精确值（fastboot 无自适应：镜像>分区报错；<分区留脏尾）。
-
-### 方案 D — 安卓直写（设备端，免 fastboot 模式切换）
-
-- 交付：`sparseflash`（静态 aarch64 C，zstd 静态链接）+ `flash_windows.sh`（设备端 root 脚本）+ manifest + 分段
-- 流程：adb push → `flash_windows.sh`：逐段 sha256 先验 → `sparseflash --manifest` 流式 zstd 解码 + sparse 解析**直写 `/dev/block/by-name/windows`**（不落 ~13GB 中间文件）→ 可选 `ntfsfix -d` 卫生 → 报告
-- sparseflash 自适应：ioctl BLKGETSIZE64 查分区真实尺寸；镜像=分区→正常写；<→写后零填尾（`--no-zero-fill` 可关）；>→拒绝并提示传 part_size；`--info` 打印分区尺寸（发现手段）
-
-### part_size 与尺寸语义
-
-默认 160,694,272,000 B（sda17 实测 149.7GiB，recon #62）；留空=默认。非本设备用户：传自己分区尺寸精确构建（F 必需，D 推荐）。D 的零填尾兜底镜像<分区（FS 死区可接受，v1）。
-
-### 延后与禁止
-
-- **C 方案（小镜像+设备端 ntfsresize 扩展）v1 延后**：设备实测（2026-12-24）`/system_ext/bin` 与 `/system/bin` 仅 mkntfs/ntfs-3g/ntfsfix，无 ntfsresize；日后 CI 静态交叉编译补入
-- **E（改 GPT 分区表适配镜像）禁止**：存储防变砖红线（rm9 六 LUN GPT 被重写变砖前科）
-
-## 9. 构建总结（Actions summary + build-manifest.json 双份）
-
-- 镜像版本：`winimg-<YYYYMMDD>-<git_sha7>`（image_tag 可覆盖）+ ISO 文件名/sha256/ImageIndex/part_size/卷字节数
-- 构建日期：UTC + UTC+8
-- 精简项表：每选项 applied / failed(警告) / skipped(no-op) + 明细（删文件数、写 hive 键数、原因）；`unknown_options` 单列
-- 驱动注入：每驱动 ok / failed(警告继续；`strict_drivers` 控制)
-- bake 层逐项状态（storufs×3+签名 / 证书 / SanPolicy / SetupComplete / 触摸守卫 / compact 烘入）
-- 图像统计：sparse 虚拟大小 / 真实数据 / 压缩比；段表 sha256
-- 刷入指引 + 首启验证门
+镜像版本（winimg-日期-sha7，image_tag 可覆盖）+ ISO 文件名/sha256/索引/part_size/卷字节 +
+构建日期（UTC+UTC+8）+ 精简项表（applied/failed 警告/skipped no-op + 明细；unknown 单列）+
+驱动注入（ok/failed 警告；strict_drivers 后期切停）+ bake 逐项 + sparse 统计 + 段表 sha256 +
+刷入指引 + 首启验证门。
 
 ## 10. 验证门
 
-- 构建侧：BPB 守卫；manifest sha256；img2simg round-trip 单测；android-tools img2simg 一次交叉验证
-- 真机首启：KEP semester 行（固件日志）、autologon 进桌面、recon 日志、appx 残留检查、chkdsk
+- 构建侧：BPB 守卫 ×2（mkntfs 后 + 成品）、fsTag 守卫、verify_sparse 逐块比对、
+  自检段 round-trip、sparseflash 解码写入比对
+- 真机首启：KEP semester 行（固件日志）、autologon 进桌面、C:\caihong\keys\bake.log、
+  ESP CaiHongLoop recon 日志、appx 残留检查、chkdsk
 - 存储纪律：只写 sda17；禁碰 sda13/14/16、sde*
 
 ## 11. 证据指针
 
-- 4Kn 根因闭环：#62（静态体检）+ #63（真机 format）；PROJECT-STATE §7
-- sda17=149.7GiB/160,694,272,000B：`docs/device-adb-20261221/README.md` + #62 dd 全量备份
-- 证书离线注入：#66；OOBE 绕过+自登录：#67
-- storufs 三处补丁配方：info 仓 evidence（构建链同 commit pin）
-- 设备端 ntfs 工具实测：2026-12-24 adb shell（mkntfs/ntfs-3g/ntfsfix；无 ntfsresize）
-- tiny11 语义来源：ntdevlabs/tiny11builder maker 脚本（appx 前缀表/reg load/计划任务/ResetBase 四类机制）+ macOS 移植先例
+- 4Kn 根因 #62/#63；sda17=149.7GiB（device-adb-20261221 + #62 dd 全量 160,694,272,000B）
+- 证书离线注入史 = §7 #29（CryptoAPI 配方；工具源已失 → v1 首启 certutil）
+- OOBE 绕过+自登录 #67；caihongkeys 部署模式 #68（putkeys.sh + ca10.cmd + sc create）
+- 触摸 0x124 教训 = §7 #68 区 + input-device-analysis.md；storufs 无罪 #43/#44
+- **runner 探针**（run 51536186656，2026-12-24）：4vCPU/15GiB/145G 盘(89G 可用)；
+  loop-control+loop0 在；ntfs3 可 modprobe；/dev/fuse 在；tmpfs 可挂；wimlib-imagex/
+  mkntfs/ntfs-3g/ntfsfix/7z/zstd/losetup 在；**mkntfs 拒绝普通文件**（→losetup 配方）；
+  larger runners 公开仓收费（GitHub docs 明文）→ 标准 runner 架构
+- tiny11builder 源码 pin：ntdevlabs/tiny11builder 默认分支 **winui-preview**
+  （CleanupCatalog.cs 46 选项目录 + PolicyCatalog.cs 注册表配方 + OfflineRegistry.cs
+  三 hive 机制 + OfflineDataCleaner.cs 9 目标 + EdgeRegistration.cs 身份校验 +
+  BuildEngine.cs 阶段编排；经典 PS maker = tiny11WinUI 分支 tiny11maker.ps1 对照）
+- hive 后端：python3-hivex（apt）；regipy 仓已 404 迁移（vendoring 不可行，hivelib.py
+  保留接口回退位）
+- zstd 官方 win64 二进制：facebook/zstd v1.6.0 release（zstd-v1.6.0-win64.zip）
 
 ## 12. 风险与延后
 
-- CBS 孤儿清单（文件级删 appx 的已知代价；验证门覆盖）
-- UpdatePackages v1 不支持（需 DISM/CBS）
-- C 方案延后（设备无 ntfsresize）
-- 消费版 ISO 的 Edge/OneDrive 文件级删除按 tiny11 maker 同表执行
+- ChinaOnly SKU 直链的 CI geo 可达性（首跑验证点；本机 HEAD 200/8.7GB）
+- CBS 孤儿清单（文件级删 appx/能力的已知代价；验证门覆盖）
+- UpdatePackages v1 不支持；C 方案延后（设备无 ntfsresize）
+- 消费版 Edge/OneDrive 文件级删除按 maker 同表执行
+- 分段产物存储：GitHub artifact 配额（Free 500MB 共享池）——每跑 ~5.5GB，下载后即删
 - fastboot 轨尺寸不匹配=明确失败语义（报错/脏尾），D 轨自适应兜底

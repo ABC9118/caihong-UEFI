@@ -1,0 +1,493 @@
+name: build-windows-image
+
+# caihong Windows 镜像流水线（蓝图 docs/stage3-image-pipeline-blueprint.md）。
+# 单次 dispatch 产出「已安装+已精简+已烘补丁」的裸 NTFS 4Kn 卷镜像，
+# sparse+v1+zstd 分段发布，双刷入方案共用同一镜像（fastboot / 安卓直写）。
+#
+# 政策对齐（docs/ci.md）：Ubuntu 官方源 only；手动 dispatch；产物 30d；
+# 一次性探针模式用于本 workflow 的自检段。
+#  runner 实测（probe-runner-disk run 51536186656, 2026-12-24）：
+#  4vCPU/15GiB RAM/145G 盘(89G 可用)/loop+ntfs3+tmpfs+fuse 全可用/
+#  wimlib-imagex+mkntfs+ntfs-3g 在；mkntfs 拒绝普通文件 → 先 losetup 后格式化。
+#
+# 安全：本 workflow 只构建产物，绝不刷写任何设备。
+
+on:
+  workflow_dispatch:
+    inputs:
+      ms_url:
+        description: '微软 ISO 24h 直链（必填；含 token 的完整 URL）'
+        required: true
+        type: string
+      ms_sha256:
+        description: 'ISO sha256（可选；有则校验）'
+        required: false
+        type: string
+      part_size:
+        description: '目标分区字节数；留空=默认 160694272000 (sda17 实测 149.7GiB)；接受 GiB 后缀'
+        required: false
+        default: '160694272000'
+        type: string
+      image_tag:
+        description: '镜像版本标签覆盖（默认 winimg-<日期>-<sha7>）'
+        required: false
+        default: ''
+        type: string
+      skip_oobe:
+        description: '勾选=首启跳过 OOBE 直进桌面（Administrator 自登录+CaiHongLoop）'
+        required: false
+        type: boolean
+        default: true
+      strict_drivers:
+        description: '驱动注入失败策略：false=警告不停构建（现），true=停止构建（后期）'
+        required: false
+        type: boolean
+        default: false
+      zstd_level:
+        description: '分段 zstd 压缩级（3-22；默认 19）'
+        required: false
+        default: '19'
+        type: string
+      segment_gib:
+        description: '分段大小 GiB（默认 1.5）'
+        required: false
+        default: '1.5'
+        type: string
+
+permissions:
+  contents: read
+  actions: read   # 需要下载 build-drivers 的 caihongkeys-arm64 产物
+
+concurrency:
+  group: winimg-build
+  cancel-in-progress: false
+
+env:
+  PYTHONPATH: ${{ github.workspace }}/scripts/winbuild
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (Ubuntu official sources only)
+        run: |
+          sudo dpkg --add-architecture arm64
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            ntfs-3g wimtools p7zip-full zstd libzstd-dev \
+            gcc-aarch64-linux-gnu libzstd-dev:arm64 android-tools
+          sudo apt-get install -y -qq --no-install-recommends python3-hivex
+          sudo modprobe ntfs3 || true
+          wimlib-imagex --version
+          mkntfs --version 2>&1 | head -1
+          python3 -c "import hivex; print('python3-hivex OK')"
+
+      - name: Self-test (tools round-trip + sparseflash + volume primitive)
+        shell: bash
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          echo "== py compile =="
+          python3 -m py_compile scripts/winbuild/*.py
+          echo "== synthetic volume round-trip (img2simg -> simg2img -> verify) =="
+          mkdir -p work
+          python3 - <<'PY'
+          import os, sys, subprocess
+          sys.path.insert(0, 'scripts/winbuild')
+          # 64 MiB synthetic: holes + zero runs + data runs
+          p = 'work/selftest.raw'
+          with open(p, 'wb') as f:
+              f.write(b'A' * 4096)                       # data block 0
+              f.seek(20 * 4096)                          # hole 1..19
+              f.write(b'B' * 4096)                       # data block 20
+              f.seek(40 * 4096)                          # hole 21..39
+              f.write(b'\0' * (8 * 4096))                # zero run 40..47
+              f.seek(63 * 4096)
+              f.write(b'C' * 4096)                       # data block 63
+          assert os.path.getsize(p) == 64 * 1024 * 1024
+          # fake NTFS boot sector so img2simg's 4Kn BPB guard passes (fsTag + 0x1000 bps)
+          with open(p, 'r+b') as f:
+              f.seek(3); f.write(b'NTFS    ')
+              f.seek(0x0B); f.write(b'\x00\x10')
+          r = subprocess.run([sys.executable, 'scripts/winbuild/img2simg.py', p, 'work/selftest.sparse'])
+          assert r.returncode == 0, 'img2simg failed'
+          r = subprocess.run([sys.executable, 'scripts/winbuild/simg2img.py', 'work/selftest.sparse', 'work/selftest.dec.raw'])
+          assert r.returncode == 0, 'simg2img failed'
+          r = subprocess.run([sys.executable, 'scripts/winbuild/verify_sparse.py', p, 'work/selftest.sparse'])
+          assert r.returncode == 0, 'verify_sparse failed'
+          import hashlib
+          h1 = hashlib.sha256(open(p,'rb').read()).hexdigest()
+          h2 = hashlib.sha256(open('work/selftest.dec.raw','rb').read()).hexdigest()
+          assert h1 == h2, f'round-trip mismatch {h1} != {h2}'
+          print('SELFTEST round-trip OK, raw sha256 =', h1)
+          PY
+          echo "== split_zstd + manifest =="
+          zstd -q -f -19 -T0 -o work/selftest-part-001.zst - < work/selftest.sparse
+          python3 -c "import sys; sys.path.insert(0,'scripts/winbuild'); import common; print('parse_size:', common.parse_size('1.5GiB'), common.parse_size('160694272000'))"
+          echo "== sparseflash x86 build + decode round-trip =="
+          gcc -O2 -o work/sparseflash-x86 scripts/winbuild/sparseflash.c -lzstd
+          # decode the zstd segment back to sparse and compare with the original sparse
+          zstd -q -d -c work/selftest-part-001.zst > work/selftest-fromseg.sparse
+          cmp work/selftest.sparse work/selftest-fromseg.sparse && echo "zstd frame round-trip OK"
+          truncate -s 64M work/selftest.target
+          ./work/sparseflash-x86 work/selftest.target work/selftest-part-001.zst
+          cmp work/selftest.target work/selftest.raw && echo "sparseflash decode+write OK"
+          ./work/sparseflash-x86 --info work/selftest.target
+          echo "== sparseflash aarch64 static cross-build =="
+          aarch64-linux-gnu-gcc -static -O2 -s -o work/sparseflash-arm64 scripts/winbuild/sparseflash.c -lzstd
+          file work/sparseflash-arm64
+          echo "== android-tools img2simg cross-check (one-time, not a dependency) =="
+          if command -v img2simg >/dev/null 2>&1; then
+            img2simg work/selftest.raw work/selftest-android.sparse
+            echo "android-tools img2simg produced $(stat -c %s work/selftest-android.sparse) bytes"
+          else
+            echo "img2simg not present (android-tools split) — skipped, hand-written encoder is primary"
+          fi
+          python3 - <<'PY'
+          import os, struct
+          ma = struct.unpack('<I', open('work/selftest.sparse', 'rb').read(4))[0]
+          assert ma == 0xED26FF3A, hex(ma)
+          b = 'work/selftest-android.sparse'
+          if os.path.exists(b):
+              mb = struct.unpack('<I', open(b, 'rb').read(4))[0]
+              assert mb == 0xED26FF3A, hex(mb)
+              print('android-tools img2simg magic cross-check OK (both 0xED26FF3A)')
+          else:
+              print('android-tools cross-check skipped (img2simg absent)')
+          PY
+          echo "== volume primitive: losetup + mkntfs 4Kn + ntfs3 rw =="
+          mkdir -p work/probe-mnt
+          truncate -s 1G work/probe-vol.raw
+          LOOP=$(sudo losetup -f --show work/probe-vol.raw)
+          sudo mkntfs -f -s 4096 -c 4096 -L PROBE "$LOOP"
+          python3 -c "
+          import sys; sys.path.insert(0, 'scripts/winbuild')
+          from common import check_ntfs_4kn_bp
+          check_ntfs_4kn_bp('work/probe-vol.raw')
+          print('BPB 4Kn guard OK')"
+          sudo mount -t ntfs3 "$LOOP" work/probe-mnt || sudo ntfs-3g -o big_writes "$LOOP" work/probe-mnt
+          sudo sh -c 'echo hello > work/probe-mnt/test.txt'
+          cat work/probe-mnt/test.txt
+          sudo umount work/probe-mnt
+          sudo losetup -d "$LOOP"
+          echo "SELFTEST_ALL_OK"
+
+      - name: Download ISO (24h direct link)
+        env:
+          MS_URL: ${{ inputs.ms_url }}
+        shell: bash
+        run: |
+          set -e
+          mkdir -p work out
+          echo "Downloading ISO (URL withheld from log; token in run input)..."
+          code=$(curl -L --retry 6 --retry-all-errors --connect-timeout 30 -o work/install.iso \
+                 -w "%{http_code}" "$MS_URL")
+          echo "http=$code size=$(stat -c %s work/install.iso)"
+          if [ "$code" != "200" ] || [ ! -s work/install.iso ]; then
+            echo "::error::ISO download failed (http=$code). If this is a ChinaOnly SKU link, it may be geo-restricted outside mainland China — provide a globally reachable mirror URL."
+            exit 1
+          fi
+          sha256sum work/install.iso | tee work/iso.sha256
+          if [ -n "${{ inputs.ms_sha256 }}" ]; then
+            echo "${{ inputs.ms_sha256 }}  work/install.iso" | sha256sum -c -
+          fi
+
+      - name: Extract install.wim + NetFx3 sxs payload
+        shell: bash
+        run: |
+          set -e
+          mkdir -p work/iso
+          7z x -y -owork/iso work/install.iso sources/install.wim sources/sxs > work/7z.log 2>&1 || \
+            { tail -20 work/7z.log; exit 1; }
+          ls -l work/iso/sources/
+          if [ -f work/iso/sources/install.esd ]; then
+            echo "::error::install.esd is not supported (wimlib cannot apply ESD). Use a wim-based ISO."
+            exit 1
+          fi
+          [ -f work/iso/sources/install.wim ] || { echo "::error::install.wim not found in ISO"; exit 1; }
+          wimlib-imagex info work/iso/sources/install.wim | tee work/wim-info.txt
+
+      - name: Validate config + resolve part_size
+        shell: bash
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          IDX=$(python3 -c "import json; print(json.load(open('config/tiny11.json'))['ImageIndex'])")
+          COUNT=$(grep -c "^Image Index:" work/wim-info.txt || true)
+          [ -n "$COUNT" ] && [ "$COUNT" -ge "$IDX" ] || { echo "::error::ImageIndex $IDX out of range (wim has $COUNT images)"; exit 1; }
+          echo "ImageIndex=$IDX (wim images=$COUNT)"
+          echo "IMAGE_INDEX=$IDX" >> "$GITHUB_ENV"
+          RAW="${{ inputs.part_size }}"
+          [ -z "$RAW" ] && RAW="160694272000"
+          PART=$(python3 -c "import sys; sys.path.insert(0,'scripts/winbuild'); from common import parse_size; print(parse_size('$RAW'))")
+          echo "part_size=$PART bytes ($(( PART / 1073741824 )) GiB)"
+          echo "PART_SIZE=$PART" >> "$GITHUB_ENV"
+          TAG="${{ inputs.image_tag }}"
+          [ -z "$TAG" ] && TAG="winimg-$(date -u +%Y%m%d)-$(echo $GITHUB_SHA | cut -c1-7)"
+          echo "IMAGE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "SKIP_OOBE=${{ inputs.skip_oobe }}" >> "$GITHUB_ENV"
+          echo "STRICT_DRIVERS=${{ inputs.strict_drivers }}" >> "$GITHUB_ENV"
+
+      - name: Create 4Kn NTFS volume (losetup + mkntfs, BPB guard)
+        shell: bash
+        run: |
+          set -e
+          truncate -s "$PART_SIZE" work/vol.raw
+          LOOP=$(sudo losetup -f --show work/vol.raw)
+          echo "LOOP=$LOOP" >> "$GITHUB_ENV"
+          sudo mkntfs -f -s 4096 -c 4096 -L Windows "$LOOP"
+          python3 -c "
+          import sys; sys.path.insert(0, 'scripts/winbuild')
+          from common import check_ntfs_4kn_bp
+          check_ntfs_4kn_bp('work/vol.raw')
+          print('volume BPB guard OK: BytesPerSector=4096')"
+          sudo mkdir -p work/mnt
+          sudo mount -t ntfs3 "$LOOP" work/mnt || sudo ntfs-3g -o big_writes "$LOOP" work/mnt
+          df -h work/mnt
+
+      - name: Apply install.wim into the mounted volume
+        shell: bash
+        run: |
+          set -e
+          sudo wimlib-imagex apply work/iso/sources/install.wim "$IMAGE_INDEX" work/mnt --threads=4
+          sudo chown -R runner:runner work/mnt || true
+          du -sh work/mnt
+          ls work/mnt/Windows/System32/winload.efi && echo "winload present"
+
+      - name: Trim layer (tiny11 JSON-driven)
+        shell: bash
+        run: |
+          set -e
+          sudo python3 scripts/winbuild/trim_tiny11.py \
+            --vol work/mnt --config config/tiny11.json \
+            --iso work/iso --report work/trim-report.json
+          python3 -c "import json; r=json.load(open('work/trim-report.json')); print(json.dumps(r['summary']))"
+
+      - name: Fetch caihongkeys driver package (latest successful build-drivers)
+        shell: bash
+        run: |
+          set -e
+          export GH_TOKEN="${{ github.token }}"
+          rid=$(gh run list --workflow=build-drivers.yml --status=success --limit 1 -R ABC9118/caihong-UEFI --json databaseId --jq '.[0].databaseId' || true)
+          if [ -z "$rid" ]; then
+            echo "no successful build-drivers run found"
+            echo "DRIVERS_STATUS=missing" >> "$GITHUB_ENV"
+            if [ "${{ inputs.strict_drivers }}" = "true" ]; then
+              echo "::error::strict_drivers=true and no driver artifact"; exit 1
+            fi
+            exit 0
+          fi
+          mkdir -p work/keys
+          gh run download "$rid" -n caihongkeys-arm64 -D work/keys -R ABC9118/caihong-UEFI
+          ls -lR work/keys
+          if [ -f work/keys/out/caihongkeys.sys ]; then
+            echo "DRIVERS_STATUS=ok" >> "$GITHUB_ENV"
+          else
+            echo "DRIVERS_STATUS=unexpected-layout" >> "$GITHUB_ENV"
+            if [ "${{ inputs.strict_drivers }}" = "true" ]; then
+              echo "::error::keys artifact layout unexpected"; exit 1
+            fi
+          fi
+
+      - name: Bake layer (SanPolicy / keys staging / skip_oobe / control plane)
+        shell: bash
+        run: |
+          set -e
+          ARGS=(--vol work/mnt --config config/tiny11.json
+                --stage3 scripts/stage3-esp-bootstrap/caihong
+                --report work/bake-report.json)
+          if [ -d work/keys/out ]; then ARGS+=(--keys-package work/keys/out); fi
+          if [ "$SKIP_OOBE" = "true" ]; then ARGS+=(--skip-oobe); fi
+          sudo python3 scripts/winbuild/bake_layer.py "${ARGS[@]}"
+          cat work/bake-report.json
+
+      - name: Unmount + detach loop
+        if: always()
+        shell: bash
+        run: |
+          sudo umount work/mnt 2>/dev/null || true
+          if [ -n "${LOOP:-}" ]; then sudo losetup -d "$LOOP" 2>/dev/null || true; fi
+          sync
+
+      - name: Final volume guards (BPB + fsTag)
+        shell: bash
+        run: |
+          set -e
+          python3 -c "
+          import sys; sys.path.insert(0, 'scripts/winbuild')
+          from common import check_ntfs_4kn_bp
+          check_ntfs_4kn_bp('work/vol.raw')"
+          python3 -c "
+          b = open('work/vol.raw','rb').read(11)
+          assert b[3:11] == b'NTFS    ', b
+          print('fsTag OK (offset 0 = NTFS boot sector, no MBR)')"
+
+      - name: Sparse encode (img2simg)
+        shell: bash
+        run: |
+          set -e
+          python3 scripts/winbuild/img2simg.py work/vol.raw work/vol.sparse work/sparse-stats.json
+          cat work/sparse-stats.json
+
+      - name: Verify sparse round-trip against source volume
+        shell: bash
+        run: |
+          set -e
+          python3 scripts/winbuild/verify_sparse.py work/vol.raw work/vol.sparse
+
+      - name: Split + zstd segments + manifest
+        shell: bash
+        run: |
+          set -e
+          SEG_BYTES=$(python3 -c "import sys; sys.path.insert(0,'scripts/winbuild'); from common import parse_size; print(parse_size('${{ inputs.segment_gib }}GiB'))")
+          python3 scripts/winbuild/split_zstd.py work/vol.sparse out/segments \
+            --segment-bytes "$SEG_BYTES" --zstd-level "${{ inputs.zstd_level }}" \
+            --manifest out/manifest.json
+          (cd out/segments && sha256sum windows-img-part-*.zst > segments.sha256)
+          cat out/segments/segments.sha256
+
+      - name: PC merge tooling (zstd.exe + merge.ps1) and device tooling bundle
+        shell: bash
+        run: |
+          set -e
+          mkdir -p out/tools
+          curl -sL --retry 4 -o work/zstd-win64.zip \
+            https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-v1.6.0-win64.zip
+          7z x -y -owork/zstd-win work/zstd-win64.zip > /dev/null
+          Z=$(find work/zstd-win -name zstd.exe | head -1)
+          [ -n "$Z" ] && cp "$Z" out/tools/zstd.exe
+          curl -sL --retry 3 -o out/tools/zstd-LICENSE \
+            https://raw.githubusercontent.com/facebook/zstd/v1.6.0/LICENSE
+          cp scripts/winbuild/merge.ps1 out/tools/
+          cp scripts/winbuild/sparseflash.c out/tools/
+          cp scripts/winbuild/flash_windows.sh out/tools/
+          cp scripts/winbuild/img2simg.py scripts/winbuild/simg2img.py scripts/winbuild/verify_sparse.py out/tools/
+          cp scripts/winbuild/common.py out/tools/
+          ls -l out/tools
+
+      - name: Build manifest + Actions summary
+        shell: bash
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, subprocess, sys, datetime
+          sys.path.insert(0, 'scripts/winbuild')
+          from common import read_json, write_json, sha256_file, DEFAULT_PART_SIZE
+          iso_sha = open('work/iso.sha256').read().split()[0]
+          iso_size = os.path.getsize('work/install.iso')
+          iso_url = os.environ.get('MS_URL_SAFE', 'redacted')
+          trim = read_json('work/trim-report.json')
+          bake = read_json('work/bake-report.json')
+          sparse_stats = read_json('work/sparse-stats.json')
+          man = read_json('out/manifest.json')
+          vol_bytes = os.path.getsize('work/vol.raw')
+          tag = os.environ['IMAGE_TAG']
+          now = datetime.datetime.now(datetime.timezone.utc)
+          build = {
+            'format': 'caihong-winimg-build-manifest-v1',
+            'image_version': tag,
+            'build_date_utc': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'build_date_cst': (now + datetime.timedelta(hours=8)).strftime('%Y-%m-%d %H:%M:%S %Z'),
+            'git_sha': os.environ['GITHUB_SHA'],
+            'workflow_run': os.environ['GITHUB_RUN_ID'],
+            'iso': {'size': iso_size, 'sha256': iso_sha, 'image_index': int(os.environ['IMAGE_INDEX']),
+                    'url': iso_url},
+            'part_size': int(os.environ['PART_SIZE']),
+            'volume_bytes': vol_bytes,
+            'skip_oobe': os.environ['SKIP_OOBE'] == 'true',
+            'drivers': {'status': os.environ.get('DRIVERS_STATUS', 'unknown')},
+            'trim': trim, 'bake': bake, 'sparse_stats': sparse_stats,
+            'segments_manifest': man,
+          }
+          write_json('out/build-manifest.json', build)
+          # Actions summary (user contract: 版本/日期/精简表/驱动/bake/统计/指引)
+          lines = []
+          lines.append('### Windows 镜像构建总结')
+          lines.append('')
+          lines.append(f"- 镜像版本：`{tag}`")
+          lines.append(f"- 构建日期：{build['build_date_utc']} UTC / {build['build_date_cst']}")
+          lines.append(f"- ISO：{iso_size/2**30:.2f} GiB, sha256 `{iso_sha[:16]}…`, index {os.environ['IMAGE_INDEX']}")
+          lines.append(f"- 卷：{vol_bytes/2**30:.2f} GiB 虚拟 / sparse 真实 {sparse_stats.get('data_bytes',0)/2**30:.2f} GiB")
+          lines.append(f"- 分段：{man['segment_count']} × zstd（共 {man['total_compressed_bytes']/2**30:.2f} GiB）")
+          lines.append('')
+          lines.append('#### 精简项（失败=警告不停构建）')
+          lines.append('')
+          lines.append('| 选项 | 状态 | 明细 |')
+          lines.append('|---|---|---|')
+          for oid, o in trim['options'].items():
+              st = o['status']
+              mark = {'applied': '✅', 'failed': '⚠️', 'skipped': '⏭️', 'skipped-warn': '⚠️⏭️',
+                      'recorded': 'ℹ️'}.get(st, '❓')
+              lines.append(f"| {oid} | {mark} {st} | {o.get('detail','')[:80]} |")
+          if trim['unknown_options']:
+              lines.append('')
+              lines.append(f"⚠️ 未识别选项（已跳过）：{', '.join(trim['unknown_options'])}")
+          lines.append('')
+          lines.append('#### 驱动注入')
+          lines.append('')
+          st = build['drivers']['status']
+          lines.append(f"- caihongkeys：{st}（{'警告级，不影响产出' if st != 'ok' else '文件级灌入 + 首启 sc/certutil 激活'}）")
+          lines.append('')
+          lines.append('#### bake 层')
+          lines.append('')
+          for it in bake['items']:
+              lines.append(f"- {it['item']}：{it['status']} — {it['detail'][:100]}")
+          lines.append('')
+          lines.append('#### 刷入（两方案共用同一镜像）')
+          lines.append('')
+          lines.append('- 方案 F（fastboot）：下载全部分段 → `merge.ps1` 合并校验 → `fastboot flash windows merged.sparse.img`')
+          lines.append('- 方案 D（安卓直写）：`adb push` 分段+manifest+sparseflash+`flash_windows.sh` → 设备 root 执行（免 fastboot 模式）')
+          lines.append('- part_size 默认 = sda17 实测 160,694,272,000 B；其它分区尺寸构建时传入')
+          lines.append('')
+          lines.append('#### 首启验证门')
+          lines.append('')
+          lines.append('- KEP semester 行（26300 winload）固件日志判读')
+          lines.append('- autologon Administrator 进桌面（无 OOBE）')
+          lines.append('- C:\\caihong\\keys\\bake.log（certutil/sc/compact/NetFx3）')
+          lines.append('- ESP CaiHongLoop recon 日志')
+          txt = '\n'.join(lines)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+              f.write(txt + '\n')
+          print(txt)
+          PY
+
+      - name: Upload segments artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-segments-${{ env.IMAGE_TAG }}
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: |
+            out/segments/*.zst
+            out/manifest.json
+            out/segments/segments.sha256
+
+      - name: Upload tools artifact (flash/merge/verify)
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-tools-${{ env.IMAGE_TAG }}
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: |
+            out/tools/
+            out/build-manifest.json
+
+      - name: Upload reports artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-reports-${{ env.IMAGE_TAG }}
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+          path: |
+            work/trim-report.json
+            work/bake-report.json
+            work/sparse-stats.json
+            work/wim-info.txt
+            out/build-manifest.json
