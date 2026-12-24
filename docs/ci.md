@@ -10,7 +10,7 @@
 | build-uefi | dispatch（target=DEBUG/RELEASE，默认 DEBUG） | ubuntu-24.04 | `Mu-caihong-diagnostic-<sha>-<target>.img/.fd` + sha256 + buildlog | 30d |
 | build-combined-boot | dispatch（uefi_run_id / uefi_target / default_system） | ubuntu-24.04 | `caihong-combined-boot-<sha>`（5 变体 img+json+sha256） | 30d |
 | build-drivers | dispatch + push（`scripts/stage3-drivers/**`） | windows-latest | `probe-arm64` / `caihongtouch-arm64` / `caihongprobe-arm64` / `caihongkeys-arm64` | 30d |
-| build-windows-image | dispatch（ms_url 必填；part_size 留空=默认 149.7GiB；skip_oobe/strict_drivers/zstd/segment 输入；精简配置=仓库固定 `config/tiny11.json`） | ubuntu-24.04 | `caihong-winimg-segments-<tag>`（sparse+zstd 分段+manifest）/ `caihong-winimg-tools-<tag>`（sparseflash+flash_windows.sh+merge.ps1+zstd.exe）/ `caihong-winimg-reports-<tag>`（build-manifest+trim/bake 报告） | 30d |
+| build-windows-image | dispatch（ms_url 必填；part_size 留空=默认 149.7GiB；skip_oobe/strict_drivers/zstd/segment 输入；精简配置=仓库固定 `config/tiny11.json`） | ubuntu-24.04（主）+ ubuntu-24.04-arm（sparseflash 原生静态编译子任务；amd64 runner multiarch arm64 源 404 不可用） | `caihong-winimg-segments-<tag>`（sparse+zstd 分段+manifest）/ `caihong-winimg-tools-<tag>`（sparseflash 双架构+flash_windows.sh+merge.ps1+zstd.exe）/ `caihong-winimg-reports-<tag>`（build-manifest+trim/bake 报告） | 30d |
 | build-simpleinit | dispatch（ref，默认钉 `3d66a6e78d51`） | ubuntu-22.04 | `simpleinit-aarch64-<sha>`（SimpleInitMain.efi / KernelFdtDxe.efi + sha256） | 30d |
 | build-acpi | dispatch + push（`acpi/asl/**`） | ubuntu-24.04 | `dsdt-caihong`（`DSDT_caihong_candidate_out.aml`） | 30d |
 | acpi-check | push main（`acpi/**`）+ PR + dispatch | ubuntu-24.04 | `caihong-acpi-aml-smoke` | 14d |

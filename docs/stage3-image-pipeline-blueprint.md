@@ -43,7 +43,7 @@ workflow_dispatch：`ms_url`（必填，env 传递不回显）/ `ms_sha256`（�
 - 语义：选项认得、目标在 ISO 里没有（LTSC 无消费者 appx）→ no-op 记日志；消费版 ISO
   同一 JSON 自然多删
 
-## 3. 流水线（ubuntu-24.04 标准 runner；apt 官方源 only）
+## 3. 流水线（ubuntu-24.04 标准 runner；apt 官方源 only；sparseflash 由 ubuntu-24.04-arm 原生子任务编译——amd64 runner multiarch arm64 源 404，首跑实证）
 
 0. **自检段 fail-fast（ISO 下载前）**：py_compile；合成 64MiB 卷
    img2simg→simg2img→verify_sparse round-trip；zstd 帧往返；sparseflash x86 构建+解码写入

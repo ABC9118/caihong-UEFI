@@ -66,7 +66,64 @@ env:
   PYTHONPATH: ${{ github.workspace }}/scripts/winbuild
 
 jobs:
+  sparseflash-arm64:
+    # 设备端刷写器：arm64 原生 runner 静态编译 + 原生自测。
+    # 首跑教训（run 51542246781）：amd64 runner 上 dpkg --add-architecture arm64
+    # 后 apt 源对 binary-arm64 索引 404（runner 镜像源不服务 multiarch arm64）
+    # → 改原生 arm64 runner 编译，亦更贴近设备侧真实环境。
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install (native arm64, Ubuntu official sources)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc libzstd-dev zstd python3
+      - name: Build sparseflash (aarch64 static)
+        run: |
+          set -e
+          gcc -static -O2 -s -o sparseflash scripts/winbuild/sparseflash.c -lzstd
+          file sparseflash
+          ldd sparseflash 2>&1 || true   # static: "not a dynamic executable" expected
+      - name: Self-test (encode -> zstd segment -> sparseflash decode -> cmp)
+        shell: bash
+        run: |
+          set -e
+          mkdir -p work
+          python3 - <<'PY'
+          import os
+          p = 'work/st.raw'
+          with open(p, 'wb') as f:
+              f.write(b'A' * 4096)
+              f.seek(20 * 4096)
+              f.write(b'B' * 4096)
+              f.seek(40 * 4096)
+              f.write(b'\0' * (8 * 4096))
+              f.seek(63 * 4096)
+              f.write(b'C' * 4096)
+          assert os.path.getsize(p) == 64 * 1024 * 1024
+          with open(p, 'r+b') as f:
+              f.seek(3); f.write(b'NTFS    ')
+              f.seek(0x0B); f.write(b'\x00\x10')
+          print('synthetic 64MiB raw ok')
+          PY
+          python3 scripts/winbuild/img2simg.py work/st.raw work/st.sparse
+          zstd -q -f -19 -T0 -o work/st-part-001.zst - < work/st.sparse
+          truncate -s 64M work/st.target
+          ./sparseflash work/st.target work/st-part-001.zst
+          cmp work/st.target work/st.raw && echo "arm64 sparseflash self-test OK"
+          ./sparseflash --info work/st.target
+      - name: Upload sparseflash (arm64 static)
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-sparseflash-arm64
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: sparseflash
+
   build:
+    needs: sparseflash-arm64
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -75,12 +132,10 @@ jobs:
 
       - name: Install dependencies (Ubuntu official sources only)
         run: |
-          sudo dpkg --add-architecture arm64
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            ntfs-3g wimtools p7zip-full zstd libzstd-dev \
-            gcc-aarch64-linux-gnu libzstd-dev:arm64 android-tools
-          sudo apt-get install -y -qq --no-install-recommends python3-hivex
+            ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex \
+            android-tools
           sudo modprobe ntfs3 || true
           wimlib-imagex --version
           mkntfs --version 2>&1 | head -1
@@ -137,9 +192,6 @@ jobs:
           ./work/sparseflash-x86 work/selftest.target work/selftest-part-001.zst
           cmp work/selftest.target work/selftest.raw && echo "sparseflash decode+write OK"
           ./work/sparseflash-x86 --info work/selftest.target
-          echo "== sparseflash aarch64 static cross-build =="
-          aarch64-linux-gnu-gcc -static -O2 -s -o work/sparseflash-arm64 scripts/winbuild/sparseflash.c -lzstd
-          file work/sparseflash-arm64
           echo "== android-tools img2simg cross-check (one-time, not a dependency) =="
           if command -v img2simg >/dev/null 2>&1; then
             img2simg work/selftest.raw work/selftest-android.sparse
@@ -350,11 +402,18 @@ jobs:
           (cd out/segments && sha256sum windows-img-part-*.zst > segments.sha256)
           cat out/segments/segments.sha256
 
+      - name: Download sparseflash (arm64 static, from arm64 job)
+        uses: actions/download-artifact@v4
+        with:
+          name: caihong-winimg-sparseflash-arm64
+          path: work/devtools
+
       - name: PC merge tooling (zstd.exe + merge.ps1) and device tooling bundle
         shell: bash
         run: |
           set -e
           mkdir -p out/tools
+          cp work/devtools/sparseflash out/tools/sparseflash
           curl -sL --retry 4 -o work/zstd-win64.zip \
             https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-v1.6.0-win64.zip
           7z x -y -owork/zstd-win work/zstd-win64.zip > /dev/null
