@@ -299,7 +299,7 @@ jobs:
             fi
           else
             echo "::warning::mkfs.f2fs cross build failed — not bundled; flash scripts fall back to the device's own mkfs.f2fs"
-            tail -15 work/src/f2fs-tools-*/cfg.log work/src/f2fs-tools-*/build.log 2>/dev/null
+            tail -15 work/src/apt-f2fs.log work/src/f2fs-tools-*/cfg.log work/src/f2fs-tools-*/build.log 2>/dev/null || true
           fi
           # ---- toolcheck: everything bundled must be static ----
           ls -l out/device-tools/
