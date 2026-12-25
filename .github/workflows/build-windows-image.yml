@@ -249,8 +249,10 @@ jobs:
           # Ubuntu's orig tarball is the upstream GitHub auto-archive: NO pregenerated
           # configure/config.h.in -> autogen.sh (autoreconf) first. Then:
           # --with-fuse=internal (the default) needs no external libfuse; automake
-          # top level does not forward per-program targets -> full make, then take
-          # libtool's .libs/ ELFs; uuid comes from the extracted arm64 uuid-dev
+          # top level does not forward per-program targets -> full make; static-only
+          # link puts the real ELFs at ntfsprogs/ top level (run 51740592451
+          # empirical: libtool links "-o ntfsfix" directly, no .libs/ copy); uuid
+          # comes from the extracted arm64 uuid-dev
           # (configure.ac probes via AC_CHECK_HEADER + AC_CHECK_LIB, not pkg-config)
           # and the ENABLE_UUID config.h guard below proves mkntfs keeps DCE UUID
           # generation instead of silently degrading to an all-zero volume GUID.
@@ -274,7 +276,7 @@ jobs:
                  --enable-static --disable-shared --with-fuse=internal --disable-crypto 2>&1 | tee cfg.log \
             && echo "== make ==" \
             && make -j$(nproc) 2>&1 | tee build.log \
-            && cp ntfsprogs/.libs/mkntfs ntfsprogs/.libs/ntfsfix "$GITHUB_WORKSPACE/out/device-tools/" \
+            && cp ntfsprogs/mkntfs ntfsprogs/ntfsfix "$GITHUB_WORKSPACE/out/device-tools/" \
             && grep -q '^#define ENABLE_UUID 1' config.h) \
             || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/autoreconf.log work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
           # ---- mkfs.f2fs (best-effort) ----
