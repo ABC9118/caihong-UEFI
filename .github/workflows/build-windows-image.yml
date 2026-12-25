@@ -254,9 +254,12 @@ jobs:
           # empirical: libtool links "-o ntfsfix" directly, no .libs/ copy);
           # libtool CONSUMES bare -static (run 51741068508: present in the wrapper
           # invocation, absent from the final gcc link -> dynamic PIE; the file
-          # guard caught it exactly as designed) -> -Wc,-static passthrough puts
-          # -static on the real compiler command line; uuid comes from the
-          # extracted arm64 uuid-dev
+          # guard caught it exactly as designed). -Wc,-static must NOT reach
+          # configure (gcc does not understand libtool syntax -> "C compiler
+          # cannot create executables", run 51741816971) — configure gets a clean
+          # -L only, and the -Wc,-static passthrough rides the make command-line
+          # LDFLAGS override straight onto the real compiler link line; uuid
+          # comes from the extracted arm64 uuid-dev
           # (configure.ac probes via AC_CHECK_HEADER + AC_CHECK_LIB, not pkg-config)
           # and the ENABLE_UUID config.h guard below proves mkntfs keeps DCE UUID
           # generation instead of silently degrading to an all-zero volume GUID.
@@ -276,16 +279,16 @@ jobs:
             && echo "== autogen.sh ==" \
             && sh ./autogen.sh 2>&1 | tee autoreconf.log \
             && echo "== configure ==" \
-            && LDFLAGS="-Wc,-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
+            && LDFLAGS="-L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
                  --enable-static --disable-shared --with-fuse=internal --disable-crypto 2>&1 | tee cfg.log \
             && echo "== make ==" \
-            && make -j$(nproc) 2>&1 | tee build.log \
+            && make -j$(nproc) LDFLAGS="-Wc,-static -L$UUID_LIB" 2>&1 | tee build.log \
             && cp ntfsprogs/mkntfs ntfsprogs/ntfsfix "$GITHUB_WORKSPACE/out/device-tools/" \
             && grep -q '^#define ENABLE_UUID 1' config.h) \
             || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/autoreconf.log work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
           # ---- mkfs.f2fs (best-effort) ----
           if (cd work/src && apt-get source f2fs-tools > apt-f2fs.log 2>&1) \
-             && (cd work/src/f2fs-tools-* && LDFLAGS="-Wc,-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
+             && (cd work/src/f2fs-tools-* && LDFLAGS="-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
                    --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1); then
             F2FS=$(find work/src/f2fs-tools-* -name mkfs.f2fs -type f -perm -111 | head -1)
             if [ -n "$F2FS" ] && file "$F2FS" | grep -q "statically linked"; then
