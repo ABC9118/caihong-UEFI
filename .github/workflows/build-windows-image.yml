@@ -243,7 +243,7 @@ jobs:
           # ---- dosfstools: mkfs.fat (guaranteed) ----
           (cd work/src/dosfstools-* && LDFLAGS=-static ./configure --host=aarch64-linux-gnu CC=$CC \
               --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1 \
-            && cp mkfs.fat "$GITHUB_WORKSPACE/out/device-tools/mkfs.fat") \
+            && cp "$(find . -name mkfs.fat -type f -perm -111 | head -1)" "$GITHUB_WORKSPACE/out/device-tools/mkfs.fat") \
             || { echo "::error::dosfstools (mkfs.fat) cross build failed"; tail -30 work/src/dosfstools-*/cfg.log work/src/dosfstools-*/build.log 2>/dev/null; exit 1; }
           # ---- ntfs-3g: mkntfs + ntfsfix (guaranteed) ----
           # Ubuntu's orig tarball is the upstream GitHub auto-archive: NO pregenerated
