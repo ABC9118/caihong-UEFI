@@ -76,7 +76,11 @@ def build_cfg(manifest: dict) -> str:
     entries = manifest.get("entry", [])
     if not entries:
         raise ValueError("manifest has no [[entry]]")
-    ids = {e["id"] for e in entries}
+    ids = set()
+    for e in entries:
+        if e["id"] in ids:
+            raise ValueError(f"duplicate entry id {e['id']!r}")
+        ids.add(e["id"])
     default = menu.get("default")
     if default is not None and default not in ids:
         raise ValueError(f"boot.default {default!r} is not an entry id ({sorted(ids)})")
@@ -86,6 +90,16 @@ def build_cfg(manifest: dict) -> str:
         kind = entry["kind"]
         if kind not in KIND_TO_MODE:
             raise ValueError(f"entry {eid}: unknown kind {kind!r}")
+        # known = keys the generator actually consumes/emits. fallback/preserve_rt
+        # are NOT handled (silently dropped) -- keeping them out of `known` makes
+        # the dropped-keys stderr warning fire for exactly the keys the audit named
+        # (review F2: the previous set made the warning dead code for them).
+        known = {"id", "name", "kind", "image", "icon", "show", "enabled",
+                 "dtb", "cmdline", "initrd"}
+        dropped = sorted(set(entry) - known)
+        if dropped:
+            print(f"WARNING: entry {eid}: manifest keys not emitted into cfg "
+                  f"(generator does not handle them yet): {dropped}", file=sys.stderr)
         base = f"boot.configs.{eid}"
         out.append((f"{base}.mode", KIND_TO_MODE[kind]))
         out.append((f"{base}.desc", entry.get("name", eid)))

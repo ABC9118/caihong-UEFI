@@ -671,7 +671,7 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
         StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
         StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"MB\n");
         Line(Tmp);
-        LogAscii("  free A="); LogHex32((UINT32)TopAd[n]);
+        LogAscii("  free A="); LogHex64(TopAd[n]);   // audit C15：TopAd 可 >4GB，LogHex32 截断
         LogAscii(" L="); LogHex32((UINT32)(TopPg[n] / 256)); LogAscii("\n");
       }
     }
@@ -745,6 +745,9 @@ FlushLogToFile (VOID)
                          EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
     if (!EFI_ERROR (Status)) {
       File->SetPosition (File, 0);
+      // audit BUG-4：只 SetPosition 不截断——本次巡游短于上一轮时，ESP
+      // \caihong-log.txt 尾部残留旧内容污染取证。截断到当前位置（0）再写。
+      File->SetEndOfFile (File);
       Length = mLogTotal;
       Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
 
@@ -758,10 +761,14 @@ FlushLogToFile (VOID)
             UINTN   n = (head <= dsize) ? head : dsize;
             CHAR8  *tmp = NULL;
             if (!EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, n + 32, (VOID **)&tmp))) {
-              CopyMem (tmp, "\n===== CONSOLE RING =====\n", 24);
-              CopyMem (tmp + 24, (VOID *)(UINTN)(0xA7605000ULL + 16), n);
+              // audit C16：标记串实为 26 字节（旧码按 24 拷贝→标记截断且
+              // 越界读 2 字节环数据）。环数据从 base 读（非 Head）：回绕后
+              // 仅保留最新 head 字节、满冻态 head=0 时仅输出标记——已知保真
+              // 限（环语义 H[2] 未核实，暂不改）。
+              CopyMem (tmp, "\n===== CONSOLE RING =====\n", 26);
+              CopyMem (tmp + 26, (VOID *)(UINTN)(0xA7605000ULL + 16), n);
               File->SetPosition (File, mLogTotal);
-              Length = n + 24;
+              Length = n + 26;
               File->Write (File, &Length, tmp);
               gBS->FreePool (tmp);
             }
@@ -887,7 +894,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
     Line(Tmp);
     LogAscii("GOP ALIVE fb=");
-    LogHex32((UINT32)(UINTN)Gop->Mode->FrameBufferBase);
+    LogHex64((UINTN)Gop->Mode->FrameBufferBase);   // audit C15：64 位地址日志侧不截断
   } else {
     Line(L"  GOP: NOT AVAILABLE (SimpleFbDxe/Display_Reserved chain broken)\n");
     LogAscii("GOP NOT AVAILABLE\n");
@@ -944,8 +951,8 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     LogAscii("MEM ");
     LogAscii(Desc[i].Name);
     LogAscii(" ");
-    LogHex32((UINT32)Desc[i].Address);
-    LogHex32((UINT32)Desc[i].Length);
+    LogHex64(Desc[i].Address);   // audit C15：日志侧与屏幕侧 FmtHex64 对齐，不截断
+    LogHex64(Desc[i].Length);
   }
   Line(L"\n");
   PageMaybe();
@@ -1209,7 +1216,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
           LogAscii("  row T=");
           LogHex32(Walk->Type);
           LogAscii(" A=");
-          LogHex32((UINT32)Walk->PhysicalStart);
+          LogHex64(Walk->PhysicalStart);   // audit C15：64 位物理地址不截断
           LogAscii("\n");
           Shown++;
         }

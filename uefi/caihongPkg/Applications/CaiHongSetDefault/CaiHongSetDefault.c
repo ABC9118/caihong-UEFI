@@ -283,7 +283,6 @@ STATIC EFI_STATUS ChLocateBootParts (OUT CH_BOOT_PART *Parts, OUT UINTN *PartCou
 
   for (i = 0; i < HandleCount && *PartCount < CH_SETDEFAULT_MAX_PARTS; i++) {
     EFI_BLOCK_IO_PROTOCOL *Blk;
-    UINT8                 Sig[8];
     UINT8                 Hdr[512];
     UINT64                EntryLBA;
     UINT32                NumEntries, EntrySize;
@@ -294,11 +293,10 @@ STATIC EFI_STATUS ChLocateBootParts (OUT CH_BOOT_PART *Parts, OUT UINTN *PartCou
       continue;
     }
 
-    // 磁盘头签名（分区起点 0）
-    if (EFI_ERROR (ChReadBytes (Blk, 0, 8, Sig)) ||
-        CompareMem (Sig, CH_COMBINED_GPT_SIGNATURE, 8) != 0) {
-      continue;
-    }
+    // GPT 头签名（LBA1=偏移 512）。audit BUG-1：旧实现还要求 LBA0（偏移 0）==
+    // "EFI PART"——标准 GPT 布局 LBA0=保护性 MBR，两道检查互斥 → 永远零分区 →
+    // 本应用动作条目全死（安全失败不变砖）。修复=删 LBA0 检查，单查 LBA1 即正确
+    // 过滤（整盘 GPT 句柄通过；PartitionDxe 子句柄 LBA1=FS BPB ≠ "EFI PART" 被滤）。
     if (EFI_ERROR (ChReadBytes (Blk, 512, sizeof (Hdr), Hdr))) {
       continue;
     }

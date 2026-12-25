@@ -12,13 +12,13 @@
 |---|---|---|
 | MADT | GICC×8：UID 0-7 有序、flags=0x1 enabled、per-CPU GICRBase 0x17180000+n*0x40000、MPIDR 0/100../700 —— **与 giulia 最终修正版逐字段同值**（giulia 的 UID 全 1 坑我们天然避开）；GICD 0x17100000 v3 ✓；ITS 0x17140000 在表。**但多带一个 discoveryLen=8 的 GICR discovery 结构**（giulia 用 `apictool strip 0x0E` 删除——per-CPU GICRBase 已由 GICC 携带，discovery 结构冗余且其 len=8 为生成器 bug） | 已删 GICR 结构：744→728B（与 giulia-final 恰好同长），长度+校验和修复 |
 | FADT | flags 字段在此表族位于 **0x70**（giulia facptool 实证偏移）；原值 0x00101000（HW_REDUCED bit20 已置 ✓，但 bit12 杂散、LP_S0 bit21 未置）；ARM_BOOT_ARCH@129=0x0001 | flags→**0x00300000**（giulia-final 态：HW_REDUCED+LP_S0），ARM_BOOT_ARCH→**0x0002**（其 fix_fadt 目标），校验和修复 |
-| GTDT | 原 88B 为全零 stub（仅 4 对 gsiv/flags + 零）——Windows 架构定时器信息缺失 | **整体替换为 giulia 156B 修正表**（同 SoC：gsiv 29/30/27/26、flags=4 always-on、CNTControlBase=-1、平台看门狗块 0x17423C00） |
-| MCFG | 0x60100000 seg0 bus 0-255 ✓ 干净（DTB pcie0 config 窗 + iomem + mainline 三证；**优于 sheng 的 bus1-1 窄表**） | 保持 |
-| DSDT | 最小 CPU-only（686B，8×ACPI0007 + 3 _CRS） | 维持；batch-2 替换见下 |
+| GTDT | 原 88B 为全零 stub（仅 4 对 gsiv/flags + 零）——Windows 架构定时器信息缺失 | **整体替换为 giulia 156B 修正表**（同 SoC：gsiv 29/30/27/26、flags=4 always-on、CNTControlBase=-1；**GTDT 无看门狗结构**——0x17423C00=GT block 基址 0x17420000+0x3C00 的硬件定时器帧区，非 GTDT 看门狗块。2026-12-25 审计字节级勘误） |
+| MCFG | 提交件 60B=36B 头+8B 零+16B 移位条目@44（双解码：spec@36=addr 0x0/bus 16-96 语义坏；移位@44=意图 addr 0x60100000/seg0/bus 0-255——「bus 0-0 字节保留」无任何解码支持，乃误读）。返工 52B=36B 头+16B 条目@36：ECAM 0x60100000/seg0/**bus 0-0**（活体 DT pcie0 reg conf=0x60100000/0x100000=1MiB=1 bus 逐字；候选 CSV dt-live/上游 dtsi 审计/12-20 iomem 时代结论三证同）；bus 0-255 扩展=门控解除时活体 ECAM 探针（读 bus1 槽 0x60110000）通过后裁定（过配=映射无背书内存=run#30 同步异常类，欠配=安全失败，取欠配） | 暂不打包（ECAM 上电门控，run#30） |
+| DSDT | 最小 CPU-only（686B，8×ACPI0007 + 3 _CRS） | 维持；batch-2 替换见下。**2026-12-25 审计注**：现役提交件 DSDT.aml=353B giulia 骨架（无 UFS0），构建时由 build.sh 现场编译 acpi/asl/DSDT.asl（456B，8CPU+UFS0）覆盖——REPORT BUG-3；预工作已回填 456B 构建产物为提交件 |
 
 ## batch-2（stage-3 开局）：DSDT 骨架已 staged
 
-`tools/acpi/DSDT_caihong.asl` —— 地址全部 dt-live：
+`acpi/asl/DSDT.asl`（2026-12-25 勘误：原记路径 tools/acpi/DSDT_caihong.asl 未入库，真源=acpi/asl/DSDT.asl）—— 地址全部 dt-live：
 
 - **UFS0** QCOM24A5 @0x01D84000/0x3000，**GSI 297**（SPI 265+32 标准映射）。注：giulia 表族用 0xE9(=233=SPI-32) 是未经验证的调查值——其 Windows 从未跑到驱动绑定；标准 GSI=SPI+32。
 - **PCI0** PNP0A08：ECAM 0x60100000/0x100000（bus 0-255，与 MCFG 一致）、_CBA 0x60100000、下游窗口 IO 0x60200000/1MB + mem 0x60300000/61MB（DT ranges = iomem 标签窗 60300000-63ffffff）。**run#30 时代探的 0x60300000 是下游内存窗不是 ECAM——ECAM 争论终结**。INTx 遗留线 SPI 140→GSI 172（MSI 141-148 主力）。

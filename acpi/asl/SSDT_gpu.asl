@@ -1,5 +1,6 @@
 /**
-  caihong GPU (Adreno 750) ACPI description - STAGED, NOT wired into AcpiTables.inf.
+  caihong GPU (Adreno 750) ACPI description - WIRED since iter3.51 (AcpiTables.inf
+  [Binaries] + uefi/scripts/build.sh iasl compile; deployed FD carries SSDT-GPU0 208B).
   Goal: pre-author + CI-validate (iasl -> AML) the device node so that, once the driver
   is deployed + tested, enabling the GPU is a wiring task, not a design task.
   Companion doc: docs/stage4-gpu-bringup-prep.md

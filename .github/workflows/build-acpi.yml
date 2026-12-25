@@ -1,7 +1,10 @@
 name: build-acpi
-# Validate + compile the caihong DSDT candidate (derived from the same-SoC Lenovo TB321FU
-# reference) with iasl, and emit the .aml artifact. This is the SAFETY GATE before the DSDT
-# is wired into the booting firmware image (an invalid DSDT can break PE boot).
+# Validate + compile the staged ACPI candidates with iasl: the Lenovo-TB321FU-derived
+# DSDT candidate (DSDT_caihong_candidate.dsl - reference only, NOT a build input) and
+# the two wired SSDTs. NOTE: the DSDT actually wired into the firmware image is
+# acpi/asl/DSDT.asl, compiled by uefi/scripts/build.sh and compile-validated on every
+# push by acpi-check.yml (acpi/asl/*.asl glob) - this workflow is the candidate gate,
+# not the wired-DSDT gate.
 on:
   workflow_dispatch:
   push:

@@ -46,7 +46,7 @@ gMemoryDescriptor[] = {
   {"IMEM_Cookie_Base",    0x146AA000, 0x00016000, AddDev, MMAP_IO, INITIALIZED, Conv,   NS_DEVICE}, // uefi-gate
   {"SMMU",                0x15000000, 0x00200000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-live（docs §3.2）
   {"APSS_HM",             0x17000000, 0x02000000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-candidate
-  {"GCC",                 0x00100000, 0x00200000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // run#39 真机裁决：FAR=0x177004 翻译错误（未映射）；pad2-os 同设备表同值行；覆盖 GCC_UFS_GDSC 0x177004 / AHB_CBCR 0x177024
+  {"GCC",                 0x00100000, 0x00200000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // run#39 真机裁决：FAR=0x177004 翻译错误（未映射）；pad2-os 同设备表同值行；0x177004/0x177024 实由 APSS_HM 行（0x17000000/0x2000000）覆盖（audit C17 勘误）
   {"UFS",                 0x01D80000, 0x00040000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE}, // dt-live ufshc@1d84000 reg 0x1d84000/0x3000 + phy/ice/hwkm/mcq 五窗口（evidence/74）；pad2-os 同值行；适配器窗 0x1d84000-0x1d87000
 
   // DDR Regions（保留内存）

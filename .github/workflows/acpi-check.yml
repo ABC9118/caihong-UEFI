@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'acpi/**'
+      - 'uefi/caihongPkg/AcpiTables/**'
+      - 'tools/acpi/**'
+      - 'uefi/scripts/build.sh'
       - '.github/workflows/acpi-check.yml'
   pull_request:
   workflow_dispatch:
@@ -65,15 +68,47 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           mkdir -p build/acpi-ref
+          # Reference donors: tolerated to fail disassembly (proprietary/staged heritage).
           for f in acpi/ref/*.aml; do
             base="$(basename "$f" .aml)"
-            iasl -p "build/acpi-ref/$base" -d "$f" || echo "DISASM FAILED: $base"
+            iasl -p "build/acpi-ref/$base" -d "$f" || echo "DISASM FAILED (tolerated, ref donor): $base"
           done
+          # Our own committed tables MUST disassemble clean: a malformed committed
+          # AML is a packaging landmine (e.g. the iter3.9 MCFG skeleton, fixed
+          # 2026-12-25). Do not let the ref-donor tolerance swallow it.
+          fail=0
           for f in uefi/caihongPkg/AcpiTables/*.aml; do
             base="gen-$(basename "$f" .aml)"
-            iasl -p "build/acpi-ref/$base" -d "$f" || echo "DISASM FAILED (generated): $f"
+            if ! iasl -p "build/acpi-ref/$base" -d "$f"; then
+              echo "::error::DISASM FAILED (committed caihongPkg table): $f"
+              fail=1
+            fi
           done
           find build/acpi-ref -type f -name '*.dsl' -print
+          [ "$fail" -eq 0 ] || { echo "committed AcpiTables AMLs must disassemble clean"; exit 1; }
+
+      - name: MCFG semantic byte assertion (BUG-2 rework guard)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import struct, pathlib
+          p = pathlib.Path("uefi/caihongPkg/AcpiTables/MCFG.aml")
+          assert p.is_file(), f"missing {p}"
+          b = p.read_bytes()
+          assert b[:4] == b"MCFG", "signature"
+          ln = struct.unpack_from("<I", b, 4)[0]
+          assert ln == len(b) == 52, f"length {ln} vs file {len(b)} (expect 52)"
+          assert sum(b) & 0xFF == 0, "checksum"
+          addr = struct.unpack_from("<Q", b, 36)[0]
+          seg  = struct.unpack_from("<H", b, 44)[0]
+          sb, eb = b[46], b[47]
+          rsv  = struct.unpack_from("<I", b, 48)[0]
+          assert addr != 0, "ECAM base 0x0 = semantically bad table (BUG-2 class)"
+          assert sb <= eb, "bus range inverted"
+          assert rsv == 0, "reserved must be 0"
+          print(f"MCFG OK: addr=0x{addr:x} seg={seg} bus {sb}-{eb} len={ln} cksum=0")
+          PY
 
       - name: Upload AML artifacts
         uses: actions/upload-artifact@v4

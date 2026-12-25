@@ -9,12 +9,12 @@
  *
  * Included (PE-boot minimal + console):
  *   CPU0..CPU7  ACPI0007, UID = index (pairs with MADT GICC UID/MPIDR).
- *   UFS0        QCOM24A5 0x01D84000/0x1C000 + GSI 0x129 (DT SPI 265),
+ *   UFS0        QCOM24A5 0x01D84000/0x23000 + GSI 0x129 (DT SPI 265),
  *               DEV0 _ADR 0x08 — all three values factory-confirmed.
- *   SMMU        PNP0C02 system-resource claim for apps_smmu 0x15000000
- *               (giulia recipe; HAL page-table visibility).
- *   UART        QCOM8056 (factory HID) 0x0089C000/0x4000 + GSI 0x1EE
- *               (DT SPI 462; giulia's raw-SPI 0x1CE numbering corrected).
+ *               (window 0x1C000->0x23000 per iter3.81/#131 erhai full-DT
+ *                footprint incl hwkm; _CCA=One restored iter3.81 — see body.)
+ *   SMMU/UART   tried alongside UFS0 in DSDT.asl v2 and REVERTED (iter3.55,
+ *               PE spinner regression) — see body comments; not in this table.
  *
  * Deliberately excluded from v1 (gated, batch-1 follow-ups):
  *   PCI0/PCI1 + MCFG — PCIe0 is NOT powered at handoff (run#30 live:
@@ -25,7 +25,7 @@
  *   (ACPI0010 SYSM/CLS0 + WFI0) — richer factory layout, not required to
  *   reach WinPE; added as the Windows phase progresses.
  *
- * _STA policy: 0x0B (present+enabled+functioning) for CPUs/SMMU/UART,
+ * _STA policy: 0x0B (present+enabled+functioning) for CPUs,
  * 0x0F for UFS0 (factory value).
  *
  * SPDX-License-Identifier: BSD-2-Clause-Patent

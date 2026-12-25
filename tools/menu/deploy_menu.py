@@ -67,7 +67,8 @@ def main() -> int:
     manifest_path = Path(args.manifest).resolve()
     manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
     cfg_text = gen_menu_cfg.build_cfg(manifest)
-    cfg_path = Path(__file__).resolve().parent / "simpleinit.uefi.cfg.generated"
+    cfg_path = Path(tempfile.gettempdir()) / "qwenwork" / "simpleinit.uefi.cfg.generated"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(cfg_text, encoding="utf-8", newline="\n")
     print(f"generated {cfg_path} ({len(cfg_text.encode('utf-8'))} B)")
 
@@ -86,12 +87,24 @@ def main() -> int:
     push(manifest_path, f"{TMP}/bootmanifest.toml")
 
     # 2. mount ESP and install atomically-ish
+    # Re-deploy guard (audit BUG-5): when the device-side backup is gone (e.g.
+    # /data/local/tmp wiped) the ESP copy must NOT be blindly trusted as the
+    # "original Windows boot manager" - after a first deploy it IS SimpleInit,
+    # and copying it to bootmgfw.efi makes the menu's Windows entry boot the
+    # menu forever. Refuse when the ESP file is byte-identical to the
+    # SimpleInit being installed; otherwise (true first run) proceed loudly.
+    simpleinit_sha = hashlib.sha256(simpleinit.read_bytes()).hexdigest()
     shell_su(
         f"mkdir -p {ESP_MNT}; "
         f"umount {ESP_MNT} 2>/dev/null || true; "
         f"mount -t vfat -o rw {ESP_DEV} {ESP_MNT}; "
         f"mkdir -p {ESP_MNT}/EFI/Microsoft/Boot {ESP_MNT}/EFI/BOOT {ESP_MNT}/EFI/CAIHONG; "
         f"if [ ! -f {TMP}/bootaa64.windows.orig.efi ]; then "
+        f"  esp_sha=$(sha256sum {ESP_MNT}/EFI/BOOT/bootaa64.efi | cut -d\" \" -f1); "
+        f"  if [ \"$esp_sha\" = \"{simpleinit_sha}\" ]; then "
+        f"    echo \"ERROR: ESP BOOTAA64.EFI is already this SimpleInit and the device backup is gone - restore the original boot manager (host backup %TEMP%/qwenwork/bootaa64.windows.orig.efi, or bootswitch) before re-deploying\" >&2; exit 1; "
+        f"  fi; "
+        f"  echo \"WARN: no device-side backup; accepting ESP BOOTAA64.EFI as the original (verify it is not SimpleInit)\"; "
         f"  cp {ESP_MNT}/EFI/BOOT/bootaa64.efi {TMP}/bootaa64.windows.orig.efi; "
         f"fi; "
         f"cp {TMP}/bootaa64.windows.orig.efi {ESP_MNT}/EFI/Microsoft/Boot/bootmgfw.efi; "

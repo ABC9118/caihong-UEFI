@@ -82,9 +82,15 @@ log "correcting the SM8650 ACTLR_EL1 errata flag (giulia-proven multicore fix)"
 LANAI_DSC=Silicon/Qualcomm/LanaiPkg/LanaiPkg.dsc.inc
 if [ -f "$LANAI_DSC" ]; then
   sed -i 's/^\([[:space:]]*HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA[[:space:]]*=[[:space:]]*\)1[[:space:]]*$/\10/' "$LANAI_DSC"
-  grep -q 'HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA *= *0' "$LANAI_DSC" \
-    && log "  ACTLR errata -> 0 OK" \
-    || log "  WARN: ACTLR errata line not found/changed"
+  if grep -q 'HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA *= *0' "$LANAI_DSC"; then
+    log "  ACTLR errata -> 0 OK"
+  else
+    # run#79: errata flag =1 rewrites every winload/kernel `mrs actlr_el1` into
+    # `mov #0`, clearing the A720/X4 SMP bit -> secondary cores never boot. A
+    # silently-skipped sed produces exactly that image, so hard-fail (audit M8).
+    log "ERROR: ACTLR errata sed did not take effect (line moved?); refusing to build an SMP-bricking image"
+    exit 1
+  fi
 else
   log "  WARN: $LANAI_DSC not present (path changed?)"
 fi

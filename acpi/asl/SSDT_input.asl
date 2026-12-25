@@ -1,5 +1,6 @@
 /**
-  caihong input-chain SSDT (STAGED - not wired into the booting image).
+  caihong input-chain SSDT (WIRED since iter3.51: AcpiTables.inf [Binaries] +
+  uefi/scripts/build.sh iasl compile; deployed FD carries SSDT-INPUT 455B).
   Minimal hand-authored Qualcomm Windows device nodes so PE/Windows can ENUMERATE the
   input peripherals. _HIDs + reg/IRQ from the same-SoC Lenovo TB321FU DSDT + caihong
   live DTB (docs/stage3-caihong-device-facts.md). Touch child = Novatek NT36532

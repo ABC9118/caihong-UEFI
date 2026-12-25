@@ -199,6 +199,7 @@ jobs:
             echo ""
             echo "- 原厂基线 sha256：\`$(sha256sum work/boot_b_stock.img | cut -d' ' -f1)\`"
             echo "- UEFI 来源：build-uefi run \`$UEFI_RUN_ID\`"
+            echo "- default_system 输入：\`${{ github.event.inputs.default_system }}\`（仅记录；android/uefi 两变体均产出）"
             echo "- 请求页：boot 分区文件偏移 \`0x23F1000\`（扇区 \`73608\`，4 KiB）"
             echo ""
             echo '| 变体 | code1 行为 | 用途 |'

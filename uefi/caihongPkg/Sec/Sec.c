@@ -45,7 +45,7 @@ STATIC CONST EFI_GUID mCaihongAblRegsGuid = {
   0x4d9b7e52, 0x8a31, 0x4f6c, { 0x9d, 0x2e, 0x5b, 0xc8, 0xa4, 0x17, 0x6f, 0x39 }
 };
 
-#define CH_FDT_DEST      0xA8000000ULL   // Kernel Reserv region start
+#define CH_FDT_DEST      0xA8000000ULL   // Kernel_Slot 起点（MemoryMapLib 实为 Conv，iter3.27 回收；死路径——x0=DTB 已被 run#41 活体证伪，audit C18）
 #define CH_FDT_CAPACITY  0x00100000ULL   // 1MB
 
 STATIC UINT64 mCaihongSavedFdt = 0;

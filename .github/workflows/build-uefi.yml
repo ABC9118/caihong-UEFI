@@ -50,8 +50,10 @@ jobs:
       - name: Provenance summary (pinned upstream commit + overlay digest)
         run: |
           {
+            MU_PIN=$(grep -m1 -oE 'MU_COMMIT:-[0-9a-f]{40}' uefi/scripts/build.sh | grep -oE '[0-9a-f]{40}')
+            [ -n "$MU_PIN" ] || MU_PIN="3aa95a72d469234755e2bcf2841ec6c0e83863e9"
             echo "### Provenance"
-            echo "- Mu-Silicium pinned commit: \`3aa95a72d469234755e2bcf2841ec6c0e83863e9\`"
+            echo "- Mu-Silicium pinned commit: \`$MU_PIN\` (derived from uefi/scripts/build.sh MU_COMMIT)"
             echo "- Mu-Silicium repo: Project-Silicium/Mu-Silicium"
             echo "- Board overlay digest (sha256):"
             echo '```'

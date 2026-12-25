@@ -21,7 +21,7 @@ function prop(name, data, nodeOff) {
     out += printable ? ` = "${s.replace(/\0+$/, '').split('\0').filter(Boolean).join('", "')}"` : '';
   } else if (name === 'reg' || name === 'interrupts' || name === 'interrupts-extended' || name === 'iommus' || name === 'mboxes' || name === 'clocks' || name === '#address-cells' || name === '#size-cells' || name === 'interrupt-parent' || name === 'phandle' || name === 'linux,pci-ids' || name === 'assigned-clocks' || name === 'resets' || name === 'power-domains' || name === 'phys' || name === 'pinctrl-0') {
     const u32 = [];
-    for (let i = 0; i + 4 <= data.length; i += 4) u32.push(be32 ? data.readUInt32BE(i) : 0);
+    for (let i = 0; i + 4 <= data.length; i += 4) u32.push(data.readUInt32BE(i));
     out += ' = <' + u32.map(x => '0x' + x.toString(16)).join(' ') + '>';
     if (name === 'reg') {
       const a = addrCells, sc = sizeCells, stride = a + sc;
@@ -44,7 +44,8 @@ function prop(name, data, nodeOff) {
         if (i + 2 >= cells) break;
         const type = vals[i], hw = vals[i + 1], fl = vals[i + 2];
         const typeName = type === 0 ? 'PPI' : (type === 1 ? 'SPI' : 'type' + type);
-        notes.push(`${typeName}${hw}(GSI${hw + 32})`);
+        // SPIs map to GSI = hw + 32; PPIs are INTID 16-31 (no +32 translation).
+        notes.push(type === 1 ? `${typeName}${hw}(GSI${hw + 32})` : `${typeName}${hw}`);
       }
       out += `  ; ${notes.join(' ')}`;
     }
@@ -64,7 +65,8 @@ function walk(o) {
     const t = be32(o);
     if (t === 0x00000001) { // begin node
       let e = o + 4, name = '';
-      while (b[e] !== 0) { name += String.fromCharCode(b[e]); e++; }
+      while (e < b.length && b[e] !== 0) { name += String.fromCharCode(b[e]); e++; }
+      if (e >= b.length) { console.log('BAD node name (unterminated) at ' + o); break; }
       e++;
       e = (e + 3) & ~3;
       const myAddr = addrCells, mySize = sizeCells;
