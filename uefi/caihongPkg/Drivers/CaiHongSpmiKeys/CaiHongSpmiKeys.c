@@ -68,12 +68,14 @@
 #define CH_ARB_OBS        0x0C440000ULL
 #define CH_PPID_PON       0x013U      // PMK8550 PON (SID 0)
 #define CH_PPID_GPIO6     0x18DU      // PM8550 GPIO6 (SID 1)
-#define CH_KEYS_QUEUE     4
+#define CH_KEYS_QUEUE     8
 #define CH_KEYS_POLL_MS   100
 #define CH_KEYS_NOTIFY_MAX 4          // STIEx 通知槽（stock KeyCallback 占 1）
 
 // 采样位图：bit0 电源 / bit1 音量上 / bit2 音量下
-STATIC UINT8  mChKeysLast = 0;
+STATIC UINT8  mChKeysLast = 0;    // 上一拍“已确认”状态（边沿基准）
+STATIC UINT8  mChKeysPrev = 0;    // 上一拍原始采样（去抖机）
+STATIC UINT8  mChKeysSame = 0;    // 连续一致计数（2-of-2 去抖）
 STATIC BOOLEAN mChKeysOk = FALSE;
 STATIC UINT16 mChPonApid = 0;
 STATIC UINT16 mChGpioApid = 0;
@@ -168,11 +170,17 @@ ChKeysPush (
   )
 {
   if (mChKeyCount >= CH_KEYS_QUEUE) {
-    return;
+    // 满则覆盖最旧（头推进）：菜单语义下最新意图优先——修复前静默
+    // return 会丢键（键事件洪水期电源确认 0x0D 被挤掉 = 无法确认根因）
+    mChKeyHead = (mChKeyHead + 1) % CH_KEYS_QUEUE;
+    mChKeyCount--;
   }
   mChKeyQueue[mChKeyTail] = *Key;
   mChKeyTail = (mChKeyTail + 1) % CH_KEYS_QUEUE;
   mChKeyCount++;
+  // bring-up 取证：每键入队打环（ring 24KB 满即冻结，按键量级无害）
+  DEBUG ((DEBUG_ERROR, "ChKeys: push unicode=%04x scan=%04x\n",
+          Key->UnicodeChar, Key->ScanCode));
   if (mChKeysWaitEvent != NULL) {
     gBS->SignalEvent (mChKeysWaitEvent);
   }
@@ -248,6 +256,13 @@ ChKeysFindApid (
 
 //
 // 100ms 采样：上升沿入队（电源=0x0D 确认；RESIN=上；GPIO6 低有效=下）。
+// R4 键稳定性批（2026-12-25 实机乱跳报告；getevent ground truth 证
+//   Linux 侧三键 DOWN/UP 全干净→根因全在本驱动采样逻辑）：
+//   - 2-of-2 去抖：RT_STS 为裸引脚态，机械 bounce 跨 poll 边界产生假
+//     边沿（乱跳根因）；原始采样连续 2 拍一致才确认状态迁移
+//   - 读失败安全：ChKeysReadByte 失败本拍按“全释放”推进状态机（旧码
+//     早退冻结 mChKeysLast = 漏按/连按根因）
+//   - 队列满覆盖最旧（见 ChKeysPush）：键事件洪水不再挤掉电源确认 0x0D
 //
 STATIC
 VOID
@@ -264,20 +279,34 @@ ChKeysTimerCallback (
   if (!mChKeysOk) {
     return;
   }
+  Pon = 0;
+  Gpio = 0;
   if (!ChKeysReadByte (mChPonApid, 0x1310, &Pon) ||
       !ChKeysReadByte (mChGpioApid, 0x8D10, &Gpio)) {
-    return;
+    // 读失败 = 本拍按全释放处理（旧码早退冻结边沿 = 漏按根因）
+    Now = 0;
+  } else {
+    Now = 0;
+    if ((Pon & 0x80U) != 0) {
+      Now |= 0x01;  // KPDPWR (power)
+    }
+    if ((Pon & 0x40U) != 0) {
+      Now |= 0x02;  // RESIN = volume up (caihong polarity)
+    }
+    if ((Gpio & 0x01U) == 0) {
+      Now |= 0x04;  // GPIO6 active-low = volume down
+    }
   }
 
-  Now = 0;
-  if ((Pon & 0x80U) != 0) {
-    Now |= 0x01;  // KPDPWR (power)
+  // 2-of-2 去抖：原始采样变化即重置计数；连续 2 拍一致（200ms）才确认
+  if (Now != mChKeysPrev) {
+    mChKeysPrev = Now;
+    mChKeysSame = 1;
+    return;
   }
-  if ((Pon & 0x40U) != 0) {
-    Now |= 0x02;  // RESIN = volume up (caihong polarity)
-  }
-  if ((Gpio & 0x01U) == 0) {
-    Now |= 0x04;  // GPIO6 active-low = volume down
+  if (mChKeysSame < 2) {
+    mChKeysSame++;
+    return;
   }
 
   // 每次推送前清零：EFI_INPUT_KEY 两字段互斥，否则音量键事件会残留
@@ -327,6 +356,8 @@ ChKeysReset (
   mChKeyTail = 0;
   mChKeyCount = 0;
   mChKeysLast = 0;
+  mChKeysPrev = 0;
+  mChKeysSame = 0;
   return EFI_SUCCESS;
 }
 
@@ -368,6 +399,8 @@ ChKeysResetEx (
   mChKeyTail = 0;
   mChKeyCount = 0;
   mChKeysLast = 0;
+  mChKeysPrev = 0;
+  mChKeysSame = 0;
   return EFI_SUCCESS;
 }
 
