@@ -257,15 +257,21 @@ jobs:
           # Every phase STREAMS to the job log via tee (run 51738514068 lesson: a
           # fully-redirected subshell failed in ~1s with all three log tails empty
           # — zero diagnostics; streaming + pipefail makes any phase loud).
+          # AM_PATH_LIBGCRYPT m4 stub: the Ubuntu orig tarball ships no gcrypt.m4
+          # (m4/ = .keep only) and the runner has no libgcrypt-dev, so autoreconf
+          # dies at m4-expansion time (run 51739810607: configure.ac:337). Crypto
+          # is optional (enable_crypto defaults to no; ntfsdecrypt is gated by
+          # ENABLE_CRYPTO) — a no-op macro plus --disable-crypto is exact.
           (cd work/src/ntfs-3g-* \
             && echo "== ntfs-3g build dir: $(pwd) ==" \
             && ls -la autogen.sh configure.ac Makefile.am \
             && for t in autoreconf automake autoconf libtoolize aclocal; do command -v "$t" || echo "MISSING_TOOL:$t"; done \
+            && printf 'AC_DEFUN([AM_PATH_LIBGCRYPT], [])\n' > m4/ntfs-gcrypt-stub.m4 \
             && echo "== autogen.sh ==" \
             && sh ./autogen.sh 2>&1 | tee autoreconf.log \
             && echo "== configure ==" \
             && LDFLAGS="-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
-                 --enable-static --disable-shared --with-fuse=internal 2>&1 | tee cfg.log \
+                 --enable-static --disable-shared --with-fuse=internal --disable-crypto 2>&1 | tee cfg.log \
             && echo "== make ==" \
             && make -j$(nproc) 2>&1 | tee build.log \
             && cp ntfsprogs/.libs/mkntfs ntfsprogs/.libs/ntfsfix "$GITHUB_WORKSPACE/out/device-tools/" \
