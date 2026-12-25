@@ -24,6 +24,7 @@
 - `stage3-install-boot-plan.md` — Windows 安装/首启（刷写授权门）
 - `stage3-image-pipeline-blueprint.md` — Windows 镜像流水线蓝图（v1 定案 + **v2 刻录模型 §13–§17**：windows_total_gb 输入/从 userdata 收缩刻录 esp+windows/gptwrite 修补器/双刷入脚本契约/5 产物/release 手动编排）
 - `windows-install-guide.md` — Windows 镜像安装指南（**v0.2，2026-12-24**：v2 刻录模型；警告 14 条红线/分区 GB 数学/ GitHub Actions 用法（build+release dispatch、ISO 24h 直链官方页获取法）/ISO 自定义/boot 镜像上传位置/产物 5 件/安卓两阶段+Windows fastboot 双方案/过渡启动 BCD 重定向/验证门/回滚表/v2 边界）
+- `winimg-R6-bake-netfix-2026-12-25.md` — winimg 首启进桌面净解 bake 规范（2026-12-25 实机验证达成桌面；R6 姿势=state7/flag3 跳 specialize+Setup\CmdLine→oc.cmd+活体激活 Administrator+Winlogon 自动登录+unattend 兜底+ESP boot.wim hold；§3 配方/§4 验证门/§8 CI 集成检查单；**脱敏版，原始含 GUID/序列号件在工作区根与 flash 取证区**）
 - `stage3-peripheral-bringup-plan.md` — 外设 bring-up 路线
 - `stage3-uefi-options.md` — UEFI 路线选项
 - `stage3-windows-plan.md` — Windows 侧计划（参考地图/ACPI 批 2/批 3）
@@ -49,6 +50,7 @@
 - `lenovo-tb710fu-package-analysis.md` — 联想小新 TB710FU 驱动包全量分析
 - `fdt/facts-run45.md` — run45 FDT 事实（+ `fdtfacts.js` 解析器）
 - `device-adb-20261220/`、`device-adb-20261221/`、`device-fastboot-getvar-20261220.txt` — 设备侧采集快照
+- `winimg-R1-R6-full-arc-archive-2026-12-25.md` — 合并镜像→Windows 桌面全程事实留档（2026-12-25；boot#1–#5 轮次+R1–R6 推送取证+UEFI 非回归环对照+死路清单+工件清单与 md5 锚点+未尽事项；**脱敏版，原始件在工作区根与 flash 取证区**）
 
 ## 解释（explanation）
 
