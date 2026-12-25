@@ -206,6 +206,17 @@ static uint64_t disk_bytes(int fd) {
     return (uint64_t)end;
 }
 
+static int pread_full(int fd, void *buf, size_t n, uint64_t off) {
+    size_t got = 0;
+    while (got < n) {
+        ssize_t r = pread(fd, (uint8_t *)buf + got, n - got, (off_t)(off + got));
+        if (r < 0) { if (errno == EINTR) continue; return -1; }
+        if (r == 0) return -1;
+        got += (size_t)r;
+    }
+    return 0;
+}
+
 static uint32_t sector_bytes(int fd) {
     int sz = 0;
     if (ioctl(fd, BLKSSZGET, &sz) == 0 && sz > 0) return (uint32_t)sz;
@@ -220,17 +231,6 @@ static uint32_t sector_bytes(int fd) {
             return cand[i];
     }
     return 512; /* no GPT signature found — let load_gpt report the real error */
-}
-
-static int pread_full(int fd, void *buf, size_t n, uint64_t off) {
-    size_t got = 0;
-    while (got < n) {
-        ssize_t r = pread(fd, (uint8_t *)buf + got, n - got, (off_t)(off + got));
-        if (r < 0) { if (errno == EINTR) continue; return -1; }
-        if (r == 0) return -1;
-        got += (size_t)r;
-    }
-    return 0;
 }
 
 static int pwrite_full(int fd, const void *buf, size_t n, uint64_t off) {
