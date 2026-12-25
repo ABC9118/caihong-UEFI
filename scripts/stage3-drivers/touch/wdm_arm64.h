@@ -335,15 +335,13 @@ typedef struct _HID_XFER_PACKET {
 _Static_assert(offsetof(HID_XFER_PACKET, reportBufferLen) == 0x08, "HID_XFER_PACKET.reportBufferLen");
 _Static_assert(offsetof(HID_XFER_PACKET, reportId)        == 0x0C, "HID_XFER_PACKET.reportId");
 
-/* Kernel imports from ntoskrnl.exe */
+/* Kernel imports from ntoskrnl.exe.
+ * v1.3.0.0: contiguous-memory allocator + KeStall imports removed - the
+ * bit-bang route never allocates DMA and never busy-stalls (timing goes
+ * through KeDelayExecutionThread). */
 NTKERNELAPI PVOID    MmMapIoSpaceEx(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes, ULONG Protect);
 NTKERNELAPI VOID     MmUnmapIoSpace(PVOID BaseAddress, SIZE_T NumberOfBytes);
-NTKERNELAPI PVOID    MmAllocateContiguousMemorySpecifyCache(SIZE_T NumberOfBytes, PHYSICAL_ADDRESS LowestAcceptableAddress, PHYSICAL_ADDRESS HighestAcceptableAddress, PHYSICAL_ADDRESS BoundaryAddressMultiple, ULONG CacheType);
-NTKERNELAPI VOID     MmFreeContiguousMemory(PVOID BaseAddress);
-NTKERNELAPI VOID     MmFreeContiguousMemorySpecifyCache(PVOID BaseAddress, SIZE_T NumberOfBytes, ULONG CacheType);
-NTKERNELAPI PHYSICAL_ADDRESS MmGetPhysicalAddress(PVOID BaseAddress);
 
-NTKERNELAPI VOID     KeStallExecutionProcessor(ULONG MicroSeconds);
 NTKERNELAPI NTSTATUS KeDelayExecutionThread(CCHAR WaitMode, BOOLEAN Alertable, PLARGE_INTEGER Interval);
 NTKERNELAPI VOID     KeInitializeSpinLock(PKSPIN_LOCK SpinLock);
 NTKERNELAPI KIRQL    KeAcquireSpinLockRaiseToDpc(PKSPIN_LOCK SpinLock);
@@ -367,6 +365,8 @@ NTKERNELAPI NTSTATUS PoUnregisterPowerSettingCallback(PVOID Handle);
 
 NTKERNELAPI ULONG    ExSetTimerResolution(ULONG DesiredTime, BOOLEAN SetResolution);
 NTKERNELAPI NTSTATUS PsCreateSystemThread(HANDLE *ThreadHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, PVOID ClientId, PKSTART_ROUTINE StartRoutine, PVOID StartContext);
+/* Opaque ntoskrnl data symbol (the POBJECT_TYPE instance), freestanding form. */
+extern PVOID PsThreadType;
 NTKERNELAPI NTSTATUS PsTerminateSystemThread(NTSTATUS ExitStatus);
 NTKERNELAPI NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, ULONG DesiredAccess, PVOID ObjectType, CCHAR AccessMode, PVOID *Object, PVOID HandleInformation);
 NTKERNELAPI VOID     ObfDereferenceObject(PVOID Object);

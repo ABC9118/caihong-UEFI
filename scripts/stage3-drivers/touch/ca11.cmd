@@ -44,7 +44,7 @@ certutil -hashfile "%SystemRoot%\System32\drivers\caihongtouch.sys" MD5 > C:\cai
 if exist C:\Windows\caihongtouch.log copy /y C:\Windows\caihongtouch.log "%TDIR%\caihongtouch.log" >> %LOG% 2>&1
 rem ESP channel (FAT32 survives hard crash): deploy record + driver log + ca_log
 if not exist X:\caihong mkdir X:\caihong
-echo touch-deploy v1.2.0.0 %date% %time% > X:\caihong\touch-deploy.txt
+echo touch-deploy v1.3.0.0 %date% %time% > X:\caihong\touch-deploy.txt
 if exist C:\Windows\caihongtouch.log copy /y C:\Windows\caihongtouch.log X:\caihong\touch-log.txt >> %LOG% 2>&1
 if exist C:\ca_log.txt copy /y C:\ca_log.txt X:\caihong\ca_log.txt >> %LOG% 2>&1
 sc query caihongtouch >> %LOG% 2>&1

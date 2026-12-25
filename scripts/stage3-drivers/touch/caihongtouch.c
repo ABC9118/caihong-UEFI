@@ -22,26 +22,36 @@
  *     the pin readback, i.e. at the first BbWr in TouchBbPrepare. Plus per-write
  *     staged markers bb t1..t10 (flushed) so one boot localizes any residual
  *     trap to a single register.
+ *   - v1.3.0.0 = T1 enablement infrastructure (2026-12-25 pre-work): bring-up
+ *     thread launch (TOUCH_T1_LAUNCH, default 0 = probe-only behavior unchanged),
+ *     SeReinit() honors sclkDiv (real slow-SCLK fallback via doubled bit delay),
+ *     SpiErrors counter actually incremented, GENI-route dead constants/fields
+ *     removed. Thread start stays compile-gated until T0' transport is
+ *     device-proven (decision tree: docs/gpu-multisystem-plan.md §4.1).
+ *   - v1.3.0.0 R3 batch (2026-12-25, per TOUCH-SURVEY-R3): Lenovo TB710FU patch-9
+ *     charge-noise port (ACDC power-source tracking + EVENT_MAP_HOST_CMD 0x53/0x51,
+ *     gated TOUCH_T1_NOISE), WDT/ESD recovery aligned to consecutive-frame
+ *     thresholds (0x77 x3; 0xFD/0xFE x10; ACI 0x1FB605<-0xA5 before 0xFE recovery),
+ *     adaptive idle polling (4ms -> 50ms after 1s idle), ~60s health line,
+ *     frame-skip counter, display+ACDC power callbacks actually registered (PW-9),
+ *     0x69 bootloader-reset LCD-blackout caution noted (UniXNU NT36672A RFC).
+ *   - v1.3.0.0 R3 batch-3 (2026-12-25, double-review hardening): boot charge send
+ *     also arms E->OnAc=TRUE (state parity - the power-setting callback delivers
+ *     no initial state; keeps the fw-reload resend self-consistent until the
+ *     first real ACDC event); health line gains an ac= field; build.bat gains
+ *     SYS_MISSING_T1_* negative self-checks (gate=0 machine proof).
  */
 
 #include "wdm_arm64.h"
 #include "nvt_fw_blob.h"
 
-#define SE4_PHYS           0x00A90000ULL
+/* Bit-bang transport surface (v1.3.0.0): ONLY the TLMM pin tile (0x0F130000
+ * ..0x0F133000) + GPIO161/162 pages. No SE4/GCC/SMMU/DMA anywhere - the
+ * GENI-route constants and struct fields were removed (never mapped/allocated
+ * in the bit-bang route; the guarded cleanup blocks in TouchStopHw likewise). */
 #define TLMM_GPIO161_PHYS  0x0F1A1000ULL
 #define TLMM_GPIO162_PHYS  0x0F1A2000ULL
-
-/* SM8650 (pineapple) QUP1 SE4 bring-up resources - caihong UEFI never touches SE4 */
-#define GCC_PHYS           0x00100000ULL
-#define GCC_MAP_SIZE       0x00054000u   /* covers 0x52020 (gpll0) and 0x183c8 (s4 rcg) */
 #define TLMM_SPI48_PHYS    0x0F130000ULL /* GPIO48 pin page; 48-51 = 0x0F130000..0x0F133000 (0x0F100000 tile) */
-#define SMMU_PHYS          0x15000000ULL
-#define SMMU_MAP_SIZE      0x000D0000u
-#define SE4_SMMU_SID       0x00A3u
-
-#define DMA_ALLOC_SIZE     8192u
-#define DMA_TX_OFF         0u
-#define DMA_RX_OFF         4096u
 #define NVT_XFER_CHUNK     2048u
 
 #define NVT_SUPER_RES_N    10u
@@ -71,6 +81,24 @@
 #define NVT_EVENT_HOST_CMD        0x50u
 #define NVT_EVENT_RESET_COMPLETE  0x60u
 #define NVT_EVENT_FWINFO          0x78u
+
+/* Host-command & noise-mitigation addresses. Linux nvt_ts convention: the
+ * EVENT_MAP_* values are offsets relative to EVENT_BUF (abs = EVENT_BUF + off);
+ * charge-noise host commands 0x53/0x51 and the ACI error clear are the Lenovo
+ * TB710FU patch-9 values (same NT36532 IC family). 0x1FB605 semantics on the
+ * caihong HUAXING fw = T1 后复测 (R3). */
+#define NVT_HOST_CMD_ADDR         (NVT_EVENT_BUF_ADDR + 0x50u) /* EVENT_MAP_HOST_CMD */
+#define NVT_ACI_ERROR_ADDR        0x1FB605u
+#define NVT_CMD_CHARGE_AC         0x53u /* EVENT_MAP_HOST_CMD <- 0x53: charge-noise immunity ON (AC) */
+#define NVT_CMD_CHARGE_DC         0x51u /* EVENT_MAP_HOST_CMD <- 0x51: immunity OFF (DC) */
+
+/* R3 patch-9 write-path gate (charge host commands + ACI error clear).
+ * Default 0: the read-path noise alignment (WDT/ESD consecutive-frame
+ * thresholds, frame-skip counter) is ungated; only the two unverified-on-
+ * caihong write forms are gated. Must precede first use (power cb + thread). */
+#ifndef TOUCH_T1_NOISE
+#define TOUCH_T1_NOISE 0u
+#endif
 
 #define HID_REPORT_ID_TOUCH       1u
 #define HID_REPORT_ID_MAXCOUNT    2u
@@ -208,14 +236,9 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          QueueTail;
     ULONG          QueueCount;
 
-    PUCHAR         SeBase;
     PUCHAR         Gpio161Base;
     PUCHAR         Gpio162Base;
-    PUCHAR         GccBase;
     PUCHAR         TlmmSpiBase;
-    PUCHAR         SmmuBase;
-    PUCHAR         DmaVa;
-    ULONG          DmaPa;
 
     volatile LONG  StopFlag;
     volatile LONG  Running;
@@ -235,6 +258,13 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          SpiErrors;
     ULONG          CsumErrors;
     ULONG          ReportsSent;
+    ULONG          FrameSkipCount;   /* anomaly frames: id>10 incl. DATA_PROTOCOL (id=30) non-coordinate status frames (id=0 no-contact marker is normal traffic, not counted) */
+    ULONG          Wdt77Run;         /* consecutive 0x77 frames (reflash at >=3; Lenovo patch-9 alignment) */
+    ULONG          WdtFdFeRun;       /* consecutive 0xFD/0xFE frames (reflash at >10) */
+    ULONG          IdleFrames;       /* frames without a down-contact (adaptive poll: 4ms -> 50ms at >=250) */
+    ULONG          HealthTicks;      /* frames since last health log line (~60s at 4ms bring-up poll) */
+    BOOLEAN        OnAc;             /* last GUID_ACDC_POWER_SOURCE state (PoAc=0/PoDc=1/PoHot=2) */
+    PVOID          PowerCbReg2;      /* GUID_ACDC_POWER_SOURCE registration handle */
 
     NTSTATUS       LogCreateSt;
     NTSTATUS       LogWriteSt;
@@ -245,16 +275,43 @@ typedef struct _TOUCH_DEV_EXT {
 static const GUID GUID_CONSOLE_DISPLAY_STATE = {
     0x6FE69556u, 0x704Au, 0x47A0u, { 0x8Fu, 0x24u, 0xC2u, 0x8Du, 0x93u, 0x6Fu, 0xDAu, 0x47u }
 };
+static const GUID GUID_ACDC_POWER_SOURCE = {
+    0x5D3E9A59u, 0xE9D5u, 0x4B00u, { 0xA6u, 0xBDu, 0xFFu, 0x34u, 0xFFu, 0x51u, 0x65u, 0x48u }
+};
 
+static BOOLEAN NvtWriteAddr(PTOUCH_DEV_EXT E, ULONG addr, UCHAR val); /* fwd: power-cb charge path */
+static VOID LogAppendStr(PTOUCH_DEV_EXT E, PCSTR s);                 /* fwd: power-cb diagnostics */
+static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits);
+static VOID LogFlushToFile(PTOUCH_DEV_EXT E);
+
+static BOOLEAN TouchGuidEqual(const GUID *a, const GUID *b) {
+    if (a->Data1 != b->Data1 || a->Data2 != b->Data2 || a->Data3 != b->Data3) return FALSE;
+    for (ULONG i = 0; i < 8u; i++) if (a->Data4[i] != b->Data4[i]) return FALSE;
+    return TRUE;
+}
+
+/* Display-off suspends the poll loop (WakeEvent); ACDC transitions drive the
+   Lenovo patch-9 charge-noise host commands (gated TOUCH_T1_NOISE). */
 static NTSTATUS TouchPowerSettingCb(LPCGUID SettingGuid, PVOID Value, ULONG ValueLength, PVOID Context) {
-    (VOID)SettingGuid;
     PTOUCH_DEV_EXT E = (PTOUCH_DEV_EXT)Context;
-    if (E != NULL && Value != NULL && ValueLength >= sizeof(ULONG)) {
-        ULONG st = *(const ULONG *)Value;
-        LONG off = (st == 0u) ? 1 : 0;
+    if (E == NULL || Value == NULL || ValueLength < sizeof(ULONG)) return STATUS_SUCCESS;
+    ULONG st = *(const ULONG *)Value;
+    if (SettingGuid != NULL && TouchGuidEqual(SettingGuid, &GUID_CONSOLE_DISPLAY_STATE)) {
+        LONG off = (st == 2u) ? 1 : 0; /* GUID_CONSOLE_DISPLAY_STATE: 1=on, 2=off (dimmed keeps polling) - pre-batch-2 code tested st==0, which never occurs, so the DisplayOff suspension never armed */
         LONG prev = __atomic_exchange_n(&E->DisplayOff, off, __ATOMIC_SEQ_CST);
-        if (prev != off) {
-            KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
+        if (prev != off) KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
+    } else if (SettingGuid != NULL && TouchGuidEqual(SettingGuid, &GUID_ACDC_POWER_SOURCE)) {
+        BOOLEAN onAc = (st == 0u); /* PoAc=0 / PoDc=1 / PoHot=2 */
+        if (onAc != E->OnAc) {
+            E->OnAc = onAc;
+#if TOUCH_T1_NOISE
+            (VOID)NvtWriteAddr(E, NVT_HOST_CMD_ADDR, onAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC);
+            LogAppendStr(E, "T1 charge cmd="); LogAppendHex(E, onAc ? 0x53u : 0x51u, 2);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+#else
+            LogAppendStr(E, "ACDC="); LogAppendHex(E, onAc ? 0u : 1u, 1);
+            LogAppendStr(E, " (charge cmd gated off)\r\n"); LogFlushToFile(E);
+#endif
         }
     }
     return STATUS_SUCCESS;
@@ -345,9 +402,13 @@ static VOID DelayMs(ULONG ms) {
 #define BB_CFG       0x00u
 #define BB_IO        0x04u
 
-static VOID BbDelay(VOID) {
+/* Bit delay. v1.3.0.0: scales with E->SclkDiv so the SeReinit(sclkDiv=3) slow
+ * fallback is real (bit-bang has no hardware divider; 24 nops = nominal 9.6 MHz
+ * class, 48 nops = half). */
+static VOID BbDelay(PTOUCH_DEV_EXT E) {
     volatile ULONG i;
-    for (i = 0; i < 24u; i++) { __asm__ __volatile__("nop"); }
+    ULONG n = (E->SclkDiv >= 3u) ? 48u : 24u;
+    for (i = 0; i < n; i++) { __asm__ __volatile__("nop"); }
 }
 
 static ULONG BbRd(PTOUCH_DEV_EXT E, ULONG off) {
@@ -392,17 +453,17 @@ static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
     LogAppendStr(E, "bb t4: mosi cfg\r\n"); LogFlushToFile(E);
     BbWr(E, BB_PAGE(BB_PIN_CLK)  + BB_CFG, 0x381u); /* out, drv6, pull-down, OE */
     LogAppendStr(E, "bb t5: clk cfg\r\n"); LogFlushToFile(E);
-    BbWr(E, BB_PAGE(BB_PIN_CS)   + BB_CFG, 0x303u); /* out, drv4, pull-up,   OE */
+    BbWr(E, BB_PAGE(BB_PIN_CS)   + BB_CFG, 0x303u); /* out, drv4, keeper, OE (pull field 0b11=keeper; CS is driven so pull is don't-care) */
     LogAppendStr(E, "bb t6: cs cfg\r\n"); LogFlushToFile(E);
     BbWr(E, BB_PAGE(BB_PIN_CS)   + BB_IO,  2u);     /* CS high */
     LogAppendStr(E, "bb t7: cs high\r\n"); LogFlushToFile(E);
 
     if (E->Gpio162Base != NULL) {
-        /* INT pin: plain input with pull-up (polled for now) */
+        /* INT pin: plain input, CFG=0x3 (pull field 0b11=keeper; polled mode - the bring-up thread never consumes the INT line) */
         WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x03u);
     }
     LogAppendStr(E, "bb t8: g162 int cfg\r\n"); LogFlushToFile(E);
-    BbDelay();
+    BbDelay(E);
 
     /* readback: the written CFG/IO words must round-trip (write-landed proof) */
     LogAppendStr(E, "bb t9: rb io48="); LogAppendHex(E, BbRd(E, BB_PAGE(0) + BB_IO), 2);
@@ -420,10 +481,11 @@ static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
     return TRUE;
 }
 
-/* Kept under the old name: the protocol layer calls SeReinit() once before use. */
+/* Kept under the old name: the protocol layer calls SeReinit() once before use.
+ * v1.3.0.0: honors sclkDiv (the old code discarded it and hardcoded 2, which
+ * made the 6.4 MHz-class fallback a no-op). */
 static BOOLEAN SeReinit(PTOUCH_DEV_EXT E, ULONG sclkDiv) {
-    (VOID)sclkDiv;
-    E->SclkDiv = 2u;
+    E->SclkDiv = sclkDiv;
     if (!TouchBbPrepare(E)) {
         LogAppendStr(E, "bb: pin prep FAIL\r\n");
         LogFlushToFile(E);
@@ -440,26 +502,26 @@ static BOOLEAN GeniSpiXfer(PTOUCH_DEV_EXT E, const UCHAR *tx, UCHAR *rx, ULONG l
     if (E->TlmmSpiBase == NULL) return FALSE;
 
     BbPinOut(E, BB_PIN_CS, FALSE);
-    BbDelay();
+    BbDelay(E);
     for (i = 0; i < len; i++) {
         UCHAR out = (tx != NULL) ? tx[i] : 0u;
         UCHAR in = 0u;
         for (b = 7; b >= 0; b--) {
             BbPinOut(E, BB_PIN_MOSI, ((out >> b) & 1u) != 0u);
-            BbDelay();
+            BbDelay(E);
             BbPinOut(E, BB_PIN_CLK, TRUE);
-            BbDelay();
+            BbDelay(E);
             if (rx != NULL && BbPinIn(E, BB_PIN_MISO)) {
                 in |= (UCHAR)(1u << b);
             }
             BbPinOut(E, BB_PIN_CLK, FALSE);
-            BbDelay();
+            BbDelay(E);
         }
         if (rx != NULL) rx[i] = in;
     }
-    BbDelay();
+    BbDelay(E);
     BbPinOut(E, BB_PIN_CS, TRUE);
-    BbDelay();
+    BbDelay(E);
     return TRUE;
 }
 
@@ -469,6 +531,7 @@ static BOOLEAN NvtSpiWrite(PTOUCH_DEV_EXT E, UCHAR *buf, ULONG len) {
     buf[0] = (UCHAR)(buf[0] | 0x80u);
     for (ULONG r = 0; r < 5u; r++) {
         if (GeniSpiXfer(E, buf, NULL, len)) return TRUE;
+        E->SpiErrors++;   /* v1.3.0.0: counter was never incremented (T2) */
     }
     return FALSE;
 }
@@ -485,6 +548,7 @@ static BOOLEAN NvtSpiRead(PTOUCH_DEV_EXT E, UCHAR *buf, ULONG len) {
             if (len > 1u) memcpy(buf + 1, rx + 2, len - 1u);
             return TRUE;
         }
+        E->SpiErrors++;   /* v1.3.0.0: counter was never incremented (T2) */
     }
     return FALSE;
 }
@@ -517,7 +581,19 @@ static VOID NvtEngReset(PTOUCH_DEV_EXT E) {
     DelayMs(2);
 }
 
+/* Host command via EVENT_MAP_HOST_CMD (event-map offset 0x50, absolute
+ * EVENT_BUF+0x50; Linux nvt_ts convention - page scheme cross-validated against
+ * the mainline-adjacent NT36672A RFC port: 0xFF + addr>>15 + addr>>7). */
+static BOOLEAN NvtSendHostCommand(PTOUCH_DEV_EXT E, UCHAR cmd) {
+    return NvtWriteAddr(E, NVT_HOST_CMD_ADDR, cmd);
+}
+
 static VOID NvtBootloaderReset(PTOUCH_DEV_EXT E) {
+    /* 0x69 -> SWRST_N8 (0x1FB43E): tb710 heritage, same IC family. Caution
+       (UniXNU NT36672A RFC port, 2026-09): on some Novatek TDDI the 0x69 form
+       also resets the display timing generator (LCD blackout); the alternative
+       is SPI_RD_FAST <- 0x00. If T1 shows a display blackout during fw
+       download on caihong, switch to the SPI_RD_FAST form. */
     NvtWriteAddr(E, NVT_SWRST_SIF_ADDR, 0x69u);
     DelayMs(6);
 }
@@ -904,6 +980,11 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, " fw=0x"); LogAppendHex(E, E->FwVer, 2);
         LogAppendStr(E, " sclkDiv="); LogAppendHex(E, E->SclkDiv, 1);
         LogAppendStr(E, "\r\n");
+#if TOUCH_T1_NOISE
+        (VOID)NvtSendHostCommand(E, NVT_CMD_CHARGE_AC); /* boot-time AC form (Lenovo patch 9: 开机下发 0x53); ACDC callback maintains thereafter */
+        E->OnAc = TRUE; /* state parity with the AC form just sent - PoRegisterPowerSettingCallback delivers no initial state, so without this the fw-reload resend (below) would fire the DC form on a never-transitioned boot until the first real ACDC event */
+        LogAppendStr(E, "T1 charge cmd=53 boot\r\n"); LogFlushToFile(E);
+#endif
     } else {
         TLOG("NT36532 init failed: id=%02X %02X %02X %02X %02X %02X spiErr=%u\n",
              E->ChipId[0], E->ChipId[1], E->ChipId[2], E->ChipId[3], E->ChipId[4], E->ChipId[5], E->SpiErrors);
@@ -931,7 +1012,10 @@ static VOID TouchThread(PVOID Ctx) {
             ExSetTimerResolution(10000u, TRUE);
             E->TimerResSet = TRUE;
         }
-        DelayMs(4);
+        /* Adaptive poll (R3/UniXNU-sheng behavior): 4ms bring-up headroom;
+         * 50ms after 250 frames (~1s) without a down-contact (IC active scan
+         * ~120Hz - sheng median report interval 8.3ms; uke polling ~58fps stable). */
+        DelayMs(E->IdleFrames >= 250u ? 50u : 4u);
         if (E->StopFlag) break;
 
         /* If never flashed successfully yet, retry every 2 seconds */
@@ -942,6 +1026,9 @@ static VOID TouchThread(PVOID Ctx) {
                 SeReinit(E, E->SclkDiv);
                 if (NvtBootAndFlash(E)) {
                     LogAppendStr(E, "Retry NT36532 OK fw=0x"); LogAppendHex(E, E->FwVer, 2); LogAppendStr(E, "\r\n");
+#if TOUCH_T1_NOISE
+                    (VOID)NvtSendHostCommand(E, E->OnAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC); /* patch 9: re-send on fw reload */
+#endif
                     LogFlushToFile(E);
                 }
             }
@@ -961,13 +1048,41 @@ static VOID TouchThread(PVOID Ctx) {
             continue;
         }
 
-        /* WDT recovery signature (0x77 / 0xFE) */
-        if (pt[1] == 0x77u || pt[1] == 0xFEu) {
-            TLOG("NT36532 WDT signature 0x%02X, reflashing\n", pt[1]);
-            NvtBootAndFlash(E);
+        /* WDT/ESD recovery signatures - consecutive-frame thresholds aligned to
+         * Lenovo TB710FU patch 9 (R3; same IC family): 0x77 needs >=3 consecutive
+         * frames (a single noisy frame is not WDT); 0xFD/0xFE need >10; before a
+         * 0xFE-triggered recovery the ACI error register 0x1FB605 is cleared with
+         * 0xA5 (write path gated TOUCH_T1_NOISE; semantics on the caihong HUAXING
+         * fw = T1 后复测). */
+        if (pt[1] == 0x77u) {
+            E->Wdt77Run++;
+            if (E->Wdt77Run >= 3u) {
+                TLOG("NT36532 WDT 0x77 x%u, reflashing\n", E->Wdt77Run);
+                LogAppendStr(E, "T1 wdt77 x"); LogAppendHex(E, E->Wdt77Run, 2); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                NvtBootAndFlash(E);
+                E->Wdt77Run = 0;
+            }
             badRun = 0;
             continue;
         }
+        if (pt[1] == 0xFDu || pt[1] == 0xFEu) {
+            E->WdtFdFeRun++;
+            if (E->WdtFdFeRun > 10u) {
+                if (pt[1] == 0xFEu) {
+#if TOUCH_T1_NOISE
+                    (VOID)NvtWriteAddr(E, NVT_ACI_ERROR_ADDR, 0xA5u); /* ACI error clear before 0xFE recovery (patch 9) */
+#endif
+                }
+                TLOG("NT36532 ESD signature 0x%02X x%u, reflashing\n", pt[1], E->WdtFdFeRun);
+                LogAppendStr(E, "T1 esd 0x"); LogAppendHex(E, pt[1], 2); LogAppendStr(E, " x"); LogAppendHex(E, E->WdtFdFeRun, 2); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                NvtBootAndFlash(E);
+                E->WdtFdFeRun = 0;
+            }
+            badRun = 0;
+            continue;
+        }
+        E->Wdt77Run = 0;
+        E->WdtFdFeRun = 0;
 
         if (!VerifyPointChecksum(pt)) {
             E->CsumErrors++;
@@ -991,19 +1106,27 @@ static VOID TouchThread(PVOID Ctx) {
         USHORT  nowX[TOUCH_MAX_FINGERS];
         USHORT  nowY[TOUCH_MAX_FINGERS];
 
+        BOOLEAN anyDown = FALSE;
         memset(nowDown, 0, sizeof(nowDown));
         for (ULONG i = 0; i < TOUCH_MAX_FINGERS; i++) {
             ULONG pos = 1u + 6u * i;
             UCHAR b0  = pt[pos];
             UCHAR id  = (UCHAR)(b0 >> 3);
             UCHAR evt = (UCHAR)(b0 & 0x07u);
-            if (id == 0u || id > TOUCH_MAX_FINGERS) continue;
+            if (id == 0u) continue;               /* no-contact marker: normal idle traffic */
+            if (id > TOUCH_MAX_FINGERS) {         /* id>10 incl. DATA_PROTOCOL (id=30) non-coordinate
+                                                    * status frames: skip but keep held fingers
+                                                    * (Lenovo patch 9: never treat as release) */
+                E->FrameSkipCount++;
+                continue;
+            }
             if (evt == 1u || evt == 2u) {
                 ULONG x = ((ULONG)pt[pos + 1u] << 8) | (ULONG)pt[pos + 2u];
                 ULONG y = ((ULONG)pt[pos + 3u] << 8) | (ULONG)pt[pos + 4u];
                 if (x > TOUCH_MAX_WIDTH || y > TOUCH_MAX_HEIGHT) continue;
                 UCHAR slot = (UCHAR)(id - 1u);
                 nowDown[slot] = TRUE;
+                anyDown = TRUE;
                 nowX[slot] = (USHORT)x;
                 nowY[slot] = (USHORT)y;
             }
@@ -1058,7 +1181,8 @@ static VOID TouchThread(PVOID Ctx) {
             memcpy(prevX, nowX, sizeof(prevX));
             memcpy(prevY, nowY, sizeof(prevY));
         } else {
-            /* Periodic 5-second health check while idle (matches Linux nvt_fw_health_work) */
+            /* Periodic health check while idle (matches Linux nvt_fw_health_work):
+             * ~5s at the 4ms bring-up poll, ~60s once idle-slowed to 50ms */
             idleTicks++;
             if (idleTicks >= 1250u) {
                 idleTicks = 0;
@@ -1070,6 +1194,22 @@ static VOID TouchThread(PVOID Ctx) {
                     NvtSetPage(E, NVT_EVENT_BUF_ADDR);
                 }
             }
+        }
+
+        /* Adaptive-poll idle accounting + ~60s health line (bring-up poll rate;
+         * ~12min once settled at 50ms). */
+        if (anyDown) E->IdleFrames = 0; else E->IdleFrames++;
+        if (++E->HealthTicks >= 15000u) {
+            E->HealthTicks = 0;
+            LogAppendStr(E, "T1 health: skip="); LogAppendHex(E, E->FrameSkipCount, 4);
+            LogAppendStr(E, " rpt="); LogAppendHex(E, E->ReportsSent, 4);
+            LogAppendStr(E, " csum="); LogAppendHex(E, E->CsumErrors, 4);
+            LogAppendStr(E, " spi="); LogAppendHex(E, E->SpiErrors, 4);
+            LogAppendStr(E, " fw="); LogAppendHex(E, E->FlashOkCount, 2);
+            LogAppendStr(E, "/"); LogAppendHex(E, E->FlashFailCount, 2);
+            LogAppendStr(E, " idle="); LogAppendHex(E, E->IdleFrames, 4);
+            LogAppendStr(E, " ac="); LogAppendHex(E, E->OnAc ? 1u : 0u, 1);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         }
     }
 
@@ -1114,6 +1254,51 @@ static VOID TouchRegDw(const WCHAR *name, ULONG val) {
  * TLMM bit-bang pins can be configured + clocked - WITHOUT touching GCC, SE4,
  * SMMU or downloading firmware. Only reads the Novatek chip-id block.
  * ========================================================================== */
+/* ---- T1 bring-up thread (v1.3.0.0; compile-time gated, default OFF) ---------
+ * T0/T0' are probe-only by design. TOUCH_T1_LAUNCH=1 arms full bring-up: after
+ * a successful chip-id read, TouchStartHw launches TouchThread, which runs
+ * NvtBootAndFlash (firmware download gate) and then the 4ms coordinate polling
+ * loop. Flip to 1 ONLY after T0' transport is device-proven (bb t9 readback +
+ * T0 chipid ok=1; decision tree: docs/gpu-multisystem-plan.md §4.1). */
+#ifndef TOUCH_T1_LAUNCH
+#define TOUCH_T1_LAUNCH 0u
+#endif
+
+/* TOUCH_T1_NOISE gate: defined up with the register constants (before its
+   first use in the power callback + thread). */
+
+static NTSTATUS TouchLaunchThread(PTOUCH_DEV_EXT E) {
+    OBJECT_ATTRIBUTES oa;
+    HANDLE hThread = NULL;
+    NTSTATUS st;
+
+    InitObjAttr(&oa, NULL, OBJ_KERNEL_HANDLE);
+    E->Running = 1;
+    st = PsCreateSystemThread(&hThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
+                              (PKSTART_ROUTINE)TouchThread, E);
+    if (!NT_SUCCESS(st)) {
+        E->Running = 0;
+        return st;
+    }
+    /* Keep the dispatcher-object pointer (not the handle) for the
+       KeWaitForSingleObject / ObfDereferenceObject pair in TouchStopHw. */
+    st = ObReferenceObjectByHandle(hThread, THREAD_ALL_ACCESS, PsThreadType,
+                                   KernelMode, &E->ThreadObj, NULL);
+    ZwClose(hThread);
+    if (!NT_SUCCESS(st)) {
+        /* PW-1: the thread is already running (PsCreateSystemThread succeeded)
+           but we hold no dispatcher-object pointer, so TouchStopHw cannot wait
+           for it. Arm StopFlag so the thread self-terminates at its next loop
+           check (<= one SPI op + 4ms poll) instead of racing the IO-space unmap
+           at device removal. */
+        E->StopFlag = 1;
+        E->ThreadObj = NULL;
+        E->Running = 0;
+        return st;
+    }
+    return STATUS_SUCCESS;
+}
+
 static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     PHYSICAL_ADDRESS pa;
 
@@ -1178,14 +1363,44 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
         ULONG k;
         LogAppendStr(E, "T0 chipid ok="); LogAppendHex(E, idOk ? 1u : 0u, 1);
         LogAppendStr(E, " id=");
-        for (k = 0; k < 6u; k++) { LogAppendHex(E, E->ChipId[k], 2); LogAppendStr(E, " "); }
+        for (k = 0; k < 6u; k++) { LogAppendStr(E, " "); LogAppendHex(E, E->ChipId[k], 2); LogAppendStr(E, " "); }
         LogAppendStr(E, " casc="); LogAppendHex(E, E->IsCascade, 1);
         LogAppendStr(E, " spiErr="); LogAppendHex(E, E->SpiErrors, 4);
         LogAppendStr(E, "\r\n");
         LogFlushToFile(E);
+#if TOUCH_T1_LAUNCH
+        if (idOk) {
+            NTSTATUS lst = TouchLaunchThread(E);
+            TouchRegStr(L"Phase", L"t1-thread");
+            LogAppendStr(E, "T1 thread launch=0x"); LogAppendHex(E, (ULONG)lst, 8);
+            LogAppendStr(E, "\r\n");
+            LogFlushToFile(E);
+        } else {
+            LogAppendStr(E, "T1 skipped: chipid fail\r\n");
+            LogFlushToFile(E);
+        }
+#endif
     }
+#if TOUCH_T1_LAUNCH
+    /* Power-management wiring (R3/PW-9): the display-off + ACDC callbacks were
+       ported but never registered - the thread's DisplayOff wait branch was dead.
+       Registered here so the T1 thread suspends polling with the display and
+       tracks AC/DC for the patch-9 charge commands. Registration failure is
+       logged but does not fail START_DEVICE (polling loop still works). */
+    {
+        NTSTATUS pst = PoRegisterPowerSettingCallback(E->Self, &GUID_CONSOLE_DISPLAY_STATE, TouchPowerSettingCb, E, &E->PowerCbReg);
+        LogAppendStr(E, "T1 pw-reg display=0x"); LogAppendHex(E, (ULONG)pst, 8); LogAppendStr(E, "\r\n");
+        pst = PoRegisterPowerSettingCallback(E->Self, &GUID_ACDC_POWER_SOURCE, TouchPowerSettingCb, E, &E->PowerCbReg2);
+        LogAppendStr(E, "T1 pw-reg acdc=0x"); LogAppendHex(E, (ULONG)pst, 8); LogAppendStr(E, "\r\n");
+        LogFlushToFile(E);
+    }
+#endif
     TouchRegStr(L"Phase", L"t0-done");
+#if TOUCH_T1_LAUNCH
+    LogAppendStr(E, "T0 done (T1 thread armed)\r\n");
+#else
     LogAppendStr(E, "T0 done (firmware download disabled in T0)\r\n");
+#endif
     LogFlushToFile(E);
     return STATUS_SUCCESS;
 }
@@ -1195,6 +1410,10 @@ static VOID TouchStopHw(PTOUCH_DEV_EXT E) {
     if (E->PowerCbReg != NULL) {
         (VOID)PoUnregisterPowerSettingCallback(E->PowerCbReg);
         E->PowerCbReg = NULL;
+    }
+    if (E->PowerCbReg2 != NULL) {
+        (VOID)PoUnregisterPowerSettingCallback(E->PowerCbReg2);
+        E->PowerCbReg2 = NULL;
     }
     E->StopFlag = 1;
     KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
@@ -1208,15 +1427,6 @@ static VOID TouchStopHw(PTOUCH_DEV_EXT E) {
         ExSetTimerResolution(10000u, FALSE);
         E->TimerResSet = FALSE;
     }
-    if (E->DmaVa != NULL) {
-        MmFreeContiguousMemorySpecifyCache(E->DmaVa, DMA_ALLOC_SIZE, MmNonCached);
-        E->DmaVa = NULL;
-        E->DmaPa = 0;
-    }
-    if (E->SeBase != NULL) {
-        MmUnmapIoSpace(E->SeBase, 0x1000);
-        E->SeBase = NULL;
-    }
     if (E->Gpio161Base != NULL) {
         MmUnmapIoSpace(E->Gpio161Base, 0x1000);
         E->Gpio161Base = NULL;
@@ -1225,17 +1435,9 @@ static VOID TouchStopHw(PTOUCH_DEV_EXT E) {
         MmUnmapIoSpace(E->Gpio162Base, 0x1000);
         E->Gpio162Base = NULL;
     }
-    if (E->GccBase != NULL) {
-        MmUnmapIoSpace(E->GccBase, GCC_MAP_SIZE);
-        E->GccBase = NULL;
-    }
     if (E->TlmmSpiBase != NULL) {
         MmUnmapIoSpace(E->TlmmSpiBase, 0x4000u);
         E->TlmmSpiBase = NULL;
-    }
-    if (E->SmmuBase != NULL) {
-        MmUnmapIoSpace(E->SmmuBase, SMMU_MAP_SIZE);
-        E->SmmuBase = NULL;
     }
 }
 

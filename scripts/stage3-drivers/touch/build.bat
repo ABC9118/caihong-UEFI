@@ -30,7 +30,7 @@ for %%c in (clang.exe) do if not defined CLANG if exist "%%~$PATH:c" set "CLANG=
 if not defined CLANG if exist "C:\Program Files\LLVM\bin\clang.exe" set "CLANG=C:\Program Files\LLVM\bin\clang.exe"
 if not defined CLANG ( echo [ERR] clang.exe not found & exit /b 1 )
 set "LLD="
-for %%c in (lld-link.exe) do if not defined LLD if exist "%%~$PATH:c" set "LLD=%%~$PATH:c"
+for %%c in (lld-link.exe) do if not defined LLD if exist "%%~$PATH:lld-link.exe" set "LLD=%%~$PATH:lld-link.exe"
 if not defined LLD if exist "C:\Program Files\LLVM\bin\lld-link.exe" set "LLD=C:\Program Files\LLVM\bin\lld-link.exe"
 if not defined LLD ( echo [ERR] lld-link.exe not found & exit /b 1 )
 echo [cfg] CLANG=%CLANG%
@@ -52,4 +52,9 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
+rem [diag] gate=0 machine proof (pre-work batch 3): with TOUCH_T1_LAUNCH=0 and
+rem TOUCH_T1_NOISE=0 the T1 strings are preprocessed out and must NOT appear in
+rem the default build. HAS here = gate accidentally flipped / patch misapplied.
+findstr /c:"T1 thread launch" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_THREAD_LAUNCH_BUG || echo SYS_MISSING_T1_THREAD_LAUNCH_OK
+findstr /c:"T1 health" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_HEALTH_BUG || echo SYS_MISSING_T1_HEALTH_OK
 exit /b 0
