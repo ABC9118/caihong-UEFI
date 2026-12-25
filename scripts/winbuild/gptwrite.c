@@ -545,6 +545,8 @@ static int mode_apply(int argc, char **argv, int idx, int dry_run, int force) {
             adds[nadds].bytes = parse_bytes(argv[i + 3]);
             i += 3;
             nadds++;
+        } else if (!strcmp(argv[i], "--dry-run") || !strcmp(argv[i], "--force")) {
+            /* parsed by main()'s pre-scan; single token, nothing to consume */
         } else {
             fail("unknown apply argument: %s", argv[i]);
         }

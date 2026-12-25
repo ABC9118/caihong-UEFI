@@ -140,7 +140,7 @@ def parse_info(text):
                 if "=" in kv:
                     k, v = kv.split("=", 1)
                     d[k] = v
-            out["entry:" + d.get("name", "?")] = d
+            out["entry:name=" + d.get("name", "?")] = d
     return out
 
 
