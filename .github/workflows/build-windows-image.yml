@@ -251,8 +251,12 @@ jobs:
           # --with-fuse=internal (the default) needs no external libfuse; automake
           # top level does not forward per-program targets -> full make; static-only
           # link puts the real ELFs at ntfsprogs/ top level (run 51740592451
-          # empirical: libtool links "-o ntfsfix" directly, no .libs/ copy); uuid
-          # comes from the extracted arm64 uuid-dev
+          # empirical: libtool links "-o ntfsfix" directly, no .libs/ copy);
+          # libtool CONSUMES bare -static (run 51741068508: present in the wrapper
+          # invocation, absent from the final gcc link -> dynamic PIE; the file
+          # guard caught it exactly as designed) -> -Wc,-static passthrough puts
+          # -static on the real compiler command line; uuid comes from the
+          # extracted arm64 uuid-dev
           # (configure.ac probes via AC_CHECK_HEADER + AC_CHECK_LIB, not pkg-config)
           # and the ENABLE_UUID config.h guard below proves mkntfs keeps DCE UUID
           # generation instead of silently degrading to an all-zero volume GUID.
@@ -272,7 +276,7 @@ jobs:
             && echo "== autogen.sh ==" \
             && sh ./autogen.sh 2>&1 | tee autoreconf.log \
             && echo "== configure ==" \
-            && LDFLAGS="-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
+            && LDFLAGS="-Wc,-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
                  --enable-static --disable-shared --with-fuse=internal --disable-crypto 2>&1 | tee cfg.log \
             && echo "== make ==" \
             && make -j$(nproc) 2>&1 | tee build.log \
@@ -281,12 +285,18 @@ jobs:
             || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/autoreconf.log work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
           # ---- mkfs.f2fs (best-effort) ----
           if (cd work/src && apt-get source f2fs-tools > apt-f2fs.log 2>&1) \
-             && (cd work/src/f2fs-tools-* && LDFLAGS="-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
+             && (cd work/src/f2fs-tools-* && LDFLAGS="-Wc,-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
                    --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1); then
-            cp "$(find work/src/f2fs-tools-* -name mkfs.f2fs -type f -perm -111 | head -1)" "$GITHUB_WORKSPACE/out/device-tools/mkfs.f2fs"
-            echo "mkfs.f2fs bundled"
+            F2FS=$(find work/src/f2fs-tools-* -name mkfs.f2fs -type f -perm -111 | head -1)
+            if [ -n "$F2FS" ] && file "$F2FS" | grep -q "statically linked"; then
+              cp "$F2FS" "$GITHUB_WORKSPACE/out/device-tools/mkfs.f2fs"
+              echo "mkfs.f2fs bundled (static ELF verified)"
+            else
+              echo "::warning::mkfs.f2fs take failed the static-ELF check (F2FS=$F2FS) — not bundled; flash scripts fall back to the device's own mkfs.f2fs"
+            fi
           else
-            echo "::warning::mkfs.f2fs cross build failed (libuuid cross static) — flash scripts fall back to the device's own mkfs.f2fs"
+            echo "::warning::mkfs.f2fs cross build failed — not bundled; flash scripts fall back to the device's own mkfs.f2fs"
+            tail -15 work/src/f2fs-tools-*/cfg.log work/src/f2fs-tools-*/build.log 2>/dev/null
           fi
           # ---- toolcheck: everything bundled must be static ----
           ls -l out/device-tools/
