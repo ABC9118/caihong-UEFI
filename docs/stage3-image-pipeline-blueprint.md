@@ -115,7 +115,7 @@ Windows Setup 运行时触发，纯 wim-apply 镜像不跑——故用 unattend�
   create/config/start kernel 需求→system + helper）——#68 实测部署模式；无 INF/CAT
   （legacy control 设备）。**早版纠正**：证书=首启 certutil（非离线 hive 注入：#29 的
   CryptoAPI addcert 工具源已失，且 CI 签名证书为每次构建临时生成，离线烘入不可行）
-- **触摸守卫**：caihongtouch 故意不灌入（0x124 SEA；QUP1-SE4 未上电；触摸线挂起）
+- **触摸守卫**：caihongtouch 故意不灌入（触摸线挂起：T0' 运输层未真机验证；bit-bang 路线不依赖 QUP1-SE4 上电——0x124/SE4 理由为 GENI 路线时代文本，2026-12-25 审计勘误）
 - **控制平面**：C:\caihong\{spec,bake,loop}.cmd + stage3 包（run/recon/gpu/probe）→
   loop.cmd = ESP 引导器回退（mountvol S: /S → S:\caihong\run.cmd；ESP 缺失时从镜像副本
   xcopy 播种）；CaiHongLoop ONSTART 计划任务

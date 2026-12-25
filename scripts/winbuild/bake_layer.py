@@ -247,10 +247,16 @@ def main():
                  "unattend FirstLogonCommands bake.cmd (certutil Root+TrustedPublisher, "
                  "sc create/config/start kernel service, helper)")
 
-    # 3) touch guard: NOT staged (0x124 SEA; QUP1-SE4 unpowered by our UEFI)
+    # 3) touch guard: NOT staged. Rationale updated 2026-12-25 (audit T5): the
+    #    0x124/QUP1-SE4-unpowered wording dates from the GENI-route era; the
+    #    current driver (v1.1.0.0+) is TLMM bit-bang and needs NO SE4 power-up.
+    #    Real reason the guard stays: touch line suspended - T0' transport
+    #    (pin-tile writes) not yet device-verified + 2026-12-24 clean-environment
+    #    rollback decree.
     item("touch-guard", "applied",
-         "caihongtouch deliberately NOT staged (首启禁载守卫: 0x124 SE4 power; "
-         "touch line suspended pending UEFI SE4 power-up)")
+         "caihongtouch deliberately NOT staged (首启禁载守卫: 触摸线暂停——v1.1.0.0 起 "
+         "bit-bang 路线不再依赖 UEFI SE4 上电；守卫真实理由=T0' 运输层未真机验证 "
+         "+ 2026-12-24 环境干净裁定回滚，非 0x124/SE4)")
 
     # 4) control plane: spec.cmd / bake.cmd / loop.cmd / stage3 package
     caidir = os.path.join(vol, r"caihong")

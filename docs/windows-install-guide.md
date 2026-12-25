@@ -82,8 +82,7 @@ device-tools/ = aarch64 静态零依赖件：**sparseflash**（zstd 内联）、
     （certutil Root+TrustedPublisher）→ 驱动 sc 注册启动 → compact OS
     （一次性，耗时很长）→ NetFx3 DISM 在线启用。期间不要断电/强制重启，
     屏幕长时间无变化属正常。
-12. **触摸无响应属预期**（caihongtouch 故意不灌，0x124 SEA 教训；QUP1-SE4
-    未上电），非回归。
+12. **触摸无响应属预期**（caihongtouch 故意不灌；触摸线暂停=T0' 运输层未真机验证。注：0x124/QUP1-SE4 未上电为 GENI 路线时代理由，bit-bang 路线不依赖 SE4 上电——2026-12-25 审计勘误），非回归。
 13. **无备份无回退（userdata）**：GPT 可回滚，/data 数据不可回滚。刷前自行
     完整备份需要保留的安卓数据。
 14. **镜像不含 BCD/引导物料**：引导走 ESP 现有 BCD（含 testsigning/

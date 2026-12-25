@@ -120,7 +120,7 @@ def main() -> None:
     L.append("- [ ] C:\\caihong\\keys\\bake.log（certutil/sc/compact/NetFx3 逐项状态）")
     L.append("- [ ] ESP CaiHongLoop recon 日志")
     L.append("- [ ] chkdsk 卷卫生")
-    L.append("- [ ] 触摸无响应属**预期**（caihongtouch 故意不灌；QUP1-SE4 未上电），非回归")
+    L.append("- [ ] 触摸无响应属**预期**（caihongtouch 故意不灌；触摸线暂停=T0' 运输层未真机验证，bit-bang 路线不依赖 SE4 上电），非回归")
     L.append("")
     L.append("## 回滚")
     L.append("")

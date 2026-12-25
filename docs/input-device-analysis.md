@@ -104,7 +104,7 @@
 **现状**
 
 - Windows 已有 `ACPI\NVT36532` 节点；`caihongtouch.sys`（从 tb710touch 移植，改 3000×2120、换本机固件 `FW_NT36532_HUAXING.img`）已编译、签名、导入驱动存储。
-- **根因 1（最主要）**：`tb710touch`/`caihongtouch` 源码全程不写任何时钟：只出现 `0x00A90000`（SE4）、`0x0F1A1000`（GPIO161）、`0x0F1A2000`（GPIO162），只做 `SeReinit` 配 SE 自身寄存器；它**假定 UEFI 已把 QUP1 SE4 的时钟、SPI 引脚复用和复位引脚配置好**。而 caihong 的 UEFI 从未碰过 SE4（参考设备 TB710FU 的 UEFI 里有 `GPNT36532` 节点做了这件事）。
+- **根因 1（最主要）**：`tb710touch`/`caihongtouch` 源码全程不写任何时钟：只出现 `0x00A90000`（SE4）、`0x0F1A1000`（GPIO161）、`0x0F1A2000`（GPIO162），只做 `SeReinit` 配 SE 自身寄存器；它**假定 UEFI 已把 QUP1 SE4 的时钟、SPI 引脚复用和复位引脚配置好**。而 caihong 的 UEFI 从未碰过 SE4（参考设备 TB710FU 的 UEFI 里有 `GPNT36532` 节点做了这件事）。**（时代注记 2026-12-25：本根因仅适用 GENI/SE4 路线——该路线已冻结；v1.1.0.0 起改道 TLMM bit-bang，驱动不写任何 SE4/GCC/SMMU 寄存器、不依赖 UEFI SE4 上电，见本节末 2026-12-24 更新块与 docs/gpu-multisystem-plan.md §4.1。）**
 - **根因 2（待核）**：绑定 oem0.inf 后设备 start 返回 `0xC0000018`（Code 12 资源冲突），`setupapi.dev.log` 记录 `Device has problem: 0x0c (CM_PROB_NORMAL_CONFLICT), problem status: 0xc0000018`。需要对照 ACPI 节点 `_CRS` 与驱动占用的资源（内存/中断）定位。
 
 **新发现的同代开源参考（关键）**

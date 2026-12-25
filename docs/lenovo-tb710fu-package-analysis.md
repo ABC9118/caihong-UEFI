@@ -154,13 +154,14 @@
 | GPU | Adreno750，12 档 231–903，chipid `0x43051401` | **完全相同** | 高价值，可沿用固件/频率表 |
 | BT UART | （同代） | `0x00898000`，GIC SPI 461 → INTID 493，唤醒 GPIO27 | 基址与 UEFI-sheng 一致 |
 | Wi-Fi | WCN7850，`17cb:1107`，MBI `0x17110040` | **完全相同** | 机制可直接迁 |
-| UEFI 交接 | 作者 UEFI 已把 SE4/时钟/引脚准备好 | 我们 UEFI 从不碰 SE4 | **触摸当前唯一硬缺口** |
+| UEFI 交接 | 作者 UEFI 已把 SE4/时钟/引脚准备好 | 我们 UEFI 从不碰 SE4 | GENI 路线硬缺口（该路线已冻结）；**bit-bang 路线无此依赖**（2026-12-25 注记） |
 
 ---
 
 ## 6. 据此更新后的行动优先级
 
 **P0（触摸链路，一个动作）**
+**（时代注记 2026-12-25：本条为 GENI/SE4 路线前提，该路线已冻结；现役 bit-bang 路线不需要任何 UEFI 改动——见 input-device-analysis §3.2 末更新块与 gpu-multisystem-plan §4.1。）**
 1. 在 caihong UEFI 里用 **QUPFirmware 协议**取得并配置 SPI SE4（master、12 MHz、CS0），配 TLMM：SPI 四线 + GPIO161 输出复位 + GPIO162 输入，**ExitBootServices 后保持**；再进 PE 复测 `caihongtouch.sys`。依据：`tb710touch.c` 全程不写时钟（只 `0xA90000`/`0xF1A1000`/`0xF1A2000`）。
 2. 顺手把 `OpenSSH-ARM64` 烤进 boot.wim（`win-ssh/`），彻底摆脱“靠拍照取数据”。
 
