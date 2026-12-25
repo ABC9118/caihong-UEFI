@@ -27,7 +27,7 @@ skip_oobe = unattend 直进桌面；首启 compact）。
 | `img2simg.py` | python3 | raw → sparse v1（SEEK_HOLE 快路径 pread；孔=DONTCARE、零=FILL、数据=RAW；4KiB 块；u16 块数 cap 65535） |
 | `simg2img.py` | python3 | sparse → raw（解码器/round-trip 基准） |
 | `verify_sparse.py` | python3 | 流式 sparse↔raw 逐块比对（CI 验证门） |
-| `split_zstd.py` | python3 | sparse → 1.5GiB 分段，每段独立 zstd 帧 + manifest.json |
+| `split_zstd.py` | python3 | sparse → 1.8GiB 分段（默认 zstd -3），每段独立 zstd 帧 + manifest.json |
 | `sparseflash.c` | C | 设备端刷写器（zstd 静态链接；BLKGETSIZE64 自适应；零填尾；--info；**v2：--output-file 分卷合并到文件、--input-sparse 从已解码文件刷写、进度速度/ETA**） |
 | `gptwrite.c` | C | **v2 新**：GPT 修补器（--info 含 sysfs 节点解析/--backup/--restore 头尾 10MiB/--apply shrink+add 守卫全/--remove/--rename；位置无关 pread/pwrite；CI aarch64 交叉静态 + x86 fixture 自测） |
 | `gptwrite_selftest.py` | python3 | **v2 新**：CI x86 fixture 往返（造 GPT→info/backup/rename/dry-run 零写入/force+独立 CRC 复算/remove/restore 字节级/重叠守卫）+ layout 单元测试 |

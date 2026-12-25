@@ -9,7 +9,8 @@ sparseflash (device) both consume the segment list via manifest.json.
 Usage: split_zstd.py <in.sparse> <out_dir> [--segment-bytes N] [--zstd-level L]
        [--threads T] [--manifest manifest.json]
 
-Defaults: segment 1.5 GiB (GitHub artifact headroom), zstd level 19, threads 0 (all).
+Defaults: segment 1.8 GiB (GitHub Release 2GB-per-asset cap headroom, worst case
+compression ratio = 1), zstd level 3, threads 0 (all).
 """
 
 import argparse
@@ -33,7 +34,8 @@ from common import (
     write_json,
 )
 
-DEFAULT_SEGMENT = 1_610_612_736  # 1.5 GiB
+DEFAULT_SEGMENT = 1_932_735_283  # 1.8 GiB (Release single-asset 2GB cap headroom;
+# worst case ratio=1 -> 1.93GB < 2GB)
 
 
 def main() -> None:
@@ -41,7 +43,7 @@ def main() -> None:
     ap.add_argument("sparse_in")
     ap.add_argument("out_dir")
     ap.add_argument("--segment-bytes", default=str(DEFAULT_SEGMENT))
-    ap.add_argument("--zstd-level", type=int, default=19)
+    ap.add_argument("--zstd-level", type=int, default=3)
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--manifest", default=None)
     args = ap.parse_args()
@@ -68,8 +70,10 @@ def main() -> None:
             name = f"windows-img-part-{idx + 1:03d}.zst"
             out_path = os.path.join(args.out_dir, name)
             # Independent frame per segment: zstd CLI compresses stdin->stdout.
-            cmd = ["zstd", "-q", "-f", f"-{args.zstd_level}", f"-T{args.threads}",
-                   "-o", out_path, "-"]
+            cmd = ["zstd", "-q", "-f"]
+            if args.zstd_level > 19:
+                cmd.append("--ultra")  # zstd CLI: levels 20-22 require --ultra
+            cmd += [f"-{args.zstd_level}", f"-T{args.threads}", "-o", out_path, "-"]
             proc = subprocess.run(cmd, input=chunk, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if proc.returncode != 0:
                 die(f"zstd failed for segment {name} rc={proc.returncode}")

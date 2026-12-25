@@ -85,14 +85,18 @@ jobs:
           ANDZIP=$(find dl -name androidflash.zip | head -1)
           [ -n "$WINZIP" ] && [ -n "$ANDZIP" ] || {
             echo "::error::winflash.zip/androidflash.zip missing — source run must be a v2 build (build-windows-image with windows_total_gb input)"; exit 1; }
-          SEGDIR=$(dirname "$SEGM")
+          SEGFILES=$(find dl -name 'windows-img-part-*.zst' | sort)
+          [ -n "$SEGFILES" ] || { echo "::error::no segment files (windows-img-part-*.zst) in source run artifacts"; exit 1; }
+          SEGM_DIR=$(dirname "$SEGM")
+          [ -f "$SEGM_DIR/segments.sha256" ] || { echo "::error::segments.sha256 sidecar missing in segments manifest artifact"; exit 1; }
           python3 scripts/winbuild/release_notes.py \
             --build-manifest "$BM" --layout "$LAY" --segments-manifest "$SEGM" \
             --tag "$TAG" --out out/notes.md
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "winzip=$WINZIP" >> "$GITHUB_OUTPUT"
           echo "andzip=$ANDZIP" >> "$GITHUB_OUTPUT"
-          echo "segdir=$SEGDIR" >> "$GITHUB_OUTPUT"
+          echo "segdir=$SEGM_DIR" >> "$GITHUB_OUTPUT"
+          echo "segcount=$(echo "$SEGFILES" | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
           echo "---- notes.md ----"
           cat out/notes.md
 
@@ -109,7 +113,8 @@ jobs:
             echo "::error::release tag $TAG already exists — pick another release_tag"; exit 1
           fi
           ASSETS=("${{ steps.pkg.outputs.winzip }}" "${{ steps.pkg.outputs.andzip }}")
-          while IFS= read -r f; do ASSETS+=("$f"); done < <(find "${{ steps.pkg.outputs.segdir }}" -type f | sort)
+          while IFS= read -r f; do ASSETS+=("$f"); done < <(find dl -name 'windows-img-part-*.zst' | sort)
+          ASSETS+=("${{ steps.pkg.outputs.segdir }}/manifest.json" "${{ steps.pkg.outputs.segdir }}/segments.sha256")
           BM=$(find dl -path '*reports*' -name build-manifest.json | head -1); ASSETS+=("$BM")
           LAY=$(find dl -name partition-layout.json | head -1); ASSETS+=("$LAY")
           PRE=()
@@ -128,4 +133,4 @@ jobs:
           echo "- tag: \`${{ steps.pkg.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- 源 run: ${{ inputs.winimg_run_id }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- URL: ${RELEASE_URL}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- assets: winflash.zip / androidflash.zip / segments(11) + manifest + segments.sha256 / build-manifest.json / partition-layout.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "- assets: winflash.zip / androidflash.zip / segments（${{ steps.pkg.outputs.segcount }} 个逐分卷独立 asset，1.8GiB/段输入）+ manifest.json + segments.sha256 / build-manifest.json / partition-layout.json" >> "$GITHUB_STEP_SUMMARY"

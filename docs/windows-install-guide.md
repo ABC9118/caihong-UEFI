@@ -19,14 +19,15 @@ total−1 GB**（小分区尺寸构建时定死，刷机端不可自定义、Win
 消歧，验证门过后可手动回收）。**userdata 必须重格式（全毁）**——f2fs 不可在线
 收缩，这是刻录的前置条件。
 
-发布形态：**Android sparse v1** + 每段独立 zstd 帧（默认 -19），1.5GiB 分段，
+发布形态：**Android sparse v1** + 每段独立 zstd 帧（默认 -3），1.8GiB 分段，
 配 `manifest.json`（段序/尺寸/sha256/源总量/源 sha256）与 `segments.sha256` 侧车。
 
-一次构建产出 **5 个 artifact**（GitHub Actions，保留 30 天）：
+一次构建产出 **manifest 件 + 逐分卷件（≤12）+ tools / reports / 套件 zip ×2**（GitHub Actions，保留 30 天）：
 
 | artifact | 内容 |
 |---|---|
-| `caihong-winimg-segments-<tag>` | `segments/windows-img-part-*.zst` + `manifest.json` + `segments/segments.sha256` |
+| `caihong-winimg-segments-<tag>` | `manifest.json` + `segments.sha256`（分卷索引/尺寸/sha256/源总量/源 sha256） |
+| `caihong-winimg-seg-<tag>-part-NNN` | 逐分卷件：每 artifact 一个 `windows-img-part-NNN.zst`（≤12 静态槽位 + hashFiles 守卫；段数 >12 = 构建守卫明确失败） |
 | `caihong-winimg-tools-<tag>` | legacy loose 工具（sparseflash 双架构、flash_windows.sh v1、merge.ps1、zstd.exe、工具源码） |
 | `caihong-winimg-reports-<tag>` | `build-manifest.json`、`partition-layout.json`、trim/bake 报告、`wim-info.txt`、sparse 统计 |
 | `caihong-winimg-winflash-<tag>` | **winflash.zip**：flash-windows.ps1 + merge.ps1 + zstd.exe + pc-tools/(adb.exe、fastboot.exe、AdbWinApi.dll) + device-tools/ + manifest + partition-layout.json + layout.env + README |
@@ -122,10 +123,10 @@ adb shell su -c 'sh /data/local/tmp/winflash/device-tools/gptwrite --info /dev/b
 | `image_tag` | 否 | 版本标签覆盖（默认 winimg-<日期>-<sha7>） |
 | `skip_oobe` | 否 | 默认 true（unattend 直进桌面） |
 | `strict_drivers` | 否 | 默认 false（驱动缺失=警告不停） |
-| `zstd_level` | 否 | 分段压缩级，默认 19 |
-| `segment_gib` | 否 | 分段大小，默认 1.5 |
+| `zstd_level` | 否 | 分段压缩级，默认 3（-19 压缩 46min→-3 ~1-2min；体积 +~12-25%，下载增量 ~1-3min@11MB/s；2026-12-25 校准） |
+| `segment_gib` | 否 | 分段大小，默认 1.8（卡 Release 单 asset 2GB 上限） |
 
-3. 跑完（约 40–60 分钟）→ Artifacts 下载 5 件（§6）。
+3. 跑完（约 40–60 分钟）→ Artifacts 下载：manifest 件 + 逐分卷件（≤12）+ tools/reports/套件 zip ×2（§6）。
 
 ### 3.2 打 Release（release-windows-package，手动 dispatch）
 
@@ -165,13 +166,13 @@ AGENTS.md「不刷 boot」红线，需政策修订 + 评审 + evidence/65 授权
 
 ## 4. 下载产物与校验
 
-1. Actions → 目标 run → Artifacts 下载 5 件；或从 Release（§3.2）直接拿。
+1. Actions → 目标 run → Artifacts 下载（manifest 件 + 逐分卷件 + tools/reports/zip ×2）；或从 Release（§3.2）直接拿。**逐分卷件下载后按 manifest.json 段序归入同一 `segments\` 目录**再使用（merge.ps1 -SegmentsDir / flash-android.sh 均消费该目录布局）。
 2. 核对（建议）：
    - reports 的 `build-manifest.json`：ISO sha256/ImageIndex、分区布局、
      卷字节数、sparse 统计、构建时间、git sha、精简表、驱动状态。
    - segments 的 `manifest.json`：`source_sha256`（合并后总校验）、
      `source_bytes`（= windows 分区字节数）、逐段 sha256。
-3. 总量参考：segments ~6.2GB（sparse+zstd-19，11 段×1.5GiB 输入）。
+3. 总量参考：segments ~7-8GB（sparse+zstd-3，9 段×1.8GiB 输入；2026-12-24 首跑 -19 实测 6.17GiB/11 段留档 PROJECT-STATE #103）。
 
 ## 5. 方案 A：安卓两阶段刷入（设备 root，免 fastboot）
 

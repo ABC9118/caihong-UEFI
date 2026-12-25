@@ -25,7 +25,7 @@ tiny11builder 的 JSON（Tiny11 Builder 生成的配置即插即用）。
 
 workflow_dispatch：`ms_url`（必填，env 传递不回显）/ `ms_sha256`（可选）/ `part_size`
 （留空=160694272000，接受 GiB 后缀）/ `image_tag` / `skip_oobe`（默认 true）/
-`strict_drivers`（默认 false=警告不停）/ `zstd_level`（19）/ `segment_gib`（1.5）。
+`strict_drivers`（默认 false=警告不停）/ `zstd_level`（3）/ `segment_gib`（1.8）。
 
 `config/tiny11.json`（仓库固定路径，fork 即改）字段映射（语义取自 tiny11builder
 **winui-preview** 分支 C# 源码逐行）：
@@ -59,8 +59,10 @@ workflow_dispatch：`ms_url`（必填，env 传递不回显）/ `ms_sha256`（�
 7. umount + losetup -d → BPB/fsTag 守卫
 8. img2simg.py（sparse v1；SEEK_HOLE 快路径 + 顺序回退；4KiB 块；孔=DONTCARE/零=FILL/数据=RAW）
 9. verify_sparse.py 流式逐块比对（构建侧验证门）
-10. split_zstd.py：1.5GiB 分段 × 独立 zstd 帧 + manifest.json + segments.sha256 侧车
-11. artifacts ×3（30d）：`caihong-winimg-segments-<tag>`（分段+manifest+侧车）/
+10. split_zstd.py：1.8GiB 分段 × 独立 zstd 帧（默认 zstd -3）+ manifest.json + segments.sha256 侧车
+11. artifacts（30d）：`caihong-winimg-segments-<tag>`（manifest.json+侧车）+
+    `caihong-winimg-seg-<tag>-part-NNN`（逐分卷件：每 artifact 一个 zst，≤12 静态槽位
+    +hashFiles 守卫+段数 fail-fast；槽容量 21.6GiB sparse 内容）/
     `caihong-winimg-tools-<tag>`（sparseflash aarch64 静态+x86 件、flash_windows.sh、merge.ps1、
     CI 下载的官方 zstd.exe v1.6.0 + LICENSE、工具源码、README）/
     `caihong-winimg-reports-<tag>`（build-manifest.json、trim/bake 报告、wim-info）
@@ -125,9 +127,9 @@ Windows Setup 运行时触发，纯 wim-apply 镜像不跑——故用 unattend�
 
 ## 7. 分段·压缩·下载时间
 
-sparse（孔=0 字节）→ 每段独立 zstd 帧（默认 -19，-T0）→ 1.5GiB 分段 + manifest。
-10MB/s 用户下载：sparse only ~13GB≈22min；**sparse+zstd-19 ~5-6GB≈9-11min（推荐）**；
--22 边际小。PC 合并 = merge.ps1 + 产物捆绑 zstd.exe（官方 v1.6.0 win64 zip，
+sparse（孔=0 字节）→ 每段独立 zstd 帧（默认 -3，-T0）→ 1.8GiB 分段 + manifest。
+10MB/s 用户下载：sparse only ~13GB≈22min；**sparse+zstd-3 ~7-8GB≈11-13min（推荐；-19 仅再省 ~1GB，但压缩 46min→~2min——2026-12-25 校准：锚点 run 51581546609 split 步 46min@-19，本机 zstd 1.6.0 等级曲线实测 -3 比 -19 快 ~38×，真机数据体积外推 +~20%）**；
+-22 边际小（且需 --ultra）。PC 合并 = merge.ps1 + 产物捆绑 zstd.exe（官方 v1.6.0 win64 zip，
 BSD-2-Clause，CI 下载不入库二进制）；设备端 = sparseflash 内嵌静态 libzstd 流式解码。
 
 ## 8. 双刷入方案（同一镜像；同分段同 manifest 同 sha256，仅写入器不同）

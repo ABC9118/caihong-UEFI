@@ -5,7 +5,8 @@ name: build-windows-image
 # sparse+v1+zstd 分段发布。
 # v2 刻录模型（2026-12-24 用户裁定）：输入 windows_total_gb（整数 GB，
 # = ESP 1GB + windows 分区；卷从 userdata 刻录的新分区替代，小分区尺寸
-# 构建时定死、刷机端不可自定义）。产物 5 件：segments / tools / reports
+# 构建时定死、刷机端不可自定义）。产物 = segments manifest 件 + 逐分卷件
+# （≤12：每 artifact 一个 windows-img-part-NNN.zst）+ tools / reports
 # + winflash.zip（PC fastboot 套件）/ androidflash.zip（设备端两阶段套件），
 # 套件内含设备端静态工具（gptwrite/sparseflash/mkfs.fat/mkntfs/ntfsfix，
 # aarch64 交叉静态编译——amd64 runner 无法 apt 装 aarch64 静态件，run
@@ -53,14 +54,14 @@ on:
         type: boolean
         default: false
       zstd_level:
-        description: '分段 zstd 压缩级（3-22；默认 19）'
+        description: '分段 zstd 压缩级（3-22；默认 3——2026-12-25 校准：-19 压缩 46min → -3 约 1-2min，段体积 +~12-25%（11MB/s 下载仅 +1-3min），净省 ~45min/构建）'
         required: false
-        default: '19'
+        default: '3'
         type: string
       segment_gib:
-        description: '分段大小 GiB（默认 1.5）'
+        description: '分段大小 GiB（默认 1.8；卡 GitHub Release 单 asset 2GB 上限——最坏情形压缩比=1 时 1.8GiB=1.93GB<2GB）'
         required: false
-        default: '1.5'
+        default: '1.8'
         type: string
 
 permissions:
@@ -251,7 +252,7 @@ jobs:
           PY
           echo "== split_zstd + manifest =="
           zstd -q -f -19 -T0 -o work/selftest-part-001.zst - < work/selftest.sparse
-          python3 -c "import sys; sys.path.insert(0,'scripts/winbuild'); import common; print('parse_size:', common.parse_size('1.5GiB'), common.parse_size('160694272000'))"
+          python3 -c "import sys; sys.path.insert(0,'scripts/winbuild'); import common; print('parse_size:', common.parse_size('1.8GiB'), common.parse_size('160694272000'))"
           echo "== sparseflash x86 build + decode round-trip =="
           gcc -O2 -o work/sparseflash-x86 scripts/winbuild/sparseflash.c -lzstd
           # decode the zstd segment back to sparse and compare with the original sparse
@@ -724,7 +725,16 @@ jobs:
           print(txt)
           PY
 
-      - name: Upload segments artifact
+      - name: Guard segment count within per-segment artifact slots (12)
+        shell: bash
+        run: |
+          set -e
+          N=$(find out/segments -maxdepth 1 -name 'windows-img-part-*.zst' | wc -l | tr -d ' ')
+          echo "segment_count=$N (per-segment artifact slots=12; slot capacity 21.6GiB sparse content at 1.8GiB segments)"
+          [ "$N" -ge 1 ] || { echo "::error::no segments produced"; exit 1; }
+          [ "$N" -le 12 ] || { echo "::error::segment count $N exceeds 12 per-segment artifact slots — raise the slot bound in this workflow"; exit 1; }
+
+      - name: Upload segments manifest artifact
         uses: actions/upload-artifact@v4
         with:
           name: caihong-winimg-segments-${{ env.IMAGE_TAG }}
@@ -732,9 +742,131 @@ jobs:
           compression-level: 1
           retention-days: 30
           path: |
-            out/segments/*.zst
             out/manifest.json
             out/segments/segments.sha256
+
+      # Per-segment artifacts （分卷直出， 2026-12-25 用户裁定）: 12 static slots,
+      # each uploads only when that segment exists (hashFiles guard). Slot bound
+      # = 12 (21.6GiB sparse-content capacity; 2026-12-24 build = 9 segments).
+      - name: Upload segment part-001
+        if: hashFiles('out/segments/windows-img-part-001.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-001
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-001.zst
+
+      - name: Upload segment part-002
+        if: hashFiles('out/segments/windows-img-part-002.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-002
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-002.zst
+
+      - name: Upload segment part-003
+        if: hashFiles('out/segments/windows-img-part-003.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-003
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-003.zst
+
+      - name: Upload segment part-004
+        if: hashFiles('out/segments/windows-img-part-004.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-004
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-004.zst
+
+      - name: Upload segment part-005
+        if: hashFiles('out/segments/windows-img-part-005.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-005
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-005.zst
+
+      - name: Upload segment part-006
+        if: hashFiles('out/segments/windows-img-part-006.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-006
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-006.zst
+
+      - name: Upload segment part-007
+        if: hashFiles('out/segments/windows-img-part-007.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-007
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-007.zst
+
+      - name: Upload segment part-008
+        if: hashFiles('out/segments/windows-img-part-008.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-008
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-008.zst
+
+      - name: Upload segment part-009
+        if: hashFiles('out/segments/windows-img-part-009.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-009
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-009.zst
+
+      - name: Upload segment part-010
+        if: hashFiles('out/segments/windows-img-part-010.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-010
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-010.zst
+
+      - name: Upload segment part-011
+        if: hashFiles('out/segments/windows-img-part-011.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-011
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-011.zst
+
+      - name: Upload segment part-012
+        if: hashFiles('out/segments/windows-img-part-012.zst') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihong-winimg-seg-${{ env.IMAGE_TAG }}-part-012
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 30
+          path: out/segments/windows-img-part-012.zst
 
       - name: Upload tools artifact (flash/merge/verify)
         uses: actions/upload-artifact@v4
