@@ -172,6 +172,19 @@ jobs:
           aarch64-linux-gnu-gcc -static -o "$RUNNER_TEMP/xt" "$RUNNER_TEMP/xt.c"
           echo "aarch64 cross toolchain OK (glibc + linux headers + static link)"
 
+      - name: Self-test gptwrite (x86 fixture round-trip) + layout units
+        # Moved ahead of the cross-build step (2026-12-25 run lesson: it never
+        # executed because cross-build failed first — gptwrite.c runtime bugs
+        # like the entries[i] pointer-arithmetic bug are caught here in ~20s
+        # on host gcc instead of after deps+cross-build. Only needs host
+        # gcc + python3, no cross-toolchain outputs).
+        shell: bash
+        run: |
+          set -e
+          mkdir -p work
+          gcc -O2 -o work/gptwrite-x86 scripts/winbuild/gptwrite.c
+          python3 scripts/winbuild/gptwrite_selftest.py work/gptwrite-x86
+
       - name: Cross-build device tools (aarch64 static, for flash kits)
         # 保证集（失败即步骤红）：gptwrite（无依赖）、mkfs.fat（dosfstools 无依赖）、
         # mkntfs/ntfsfix（ntfs-3g 源；仅 libntfs-3g，无 FUSE 依赖）。
@@ -194,7 +207,7 @@ jobs:
             || { echo "::error::apt-get source dosfstools failed (deb-src ineffective?)"; tail -20 work/src/apt-dosfstools.log; exit 1; }
           (cd work/src/dosfstools-* && ./configure --host=aarch64-linux-gnu CC=$CC \
               --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1 \
-            && cp "$(find . -name mkfs.fat -type f -perm -111 | head -1)" ../../out/device-tools/mkfs.fat) \
+            && cp "$(find . -name mkfs.fat -type f -perm -111 | head -1)" "$GITHUB_WORKSPACE/out/device-tools/mkfs.fat") \
             || { echo "::error::dosfstools (mkfs.fat) cross build failed"; tail -30 work/src/dosfstools-*/cfg.log work/src/dosfstools-*/build.log 2>/dev/null; exit 1; }
           # ---- ntfs-3g: mkntfs + ntfsfix (guaranteed) ----
           printf 'Name: fuse3\nDescription: cross-build stub (probe only)\nVersion: 3.16\nCflags:\nLibs:\n' \
@@ -206,7 +219,7 @@ jobs:
               --disable-fuse > cfg.log 2>&1 \
             && make -j$(nproc) mkntfs ntfsfix > build.log 2>&1 \
             && cp "$(find . -name mkntfs -type f -perm -111 | head -1)" \
-                  "$(find . -name ntfsfix -type f -perm -111 | head -1)" ../../out/device-tools/) \
+                  "$(find . -name ntfsfix -type f -perm -111 | head -1)" "$GITHUB_WORKSPACE/out/device-tools/") \
             || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
           # ---- mkfs.f2fs (best-effort) ----
           if (cd work/src && apt-get source f2fs-tools > apt-f2fs.log 2>&1) \
@@ -310,13 +323,6 @@ jobs:
           sudo umount work/probe-mnt
           sudo losetup -d "$LOOP"
           echo "SELFTEST_ALL_OK"
-
-      - name: Self-test gptwrite (x86 fixture round-trip) + layout units
-        shell: bash
-        run: |
-          set -e
-          gcc -O2 -o work/gptwrite-x86 scripts/winbuild/gptwrite.c
-          python3 scripts/winbuild/gptwrite_selftest.py work/gptwrite-x86
 
       - name: Compute partition layout (v2 carve model; fail-fast)
         shell: bash

@@ -235,7 +235,7 @@ static int pwrite_full(int fd, const void *buf, size_t n, uint64_t off) {
 
 /* ---------------- sysfs node resolution (avoid by-name duplicates) ------- */
 
-typedef struct { uint64_t first_byte; char node[128]; } NodeMap;
+typedef struct { uint64_t first_byte; char node[384]; } NodeMap;
 
 static void resolve_nodes(NodeMap *map, unsigned nmap) {
     for (unsigned i = 0; i < nmap; i++) map[i].node[0] = 0;
@@ -244,7 +244,7 @@ static void resolve_nodes(NodeMap *map, unsigned nmap) {
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
-        char p[256];
+        char p[512];
         snprintf(p, sizeof p, "/sys/class/block/%s/partition", de->d_name);
         if (access(p, R_OK) != 0) continue; /* whole disks have no "partition" */
         snprintf(p, sizeof p, "/sys/class/block/%s/start", de->d_name);
@@ -261,7 +261,7 @@ static void resolve_nodes(NodeMap *map, unsigned nmap) {
         fclose(f);
         for (unsigned i = 0; i < nmap; i++) {
             if (map[i].node[0] || map[i].first_byte != start512 * 512) continue;
-            char cand[160];
+            char cand[320];
             snprintf(cand, sizeof cand, "/dev/block/%s", dev);
             if (access(cand, F_OK) == 0) {
                 snprintf(map[i].node, sizeof map[i].node, "%s", cand);
@@ -328,7 +328,7 @@ static void free_gpt(Gpt *g) { free(g->entries); g->entries = NULL; }
 static int find_entry(Gpt *g, const char *name) {
     for (unsigned i = 0; i < g->nentries; i++) {
         Entry e;
-        entry_unpack(g->entries[i], &e);
+        entry_unpack(g->entries + (size_t)i * GPT_ENTRY_SIZE, &e);
         if (e.first == 0 && e.last == 0) continue;
         if (strcmp(e.name, name) == 0) return (int)i;
     }
@@ -437,7 +437,7 @@ static int mode_info(int argc, char **argv, int idx) {
     if (nodes) {
         for (unsigned i = 0; i < g.nentries; i++) {
             Entry e;
-            entry_unpack(g.entries[i], &e);
+            entry_unpack(g.entries + (size_t)i * GPT_ENTRY_SIZE, &e);
             nodes[i].first_byte = e.first * sector;
         }
         resolve_nodes(nodes, g.nentries);
@@ -447,9 +447,10 @@ static int mode_info(int argc, char **argv, int idx) {
            disk, total, sector, pmbr ? "yes" : "NO", g.first_usable, g.last_usable);
     for (unsigned i = 0; i < g.nentries; i++) {
         Entry e;
-        entry_unpack(g.entries[i], &e);
+        entry_unpack(g.entries + (size_t)i * GPT_ENTRY_SIZE, &e);
         if (e.first == 0 && e.last == 0) continue;
-        print_entry(i, g.entries[i], sector, nodes && nodes[i].node[0] ? nodes[i].node : "-");
+        print_entry(i, g.entries + (size_t)i * GPT_ENTRY_SIZE, sector,
+                    nodes && nodes[i].node[0] ? nodes[i].node : "-");
     }
     free(nodes);
     free_gpt(&g);
@@ -557,7 +558,7 @@ static int mode_apply(int argc, char **argv, int idx, int dry_run, int force) {
     int si = find_entry(&g, shrink_name);
     if (si < 0) fail("shrink target not found: %s", shrink_name);
     Entry se;
-    entry_unpack(g.entries[si], &se);
+    entry_unpack(g.entries + (size_t)si * GPT_ENTRY_SIZE, &se);
     if (new_end >= se.last)
         fail("--shrink %s new_end_lba=%" PRIu64 " must be < current last_lba=%" PRIu64,
              shrink_name, new_end, se.last);
@@ -583,7 +584,7 @@ static int mode_apply(int argc, char **argv, int idx, int dry_run, int force) {
     for (unsigned i = 0; i < g.nentries; i++) {
         if ((int)i == si) continue;
         Entry e;
-        entry_unpack(g.entries[i], &e);
+        entry_unpack(g.entries + (size_t)i * GPT_ENTRY_SIZE, &e);
         if (e.first == 0 && e.last == 0) continue;
         for (int a = 0; a < nadds; a++) {
             if (ranges_overlap(add_first[a], add_last[a], e.first, e.last))
@@ -597,7 +598,7 @@ static int mode_apply(int argc, char **argv, int idx, int dry_run, int force) {
     int nfree = 0;
     for (unsigned i = 0; i < g.nentries && nfree < nadds; i++) {
         if ((int)i == si) continue;
-        if (entry_is_free(g.entries[i])) slots[nfree++] = (int)i;
+        if (entry_is_free(g.entries + (size_t)i * GPT_ENTRY_SIZE)) slots[nfree++] = (int)i;
     }
     if (nfree < nadds) fail("no free GPT entry slots (need %d, found %d)", nadds, nfree);
 
@@ -628,7 +629,7 @@ static int mode_apply(int argc, char **argv, int idx, int dry_run, int force) {
     uint32_t new_crc = crc32_compute(new_entries, (size_t)g.nentries * GPT_ENTRY_SIZE);
 
     printf("== apply plan (%s) ==\n", dry_run ? "DRY RUN, no writes" : "FORCE");
-    printf("shrink: name=%s first_lba=%" PRIu64 " last_lba %" PRIu64 " -> %" PRIu64 "\n",
+    printf("shrink: name=%s first_lba=%" PRIu64 " last_lba=%" PRIu64 " -> %" PRIu64 "\n",
            shrink_name, se.first, se.last, new_end);
     for (int a = 0; a < nadds; a++)
         printf("add: slot=%d name=%s type=%s first_lba=%" PRIu64 " last_lba=%" PRIu64
@@ -659,7 +660,7 @@ static int mode_apply(int argc, char **argv, int idx, int dry_run, int force) {
         int hits = 0;
         for (unsigned i = 0; i < g.nentries; i++) {
             Entry e;
-            entry_unpack(g.entries[i], &e);
+            entry_unpack(g.entries + (size_t)i * GPT_ENTRY_SIZE, &e);
             if (e.first == 0 && e.last == 0) continue;
             if (strcmp(e.name, adds[a].name) == 0) hits++;
         }
