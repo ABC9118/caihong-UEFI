@@ -143,10 +143,12 @@ jobs:
 
       - name: Install dependencies (Ubuntu official sources only)
         run: |
+          set -e
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex \
-            gcc-aarch64-linux-gnu make autoconf automake libtool pkg-config \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross linux-libc-dev-arm64-cross \
+            make autoconf automake libtool pkg-config \
             dpkg-dev libfuse3-dev
           # android-tools (img2simg cross-check) intentionally omitted:
           # package absent from Ubuntu 24.04 official repos (run 51552166121
@@ -162,6 +164,13 @@ jobs:
           wimlib-imagex --version
           mkntfs --version 2>&1 | head -1
           python3 -c "import hivex; print('python3-hivex OK')"
+          # Cross toolchain sanity (run 51725719848 lesson: gcc-aarch64-linux-gnu
+          # alone does NOT bring target glibc/linux headers under
+          # --no-install-recommends -> bits/wordsize.h + linux/fs.h must resolve
+          # and static link must work, fail-fast here instead of mid-build).
+          printf '#include <ctype.h>\n#include <linux/fs.h>\nint main(void){return 0;}\n' > "$RUNNER_TEMP/xt.c"
+          aarch64-linux-gnu-gcc -static -o "$RUNNER_TEMP/xt" "$RUNNER_TEMP/xt.c"
+          echo "aarch64 cross toolchain OK (glibc + linux headers + static link)"
 
       - name: Cross-build device tools (aarch64 static, for flash kits)
         # 保证集（失败即步骤红）：gptwrite（无依赖）、mkfs.fat（dosfstools 无依赖）、
@@ -181,20 +190,24 @@ jobs:
           # ---- gptwrite (guaranteed) ----
           $CC -static -O2 -s -o out/device-tools/gptwrite scripts/winbuild/gptwrite.c
           # ---- dosfstools: mkfs.fat (guaranteed) ----
-          (cd work/src && apt-get source dosfstools > apt-dosfstools.log 2>&1)
+          (cd work/src && apt-get source dosfstools > apt-dosfstools.log 2>&1) \
+            || { echo "::error::apt-get source dosfstools failed (deb-src ineffective?)"; tail -20 work/src/apt-dosfstools.log; exit 1; }
           (cd work/src/dosfstools-* && ./configure --host=aarch64-linux-gnu CC=$CC \
               --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1 \
-            && cp "$(find . -name mkfs.fat -type f -perm -111 | head -1)" ../../out/device-tools/mkfs.fat)
+            && cp "$(find . -name mkfs.fat -type f -perm -111 | head -1)" ../../out/device-tools/mkfs.fat) \
+            || { echo "::error::dosfstools (mkfs.fat) cross build failed"; tail -30 work/src/dosfstools-*/cfg.log work/src/dosfstools-*/build.log 2>/dev/null; exit 1; }
           # ---- ntfs-3g: mkntfs + ntfsfix (guaranteed) ----
           printf 'Name: fuse3\nDescription: cross-build stub (probe only)\nVersion: 3.16\nCflags:\nLibs:\n' \
             > work/fusepc/fuse3.pc
-          (cd work/src && apt-get source ntfs-3g > apt-ntfs.log 2>&1)
+          (cd work/src && apt-get source ntfs-3g > apt-ntfs.log 2>&1) \
+            || { echo "::error::apt-get source ntfs-3g failed (deb-src ineffective?)"; tail -20 work/src/apt-ntfs.log; exit 1; }
           (cd work/src/ntfs-3g-* && PKG_CONFIG_PATH="$GITHUB_WORKSPACE/work/fusepc" \
               ./configure --host=aarch64-linux-gnu CC=$CC --enable-static --disable-shared \
               --disable-fuse > cfg.log 2>&1 \
             && make -j$(nproc) mkntfs ntfsfix > build.log 2>&1 \
             && cp "$(find . -name mkntfs -type f -perm -111 | head -1)" \
-                  "$(find . -name ntfsfix -type f -perm -111 | head -1)" ../../out/device-tools/)
+                  "$(find . -name ntfsfix -type f -perm -111 | head -1)" ../../out/device-tools/) \
+            || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
           # ---- mkfs.f2fs (best-effort) ----
           if (cd work/src && apt-get source f2fs-tools > apt-f2fs.log 2>&1) \
              && (cd work/src/f2fs-tools-* && ./configure --host=aarch64-linux-gnu CC=$CC \
