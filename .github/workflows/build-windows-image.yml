@@ -148,7 +148,6 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             ntfs-3g wimtools p7zip-full zstd libzstd-dev python3-hivex \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross linux-libc-dev-arm64-cross \
-            libuuid-dev-arm64-cross \
             make autoconf automake libtool pkg-config \
             dpkg-dev
           # android-tools (img2simg cross-check) intentionally omitted:
@@ -190,14 +189,22 @@ jobs:
         # 保证集（失败即步骤红）：gptwrite（无依赖）、mkfs.fat（dosfstools 无依赖）、
         # mkntfs/ntfsfix（ntfs-3g 源；libntfs-3g + libuuid 交叉静态；
         # --with-fuse=internal 走上游内置 fuse 路径，不探外部 libfuse）。
+        # libuuid = Ubuntu 官方 ports 档案 noble release 口袋 arm64 uuid-dev deb
+        #（dpkg -x 提取，sha256 钉住；noble 无 libuuid-dev-arm64-cross——run
+        # 51733712343 deps exit 100 实证；archive.ubuntu.com 无 noble arm64
+        # util-linux 件=HEAD 404 实证——amd64 runner 不能 multiarch apt 装
+        # arm64 件，run 51542246781 同源约束；类比 #109 交叉静态例外）。
         # mkfs.f2fs = best-effort（同需 libuuid；失败=警告+不打包，刷机脚本回退
         # 设备自带 mkfs.f2fs——recovery/AOSP 自带）。ntfs-3g FUSE 挂载件不打包：
         # 任何流程都不需要在设备上挂载 NTFS（原始块写）；设备实测
         # /system_ext/bin 有 ntfs-3g 动态件可应急。
         # 注意：apt-get source 以 runner 身份执行（sudo 会建 root 目录）；
-        # automake 顶层不转发自定义目标——ntfsprogs 的 mkntfs/ntfsfix、f2fs 的
-        # mkfs.f2fs 必须全量 make 后从构建子目录取件（libtool 件在 .libs/）；
-        # LDFLAGS=-static 保证最终 ELF 全静态（末尾 ldd 守卫）。
+        # ntfs-3g 的 Ubuntu orig tarball 是上游 GitHub 自动归档——无预生成
+        # configure/config.h.in，必须先 ./autogen.sh（autoreconf）；automake
+        # 顶层不转发自定义目标——ntfsprogs 的 mkntfs/ntfsfix、f2fs 的 mkfs.f2fs
+        # 必须全量 make 后从构建子目录取件（libtool 件在 .libs/）；
+        # LDFLAGS=-static 保证最终 ELF 全静态（末尾 file "statically linked"
+        # 守卫——ldd 对 aarch64 交叉件无法执行加载器探针，输出不可判）。
         shell: bash
         run: |
           set -e
@@ -205,23 +212,50 @@ jobs:
           CC=aarch64-linux-gnu-gcc
           # ---- gptwrite (guaranteed) ----
           $CC -static -O2 -s -o out/device-tools/gptwrite scripts/winbuild/gptwrite.c
+          # ---- libuuid cross static (mkntfs/ntfsfix need uuid_generate; mkfs.f2fs too) ----
+          # Sources above: noble has NO libuuid-dev-arm64-cross (run 51733712343 deps
+          # exit 100) and archive.ubuntu.com carries no noble arm64 util-linux debs
+          # (HEAD 404 verified). The official ports archive hosts the release-pocket
+          # arm64 uuid-dev deb — the exact file packages.ubuntu.com/noble/arm64/
+          # uuid-dev/download names. dpkg -x extract -> uuid.h + libuuid.a (aarch64
+          # ELF members, locally verified) + uuid.pc; sha256-pinned. ntfs-3g probes
+          # uuid via AC_CHECK_HEADER/AC_CHECK_LIB (CPPFLAGS/LDFLAGS injection); the
+          # f2fs configure uses pkg-config (uuid.pc stub with extracted prefix).
+          mkdir -p work/uuid-arm64
+          curl -fsSL --retry 4 -o work/uuid-dev.deb \
+            http://ports.ubuntu.com/pool/main/u/util-linux/uuid-dev_2.39.3-9ubuntu6_arm64.deb
+          echo "F10A3C5317A4C4CE68B0F1997EC401D4F50B518964DDC87092DECB4A696A17C4  work/uuid-dev.deb" | sha256sum -c -
+          dpkg -x work/uuid-dev.deb work/uuid-arm64
+          UUID_INC="$PWD/work/uuid-arm64/usr/include"
+          UUID_LIB="$PWD/work/uuid-arm64/usr/lib/aarch64-linux-gnu"
+          ls -l "$UUID_INC/uuid/uuid.h" "$UUID_LIB/libuuid.a"
+          mkdir -p work/uuid-pc
+          printf 'prefix=%s/usr\nlibdir=${prefix}/lib/aarch64-linux-gnu\nincludedir=${prefix}/include\nName: uuid\nDescription: Universally Unique ID library (Ubuntu noble arm64 uuid-dev, static link)\nVersion: 2.39.3\nLibs: -L${libdir} -luuid\nCflags: -I${includedir}\n' "$PWD/work/uuid-arm64" > work/uuid-pc/uuid.pc
+          export PKG_CONFIG_PATH="$PWD/work/uuid-pc${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           # ---- dosfstools: mkfs.fat (guaranteed) ----
           (cd work/src/dosfstools-* && LDFLAGS=-static ./configure --host=aarch64-linux-gnu CC=$CC \
               --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1 \
             && cp mkfs.fat "$GITHUB_WORKSPACE/out/device-tools/mkfs.fat") \
             || { echo "::error::dosfstools (mkfs.fat) cross build failed"; tail -30 work/src/dosfstools-*/cfg.log work/src/dosfstools-*/build.log 2>/dev/null; exit 1; }
           # ---- ntfs-3g: mkntfs + ntfsfix (guaranteed) ----
-          # ntfs-3g 2022.10.3 upstream: --with-fuse=internal (the default) needs no
-          # external libfuse; automake top level does not forward per-program
-          # targets -> full make, then take libtool's .libs/ ELFs.
-          (cd work/src/ntfs-3g-* && LDFLAGS=-static ./configure --host=aarch64-linux-gnu CC=$CC \
+          # Ubuntu's orig tarball is the upstream GitHub auto-archive: NO pregenerated
+          # configure/config.h.in -> autogen.sh (autoreconf) first. Then:
+          # --with-fuse=internal (the default) needs no external libfuse; automake
+          # top level does not forward per-program targets -> full make, then take
+          # libtool's .libs/ ELFs; uuid comes from the extracted arm64 uuid-dev
+          # (configure.ac probes via AC_CHECK_HEADER + AC_CHECK_LIB, not pkg-config)
+          # and the ENABLE_UUID config.h guard below proves mkntfs keeps DCE UUID
+          # generation instead of silently degrading to an all-zero volume GUID.
+          (cd work/src/ntfs-3g-* && ./autogen.sh > autoreconf.log 2>&1 \
+            && LDFLAGS="-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
               --enable-static --disable-shared --with-fuse=internal > cfg.log 2>&1 \
             && make -j$(nproc) > build.log 2>&1 \
-            && cp ntfsprogs/.libs/mkntfs ntfsprogs/.libs/ntfsfix "$GITHUB_WORKSPACE/out/device-tools/") \
-            || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
+            && cp ntfsprogs/.libs/mkntfs ntfsprogs/.libs/ntfsfix "$GITHUB_WORKSPACE/out/device-tools/" \
+            && grep -q '^#define ENABLE_UUID 1' config.h) \
+            || { echo "::error::ntfs-3g (mkntfs/ntfsfix) cross build failed"; tail -30 work/src/ntfs-3g-*/autoreconf.log work/src/ntfs-3g-*/cfg.log work/src/ntfs-3g-*/build.log 2>/dev/null; exit 1; }
           # ---- mkfs.f2fs (best-effort) ----
           if (cd work/src && apt-get source f2fs-tools > apt-f2fs.log 2>&1) \
-             && (cd work/src/f2fs-tools-* && LDFLAGS=-static ./configure --host=aarch64-linux-gnu CC=$CC \
+             && (cd work/src/f2fs-tools-* && LDFLAGS="-static -L$UUID_LIB" CPPFLAGS="-I$UUID_INC" ./configure --host=aarch64-linux-gnu CC=$CC \
                    --enable-static --disable-shared > cfg.log 2>&1 && make -j$(nproc) > build.log 2>&1); then
             cp "$(find work/src/f2fs-tools-* -name mkfs.f2fs -type f -perm -111 | head -1)" "$GITHUB_WORKSPACE/out/device-tools/mkfs.f2fs"
             echo "mkfs.f2fs bundled"
@@ -232,7 +266,10 @@ jobs:
           ls -l out/device-tools/
           for f in out/device-tools/*; do
             file "$f"
-            ldd "$f" 2>&1 | grep -q "not a dynamic executable" || { echo "::error::$f is not statically linked"; exit 1; }
+            # file-based static guard: ldd cannot probe a foreign-arch (aarch64)
+            # ELF's loader on this amd64 host and its output is not decidable —
+            # `file` prints "statically linked" regardless of architecture.
+            file "$f" | grep -q "statically linked" || { echo "::error::$f is not statically linked"; exit 1; }
           done
 
       - name: Self-test (tools round-trip + sparseflash + volume primitive)
