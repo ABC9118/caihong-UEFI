@@ -206,8 +206,8 @@ jobs:
             echo '|---|---|---|'
             echo '| append | 仍跳原厂 stext | Android 回归基线：先证明追加载荷 + kernel_size 放大无害 |'
             echo '| uefi-always | 直跳 BootShim | 验证 FD 从合体位置能起来 |'
-            echo '| default-android | 跳选择器 | 默认 Android；写请求页 target=1 转 UEFI |'
-            echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows；开机 3 秒内按住音量下/电源 = 本次回 Android |'
+            echo '| default-android | 跳选择器 | 默认 Android；开机 3 秒内按住音量下/电源 = 本次 UEFI→Windows（翻转，不持久） |'
+            echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows；开机 3 秒内按住音量下/电源 = 本次回 Android（翻转，不持久） |'
           echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题 |'
           echo '| probwrite | 跳选择器（仅多一条 str） | 写探针：进 Windows => 可写、v3 死于 VBAR；900E => 本阶段 store 即死，选择器转无栈 asm |'
             echo ""

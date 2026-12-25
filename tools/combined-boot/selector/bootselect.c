@@ -11,6 +11,12 @@
  *     异常/中断 → chv_abort_go → 跳回 shim 重入 SEC → 死循环 → 看门狗 DLOAD
  *     （default-android 的安卓支路也被劫持表殃及：FIQ/pending 异常在 ABL 交
  *     接态本由 ABL 自己的表兜住，v3 把它们导进了我们的跳板）。
+ *   M2-v6 (2026-12-25)：逃逸窗双态常开 + 翻转语义。v5 的键窗只在
+ *     target=1（默认 UEFI）态存在、逃逸=本次回 Android；Android 默认
+ *     态（日常驱动）无键窗直跳。现对称化：无论默认哪边，~3s 窗内按住
+ *     【音量下】或【电源】≥150ms = 本次翻转到另一边（不重刷请求页、
+ *     不持久化）。默认 Android 态按住 = 本次 UEFI→Windows（用户需求）；
+ *     默认 UEFI 态按住 = 本次回 Android（#87③ 实证语义保留）。
  *   M2-v4.2 (6ac8e2a)：default-android 卡 ABL 橙色警告屏、default-uefi 900E，
  *     反汇编逐条定案两桩（v5 全修）：
  *       A) CurrentEL 分派整体高一档（读值=EL<<2，代码把 #4 当 EL2 用）
@@ -37,10 +43,12 @@
  * 取符号地址（adr）得到的是【运行时全地址】，与 base 叠加会双重基数（v4 血案）；
  * 跨段引用一律用「符号差 = 链接期常数」或「self + 常数」两种安全式。
  *
- * 行为：
- *   target=0 / 请求页缺失或损坏 → 原厂 stext（Android），安全基线不变；
- *   target=1 → 逃逸窗口（~3s）：按住【音量下】或【电源】≥150ms → 本次改
- *              Android（不持久化）；无按键/异常/超窗 → 照常 shim→UEFI。
+ * 行为（v6 起双态对称）：
+ *   请求页 target 定默认（0=Android，1=UEFI；缺失/损坏/垃圾 → Android
+ *   安全基线不变）；无论默认哪边，开机 ~3s 逃逸窗内按住【音量下】或
+ *   【电源】≥150ms = 本次翻转到另一边（不重刷页、不持久化）；无按键/
+ *   异常/超窗 → 照默认跳。默认 Android 态按住 = 本次 UEFI→Windows；
+ *   默认 UEFI 态按住 = 本次回 Android（#87③ 实证语义）。
  *
  * 按键配方 = uefi/caihongPkg/Drivers/CaiHongSpmiKeys（活体验证）：
  *   ARB_CORE 0x0C400000 / ARB_CFG 0x0C42D000 / ARB_OBS 0x0C440000；
@@ -402,12 +410,16 @@ void selector_main(void)
 		 * 双 target 900E 的真凶（9f04cc9 反汇编实证）。
 		 * chv_vectors - &_start 是纯链接期常数，运行时不变量。 */
 		uintptr_t tbl = self + ((uintptr_t)chv_vectors - (uintptr_t)&_start);
-		if (to_uefi) {
-			arm_protection(tbl, x0, base + SHIM_KREL);
-			if (keys_escape_window())
-				to_uefi = 0;   /* 本次覆盖回 Android；不重刷、不持久化 */
-			disarm_protection(tbl);
-		}
+		/* v6（2026-12-25 用户需求）：逃逸窗双态常开 + 翻转语义。v5 只
+		 * 在 to_uefi=1（默认 UEFI）态开窗口（逃逸=本次回 Android），
+		 * Android 默认态无键窗直跳。现无论默认哪边，~3s 窗内按住音量下
+		 * 或电源 ≥150ms = 本次翻转到另一边（不重刷请求页、不持久化）。
+		 * 页无效/全零/垃圾的安全基线不变（to_uefi 起跳 0），逃逸键 =
+		 * 用户显式意图，翻转照常生效。 */
+		arm_protection(tbl, x0, base + SHIM_KREL);
+		if (keys_escape_window())
+			to_uefi = !to_uefi;   /* 本次翻转；不重刷、不持久化 */
+		disarm_protection(tbl);
 		if (to_uefi) {
 			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
