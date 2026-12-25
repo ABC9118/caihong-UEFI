@@ -741,13 +741,21 @@ FlushLogToFile (VOID)
   mFlushing = TRUE;
   Status = FindEspVolume (&Root);
   if (!EFI_ERROR (Status)) {
+    // audit BUG-4 fix v2：UEFI SimpleFileSystem 协议无 truncate API
+    // （EFI_FILE_PROTOCOL 没有 SetEndOfFile 成员——v1 修复误用它，被 CI
+    // 编译门拦截：no member named 'SetEndOfFile'。协议内截断 = 先删除
+    // 旧文件（Delete 顺带关闭句柄），下方 CREATE 打开即产出全新零长文件）。
+    {
+      EFI_FILE_PROTOCOL *Stale = NULL;
+      if (!EFI_ERROR (Root->Open (Root, &Stale, L"\\caihong-log.txt",
+                                  EFI_FILE_MODE_READ, 0))) {
+        Stale->Delete (Stale);
+      }
+    }
     Status = Root->Open (Root, &File, L"\\caihong-log.txt",
                          EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
     if (!EFI_ERROR (Status)) {
       File->SetPosition (File, 0);
-      // audit BUG-4：只 SetPosition 不截断——本次巡游短于上一轮时，ESP
-      // \caihong-log.txt 尾部残留旧内容污染取证。截断到当前位置（0）再写。
-      File->SetEndOfFile (File);
       Length = mLogTotal;
       Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
 
