@@ -34,7 +34,8 @@
  *
  * Builds: aarch64 static (device; cross-compiled in CI) and x86-64 (CI
  * self-test on regular-file fixtures; BLKSSZGET/BLKGETSIZE64 fail on files
- * -> sector falls back to 512, node resolution degrades to "-").
+ * -> sector sniffed from the GPT header's LBA1 position (4Kn/512), node
+ * resolution degrades to "-").
  */
 
 #include <ctype.h>
@@ -208,7 +209,17 @@ static uint64_t disk_bytes(int fd) {
 static uint32_t sector_bytes(int fd) {
     int sz = 0;
     if (ioctl(fd, BLKSSZGET, &sz) == 0 && sz > 0) return (uint32_t)sz;
-    return 512; /* regular file fixture */
+    /* Regular file (CI fixture / forensic image): no ioctl. The GPT header
+     * lives at LBA1 = offset sector_bytes, so its position IS the sector
+     * size — sniff the signature at 4Kn then 512. */
+    static const uint32_t cand[] = { 4096, 512 };
+    uint8_t hdr[8];
+    for (unsigned i = 0; i < sizeof cand / sizeof cand[0]; i++) {
+        if (pread_full(fd, hdr, 8, (uint64_t)cand[i]) == 0
+            && memcmp(hdr, GPT_SIG, 8) == 0)
+            return cand[i];
+    }
+    return 512; /* no GPT signature found — let load_gpt report the real error */
 }
 
 static int pread_full(int fd, void *buf, size_t n, uint64_t off) {

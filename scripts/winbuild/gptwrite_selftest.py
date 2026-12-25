@@ -212,6 +212,7 @@ def main() -> None:
     run(binary, "--backup", disk, os.path.join(tmp, "head.bin"), os.path.join(tmp, "tail.bin"))
     assert os.path.getsize(os.path.join(tmp, "head.bin")) == BACKUP_BYTES
     assert os.path.getsize(os.path.join(tmp, "tail.bin")) == BACKUP_BYTES
+    before_backup = open(disk, "rb").read()  # snapshot at backup time (restore-identity target)
     print("--backup OK (head+tail 10MiB each)")
 
     # rename legacy first (mirrors the flash flow: disambiguate before apply)
@@ -272,11 +273,13 @@ def main() -> None:
     assert "entry:name=esp-old" not in info3
     print("--rename/--remove OK")
 
-    # restore round-trip: byte-identical to pre-apply state
+    # restore round-trip: byte-identical to backup-time state (pre-rename,
+    # pre-apply — rename/apply/remove writes all land inside the head+tail
+    # 10MiB spans, so --restore reproduces them byte-for-byte)
     run(binary, "--restore", disk, os.path.join(tmp, "head.bin"),
         os.path.join(tmp, "tail.bin"), "--force")
     after = open(disk, "rb").read()
-    assert after == before, "restore must return the fixture byte-for-byte"
+    assert after == before_backup, "restore must return the fixture byte-for-byte (backup-time state)"
     print("--restore OK (byte-identical round-trip)")
 
     # guard: apply without --force/--dry-run refused (exit 2)
