@@ -120,7 +120,7 @@ def main() -> None:
     L.append("- [ ] C:\\caihong\\keys\\bake.log（certutil/sc/compact/NetFx3 逐项状态）")
     L.append("- [ ] ESP CaiHongLoop recon 日志")
     L.append("- [ ] chkdsk 卷卫生")
-    L.append("- [ ] 触摸无响应属**预期**（caihongtouch 故意不灌；触摸线暂停=T0' 运输层未真机验证，bit-bang 路线不依赖 SE4 上电），非回归")
+    L.append("- [ ] 触摸 T0' 探针：bake.log 有 touch_pnputil_rc=0 + C:\\Windows\\caihongtouch.log 出现 bb t1..t10/chipid（首启 bake.cmd pnputil 绑定 ACPI\\NVT36532 后自动运行）")
     L.append("")
     L.append("## 回滚")
     L.append("")

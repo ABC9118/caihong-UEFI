@@ -81,5 +81,5 @@ android-tools img2simg 魔数交叉（可选）、losetup+mkntfs 4Kn+ntfs3 挂�
 - appx/能力/特性的 CBS 正规卸载不可离线复刻 → 文件级删除 + hive 清理；
   WinSxS 孤儿清单保留
 - `cleanup` 选项离线不可做 → 警告跳过；`UpdatePackages`（MSU）不支持
-- 触摸驱动 caihongtouch 故意不灌入（触摸线暂停守卫：T0' 运输层未真机验证；bit-bang 路线不依赖 SE4 上电）
+- 触摸驱动 caihongtouch 已烘入（2026-12-26 裁定：文件级灌入 `C:\caihong\touch\` + 首启 bake.cmd bcdedit 硬化/certutil/pnputil 激活；PnP 绑 `ACPI\NVT36532`，T0' 探针随绑定运行）
 - CBS 孤儿清单为已知边界（验证门覆盖）

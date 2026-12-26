@@ -25,7 +25,7 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 
 ## 部署 / 回收
 
-- 装：`puttouch.sh`（C:\caihongtouch\ + 双 Startup `ca.cmd`=ca11.cmd + keys ca11 副本）；ca11.cmd 装前 purge 旧 DriverStore 包（扫 `Windows\INF\oem*.inf` 内容）+ del 旧 sys + `sc delete`。
+- 装：`puttouch.sh`（C:\caihongtouch\ + 双 Startup `ca.cmd`=ca11.cmd + keys ca11 副本）；ca11.cmd 装前 purge 旧 DriverStore 包（扫 `Windows\INF\oem*.inf` 内容）+ del 旧 sys + `sc delete`。**2026-12-26 起新刷路线**：winimg CI bake 层直接把签名包（sys/inf/cat/cer）烘入镜像 `C:\caihong\touch\`，首启 bake.cmd 执行 bcdedit 硬化+certutil+pnputil（ca11.cmd 语义的 CI 化）——重刷后无需任何设备侧部署脚本，puttouch/ca11 通道退役。
 - 收：`gettouch.sh`（ntfs-3g ro C: 通道 + ESP vfat ro 通道，FAT32 硬崩幸存）。
 - 回滚：删双 Startup `ca.cmd`；删 `C:\caihongtouch\`；`pnputil /delete-driver oem* /uninstall /force`；删 `System32\drivers\caihongtouch.sys*`（#107 现成路径）。
 - 证书：**CI 产物自带同包 `caihongtouch-test.cer`**（`sign-package.ps1` 每次构建导出 ephemeral 证书）——部署必须用与 sys 同一次 CI 构建的 cer，不要用本地旧证书配 CI 新 sys（签名不匹配 = 加载失败）。

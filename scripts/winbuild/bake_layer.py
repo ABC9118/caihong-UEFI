@@ -4,14 +4,15 @@
 Operates on the mounted NTFS volume (offline). Reproduces the sda17 fact-base
 baseline chain in CI form (blueprint §6), with evidence-driven corrections:
   - storufs.sys = INBOX (no binary patch; #43 revert + #44 exoneration +
-    §0/§4.3 定案. The iter3.x 4-byte patch line is closed.)
+    §0/§4.3 定案. The iter3.x patch line is closed.)
   - SanPolicy=4 = partmgr disk-offline guard (SYSTEM hive,
     ControlSet001\\Services\\partmgr\\Parameters) — anti-GPT-rewrite bricket
     (rm9 incident class; make-image.ps1 recipe verbatim)
-  - driver set v1 = caihongkeys only (file staging + first-boot sc/certutil,
-    the proven #68 deployment pattern; no INF/cat — legacy control device)
-  - caihongtouch NOT staged (首启禁载守卫: 0x124 SEA, QUP1-SE4 not powered by
-    our UEFI; touch line suspended)
+  - driver set v1 = caihongkeys (file staging + first-boot sc/certutil, the
+    proven #68 deployment pattern; no INF/cat — legacy control device)
+  - driver set v2 = + caihongtouch (2026-12-26 用户裁定: ISO 内置路线——
+    file staging + first-boot bcdedit/certutil/pnputil activation; T0' probe
+    runs at PnP bind of ACPI\\NVT36532; supersedes the suspension guard)
   - OOBE skip = unattend.xml (specialize RunSynchronous + oobeSystem
     AutoLogon + FirstLogonCommands), the #67-closed-loop mechanism in clean
     image form; SetupComplete.cmd does NOT run on a wim-applied image
@@ -22,6 +23,7 @@ baseline chain in CI form (blueprint §6), with evidence-driven corrections:
 Usage:
   bake_layer.py --vol <mounted root> --config <tiny11.json>
       --keys-package <dir: caihongkeys.sys/.exe/.ini/-test.cer>
+      --touch-package <dir: caihongtouch.sys/.inf/.cat/-test.cer>
       --stage3 <repo stage3 dir: scripts/stage3-esp-bootstrap/caihong>
       [--skip-oobe] --report <bake-report.json>
 """
@@ -78,30 +80,49 @@ if exist C:\\Windows\\System32\\drivers\\caihongkeys.sys (
   echo no_driver >> %LOG%
 )
 
-rem 3) helper (keys -> SendInput)
+rem 3) caihongtouch (NT36532 HID minidriver; test-signed -> harden boot first,
+rem    then trust cert + pnputil stage+bind; PnP binds ACPI\\NVT36532 from the
+rem    FD SSDT; T0' probe runs at bind, log at C:\\Windows\\caihongtouch.log)
+bcdedit /set {default} testsigning on >> %LOG% 2>&1
+bcdedit /set {default} nointegritychecks on >> %LOG% 2>&1
+if exist C:\\caihong\\touch\\caihongtouch-test.cer (
+  certutil -addstore -f Root C:\\caihong\\touch\\caihongtouch-test.cer >> %LOG% 2>&1
+  certutil -addstore -f TrustedPublisher C:\\caihong\\touch\\caihongtouch-test.cer >> %LOG% 2>&1
+) else (
+  echo touch_no_cert >> %LOG%
+)
+if exist C:\\caihong\\touch\\caihongtouch.inf (
+  pnputil /add-driver C:\\caihong\\touch\\caihongtouch.inf /install >> %LOG% 2>&1
+  echo touch_pnputil_rc=%ERRORLEVEL% >> %LOG% 2>&1
+  pnputil /scan-devices >> %LOG% 2>&1
+) else (
+  echo touch_no_inf >> %LOG%
+)
+
+rem 4) helper (keys -> SendInput)
 if exist C:\\caihong\\keys\\caihongkeys.exe start "" C:\\caihong\\keys\\caihongkeys.exe
 
-rem 4) boot hardening (matches ESP BCD posture; harmless if {default} absent)
+rem 5) boot hardening (matches ESP BCD posture; harmless if {default} absent)
 bcdedit /set {default} bootstatuspolicy ignoreallfailures >> %LOG% 2>&1
 bcdedit /set {default} recoveryenabled No >> %LOG% 2>&1
 
-rem 5) Compact OS once (CompactInstallation=true honor; ~2-5 min, transparent)
+rem 6) Compact OS once (CompactInstallation=true honor; ~2-5 min, transparent)
 if not exist C:\\caihong\\compact.done (
   compact.exe /CompactOS:always >> %LOG% 2>&1
   echo compact_rc=%ERRORLEVEL% >> %LOG%
   echo done > C:\\caihong\\compact.done
 )
 
-rem 6) NetFx3 first-boot enable from staged ISO sxs payload (EnableNetFx3=true)
+rem 7) NetFx3 first-boot enable from staged ISO sxs payload (EnableNetFx3=true)
 if exist C:\\caihong\\netfx3\\sxs (
   dism /Online /Enable-Feature /FeatureName:NetFx3 /All /LimitAccess /Source:C:\\caihong\\netfx3\\sxs /NoRestart >> %LOG% 2>&1
   echo netfx3_rc=%ERRORLEVEL% >> %LOG%
 )
 
-rem 7) CaiHongLoop onstart task (ESP dispatcher; seeds ESP from image copy)
+rem 8) CaiHongLoop onstart task (ESP dispatcher; seeds ESP from image copy)
 schtasks /create /tn CaiHongLoop /sc onstart /ru SYSTEM /rl HIGHEST /f /tr "cmd.exe /c C:\\caihong\\loop.cmd" >> %LOG% 2>&1
 
-rem 8) run one recon cycle now (stage.txt default 00=recon; ESP run.cmd no-ops if absent)
+rem 9) run one recon cycle now (stage.txt default 00=recon; ESP run.cmd no-ops if absent)
 if exist C:\\caihong\\loop.cmd call C:\\caihong\\loop.cmd >> %LOG% 2>&1
 
 echo == bake.cmd done >> %LOG%
@@ -176,7 +197,7 @@ def build_unattend(skip_oobe: bool, prefer_local: bool) -> str:
                 <SynchronousCommand wcm:action="add">
                     <Order>1</Order>
                     <Path>cmd /c C:\\caihong\\bake.cmd</Path>
-                    <Description>caihong bake: certs, keys service, compact, CaiHongLoop</Description>
+                    <Description>caihong bake: certs, keys service, touch driver, compact, CaiHongLoop</Description>
                 </SynchronousCommand>
             </FirstLogonCommands>
         </component>
@@ -192,6 +213,9 @@ def main():
     ap.add_argument("--keys-package", default=None,
                     help="dir with caihongkeys.sys/.exe/.ini/-test.cer (CI artifact); "
                          "absent = driver staging skipped at warning level")
+    ap.add_argument("--touch-package", default=None,
+                    help="dir with caihongtouch.sys/.inf/.cat/-test.cer (CI artifact); "
+                         "absent = touch staging skipped at warning level")
     ap.add_argument("--stage3", required=True,
                     help="repo stage3 dir (scripts/stage3-esp-bootstrap/caihong)")
     ap.add_argument("--skip-oobe", action="store_true")
@@ -247,16 +271,34 @@ def main():
                  "unattend FirstLogonCommands bake.cmd (certutil Root+TrustedPublisher, "
                  "sc create/config/start kernel service, helper)")
 
-    # 3) touch guard: NOT staged. Rationale updated 2026-12-25 (audit T5): the
-    #    0x124/QUP1-SE4-unpowered wording dates from the GENI-route era; the
-    #    current driver (v1.1.0.0+) is TLMM bit-bang and needs NO SE4 power-up.
-    #    Real reason the guard stays: touch line suspended - T0' transport
-    #    (pin-tile writes) not yet device-verified + 2026-12-24 clean-environment
-    #    rollback decree.
-    item("touch-guard", "applied",
-         "caihongtouch deliberately NOT staged (首启禁载守卫: 触摸线暂停——v1.1.0.0 起 "
-         "bit-bang 路线不再依赖 UEFI SE4 上电；守卫真实理由=T0' 运输层未真机验证 "
-         "+ 2026-12-24 环境干净裁定回滚，非 0x124/SE4)")
+    # 3) driver staging: caihongtouch (file-level + first-boot
+    #    bcdedit/certutil/pnputil; PnP binds ACPI\NVT36532 from the FD SSDT).
+    #    2026-12-26 用户裁定: 触摸验证改走"ISO 内置 + 重刷"路线（干净卷 +
+    #    首启激活，退出 ntfs-3g 写启动卷的损坏通道；PE ramdisk 预验证因 FD
+    #    iter3.75 高段隐藏与 bootmgr <4GB ramdisk 需求互斥结构性不可达）。
+    tp = args.touch_package
+    need_t = ["caihongtouch.sys", "caihongtouch.inf", "caihongtouch.cat", "caihongtouch-test.cer"]
+    if not tp or not os.path.isdir(tp):
+        item("driver-touch", "skipped-warn",
+             "no touch package provided (build-drivers artifact unavailable) — "
+             "image boots without touch driver; warning-level per strict_drivers policy")
+        report["warnings"].append("caihongtouch package not staged")
+    else:
+        missing = [f for f in need_t if not os.path.isfile(os.path.join(tp, f))]
+        if missing:
+            item("driver-touch", "failed", f"missing in touch package: {missing}")
+            report["warnings"].append("caihongtouch package incomplete — image boots without touch driver")
+        else:
+            touchdir = os.path.join(vol, "caihong/touch")
+            os.makedirs(touchdir, exist_ok=True)
+            for f in need_t:
+                shutil.copy2(os.path.join(tp, f), os.path.join(touchdir, f))
+            item("driver-touch", "applied",
+                 "sys/inf/cat/cer→C:\\caihong\\touch; activation via unattend "
+                 "FirstLogonCommands bake.cmd step 3 (bcdedit testsigning/nointegritychecks "
+                 "harden, certutil Root+TrustedPublisher, pnputil /add-driver /install + "
+                 "/scan-devices; PnP bind ACPI\\NVT36532; T0' probe log at "
+                 "C:\\Windows\\caihongtouch.log)")
 
     # 4) control plane: spec.cmd / bake.cmd / loop.cmd / stage3 package
     caidir = os.path.join(vol, r"caihong")
@@ -301,12 +343,12 @@ def main():
 
     # 6) compact / NetFx3 flags recorded (executed by bake.cmd at first boot)
     item("compact", "recorded",
-         "CompactInstallation=true → bake.cmd step 5: compact.exe /CompactOS:always "
+         "CompactInstallation=true → bake.cmd step 6: compact.exe /CompactOS:always "
          "(once-guard C:\\caihong\\compact.done); CI cannot create NTFS compact files")
     if cfg.get("EnableNetFx3"):
         item("netfx3", "recorded",
              "EnableNetFx3=true → trim layer staged ISO sources\\sxs to "
-             "C:\\caihong\\netfx3\\sxs; bake.cmd step 6 enables online via DISM /LimitAccess")
+             "C:\\caihong\\netfx3\\sxs; bake.cmd step 7 enables online via DISM /LimitAccess")
 
     # 7) notes (facts, not actions)
     item("storufs", "recorded",

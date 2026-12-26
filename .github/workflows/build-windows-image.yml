@@ -66,7 +66,7 @@ on:
 
 permissions:
   contents: read
-  actions: read   # 需要下载 build-drivers 的 caihongkeys-arm64 产物
+  actions: read   # 需要下载 build-drivers 的 caihongkeys-arm64 / caihongtouch-arm64 产物
 
 concurrency:
   group: winimg-build
@@ -558,7 +558,34 @@ jobs:
             fi
           fi
 
-      - name: Bake layer (SanPolicy / keys staging / skip_oobe / control plane)
+      - name: Fetch caihongtouch driver package (latest successful build-drivers)
+        shell: bash
+        run: |
+          set -e
+          export GH_TOKEN="${{ github.token }}"
+          rid=$(gh run list --workflow=build-drivers.yml --status=success --limit 1 -R ABC9118/caihong-UEFI --json databaseId --jq '.[0].databaseId' || true)
+          if [ -z "$rid" ]; then
+            echo "no successful build-drivers run found"
+            echo "TOUCH_STATUS=missing" >> "$GITHUB_ENV"
+            if [ "${{ inputs.strict_drivers }}" = "true" ]; then
+              echo "::error::strict_drivers=true and no touch artifact"; exit 1
+            fi
+            exit 0
+          fi
+          mkdir -p work/touch
+          gh run download "$rid" -n caihongtouch-arm64 -D work/touch -R ABC9118/caihong-UEFI
+          ls -lR work/touch
+          # artifact layout is flat (same packaging step as keys): sys/inf/cat/-test.cer at root
+          if [ -f work/touch/caihongtouch.sys ]; then
+            echo "TOUCH_STATUS=ok" >> "$GITHUB_ENV"
+          else
+            echo "TOUCH_STATUS=unexpected-layout" >> "$GITHUB_ENV"
+            if [ "${{ inputs.strict_drivers }}" = "true" ]; then
+              echo "::error::touch artifact layout unexpected"; exit 1
+            fi
+          fi
+
+      - name: Bake layer (SanPolicy / keys staging / touch staging / skip_oobe / control plane)
         shell: bash
         run: |
           set -e
@@ -566,6 +593,7 @@ jobs:
                 --stage3 scripts/stage3-esp-bootstrap/caihong
                 --report work/bake-report.json)
           if [ -f work/keys/caihongkeys.sys ]; then ARGS+=(--keys-package work/keys); fi
+          if [ -f work/touch/caihongtouch.sys ]; then ARGS+=(--touch-package work/touch); fi
           if [ "$SKIP_OOBE" = "true" ]; then ARGS+=(--skip-oobe); fi
           sudo python3 scripts/winbuild/bake_layer.py "${ARGS[@]}"
           cat work/bake-report.json
@@ -761,7 +789,8 @@ jobs:
             'partition_layout': lay,
             'volume_bytes': vol_bytes,
             'skip_oobe': os.environ['SKIP_OOBE'] == 'true',
-            'drivers': {'status': os.environ.get('DRIVERS_STATUS', 'unknown')},
+            'drivers': {'status': os.environ.get('DRIVERS_STATUS', 'unknown'),
+                        'touch': os.environ.get('TOUCH_STATUS', 'unknown')},
             'trim': trim, 'bake': bake, 'sparse_stats': sparse_stats,
             'segments_manifest': man,
           }
@@ -793,6 +822,12 @@ jobs:
           lines.append('')
           st = build['drivers']['status']
           lines.append(f"- caihongkeys：{st}（{'警告级，不影响产出' if st != 'ok' else '文件级灌入 + 首启 sc/certutil 激活'}）")
+          stt = build['drivers'].get('touch', 'unknown')
+          if stt == 'ok':
+              tdesc = '文件级灌入 C:\\caihong\\touch\\ + 首启 bake.cmd bcdedit/certutil/pnputil 激活（PnP 绑 ACPI\\NVT36532，T0 探针随绑定运行）'
+          else:
+              tdesc = '警告级，不影响产出'
+          lines.append(f"- caihongtouch：{stt}（{tdesc}）")
           lines.append('')
           lines.append('#### bake 层')
           lines.append('')
