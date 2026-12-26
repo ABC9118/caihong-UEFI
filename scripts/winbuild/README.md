@@ -82,4 +82,5 @@ android-tools img2simg 魔数交叉（可选）、losetup+mkntfs 4Kn+ntfs3 挂�
   WinSxS 孤儿清单保留
 - `cleanup` 选项离线不可做 → 警告跳过；`UpdatePackages`（MSU）不支持
 - 触摸驱动 caihongtouch 已烘入（2026-12-26 裁定：文件级灌入 `C:\caihong\touch\` + 首启 bake.cmd bcdedit 硬化/certutil/pnputil 激活；PnP 绑 `ACPI\NVT36532`，T0' 探针随绑定运行）
+- **新鲜镜像首启 = 标准路径**（windeploy configure 构建 SAM 等账户库）；**禁止对未首启新鲜卷套 R6 跳 specialize 姿势**（跳 windeploy = SAM 空模板 → 首启 0xc00002e3 STATUS_SAM_INIT_FAILURE；R6 跳跃仅适用 SAM 已构建的救援卷——2026-12-26 实证，STATE #137）
 - CBS 孤儿清单为已知边界（验证门覆盖）
