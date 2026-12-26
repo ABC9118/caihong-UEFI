@@ -37,7 +37,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
 from common import die, log
-from hivelib import REG_DWORD, control_set, open_hive
+from hivelib import REG_DWORD, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, control_set, open_hive
 
 STAGE3_FILES = ["run.cmd", "recon.cmd", "recon.ps1", "gpu.cmd", "probe.cmd"]
 
@@ -206,6 +206,63 @@ def build_unattend(skip_oobe: bool, prefer_local: bool) -> str:
 """
 
 
+def _sz(s: str) -> bytes:
+    return (s + "\0").encode("utf-16-le")
+
+
+def _multi(parts) -> bytes:
+    return b"".join((p + "\0").encode("utf-16-le") for p in parts) + b"\0\0"
+
+
+def _verify_touch_prebind(sy_path: str) -> bool:
+    """Readback gate for the offline touch pre-bind (route-2 variant).
+
+    CI backend = python3-hivex (gated at build-windows-image.yml apt step), so
+    hivelib.get_value returns (type, raw-bytes). Compares nine packed
+    expectations: Services\\caihongtouch (Type/Start/ErrorControl/ImagePath/
+    DisplayName) + Enum\\ACPI\\NVT36532\\0 (Driver/ClassGUID/UpperFilters/
+    MultiportDevice). Fail = die at the call site (no silent bad image).
+    """
+    import struct as _struct
+    detail = []
+    ok = True
+    try:
+        hive = open_hive(sy_path)
+        try:
+            cs = control_set(hive)
+            svc = f"{cs}\\Services\\caihongtouch"
+            dev = f"{cs}\\Enum\\ACPI\\NVT36532\\0"
+
+            def chk(label, path, name, expect_raw):
+                nonlocal ok
+                got = hive.get_value(path, name)
+                good = (got is not None and isinstance(got[1], (bytes, bytearray))
+                        and bytes(got[1]) == expect_raw)
+                if not good:
+                    ok = False
+                detail.append(f"{label}:{'OK' if good else 'BAD'}")
+
+            chk("svc.Type", svc, "Type", _struct.pack("<I", 1))
+            chk("svc.Start", svc, "Start", _struct.pack("<I", 3))
+            chk("svc.ErrorControl", svc, "ErrorControl", _struct.pack("<I", 1))
+            chk("svc.ImagePath", svc, "ImagePath",
+                _sz(r"\SystemRoot\System32\drivers\caihongtouch.sys"))
+            chk("svc.DisplayName", svc, "DisplayName",
+                _sz("caihong Novatek NT36532 Touch Screen Driver"))
+            chk("dev.Driver", dev, "Driver", _sz("caihongtouch"))
+            chk("dev.ClassGUID", dev, "ClassGUID",
+                _sz("{745a17a0-74d3-11d0-b6fe-00a0c90f57da}"))
+            chk("dev.UpperFilters", dev, "UpperFilters", _multi(["mshidkmdf"]))
+            chk("dev.MultiportDevice", dev, "MultiportDevice", _struct.pack("<I", 0))
+        finally:
+            hive.close()
+    except Exception as e:
+        ok = False
+        detail.append(f"readback-exception:{e!r}")
+    log("touch-prebind readback: " + " ".join(detail))
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--vol", required=True)
@@ -271,11 +328,24 @@ def main():
                  "unattend FirstLogonCommands bake.cmd (certutil Root+TrustedPublisher, "
                  "sc create/config/start kernel service, helper)")
 
-    # 3) driver staging: caihongtouch (file-level + first-boot
-    #    bcdedit/certutil/pnputil; PnP binds ACPI\NVT36532 from the FD SSDT).
-    #    2026-12-26 用户裁定: 触摸验证改走"ISO 内置 + 重刷"路线（干净卷 +
-    #    首启激活，退出 ntfs-3g 写启动卷的损坏通道；PE ramdisk 预验证因 FD
-    #    iter3.75 高段隐藏与 bootmgr <4GB ramdisk 需求互斥结构性不可达）。
+    # 3) driver staging: caihongtouch — v2 (2026-12-26 深夜, 路线 2 变体:
+    #    构建期离线预绑定). 背景: 新鲜卷首启死在会话 1 创建期（#138 死点定
+    #    位），bake.cmd 的 pnputil 绑定在会话 1 之后 = 触摸从未获得真机加载
+    #    窗口（PE ramdisk 路线结构性不可达 #135）。本批把绑定时机从会话 1
+    #    提前到会话 0 PnP 枚举 —— 构建期离线直注 R6 已配置系统的绑定形态：
+    #      a. sys → Windows\System32\drivers\（服务 ImagePath 引用目标）
+    #      b. SYSTEM hive 直注 Services\caihongtouch（Type=1 kernel,
+    #         Start=3 demand, ErrorControl=1, ImagePath REG_EXPAND_SZ）——
+    #         与 inf [CaiHongTouch_Service] 等价
+    #      c. Enum\ACPI\NVT36532\0 直引 Driver=caihongtouch + UpperFilters=
+    #         mshidkmdf + MultiportDevice=0 + ClassGUID=HIDClass + 实证模板
+    #         字段（Capabilities/HardwareID/ConfigFlags/ContainerID/Device
+    #         Parameters，模板 = 真机已枚举记录 boot2 hive 逐值照抄）——
+    #         PnP 首启走"previously installed"快路径直引，跳过 inf 匹配
+    #    探针 = DriverEntry 内（caihongtouch.c T0'），随服务加载即跑，
+    #    log 落 C:\Windows\caihongtouch.log —— 会话 0 内完成，黑屏卷面可取证。
+    #    bake.cmd step3 pnputil 路径保留 = 死点修复后 DriverStore 规范化
+    #    （幂等更新，直引形态过渡到 DriverStore 形态）。
     tp = args.touch_package
     need_t = ["caihongtouch.sys", "caihongtouch.inf", "caihongtouch.cat", "caihongtouch-test.cer"]
     if not tp or not os.path.isdir(tp):
@@ -293,12 +363,55 @@ def main():
             os.makedirs(touchdir, exist_ok=True)
             for f in need_t:
                 shutil.copy2(os.path.join(tp, f), os.path.join(touchdir, f))
-            item("driver-touch", "applied",
-                 "sys/inf/cat/cer→C:\\caihong\\touch; activation via unattend "
-                 "FirstLogonCommands bake.cmd step 3 (bcdedit testsigning/nointegritychecks "
-                 "harden, certutil Root+TrustedPublisher, pnputil /add-driver /install + "
-                 "/scan-devices; PnP bind ACPI\\NVT36532; T0' probe log at "
-                 "C:\\Windows\\caihongtouch.log)")
+            # 3a) sys -> drivers\ (PnP service ImagePath target)
+            drivers_dir = os.path.join(vol, "Windows/System32/drivers")
+            shutil.copy2(os.path.join(tp, "caihongtouch.sys"),
+                         os.path.join(drivers_dir, "caihongtouch.sys"))
+            # 3b) hive offline pre-bind (R6 configured-system binding form)
+            prebind_ok = False
+            sy_path = os.path.join(vol, "Windows/System32/config/SYSTEM")
+            if os.path.isfile(sy_path):
+                hive = open_hive(sy_path)
+                try:
+                    cs = control_set(hive)
+                    svc = f"{cs}\\Services\\caihongtouch"
+                    hive.set_value(svc, "Type", 1, REG_DWORD)
+                    hive.set_value(svc, "Start", 3, REG_DWORD)
+                    hive.set_value(svc, "ErrorControl", 1, REG_DWORD)
+                    hive.set_value(svc, "ImagePath",
+                                   r"\SystemRoot\System32\drivers\caihongtouch.sys",
+                                   REG_EXPAND_SZ)
+                    hive.set_value(svc, "DisplayName",
+                                   "caihong Novatek NT36532 Touch Screen Driver", REG_SZ)
+                    dev = f"{cs}\\Enum\\ACPI\\NVT36532\\0"
+                    hive.set_value(dev, "Driver", "caihongtouch", REG_SZ)
+                    hive.set_value(dev, "ClassGUID",
+                                   "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}", REG_SZ)
+                    hive.set_value(dev, "Capabilities", 48, REG_DWORD)
+                    hive.set_value(dev, "ConfigFlags", 64, REG_DWORD)
+                    hive.set_value(dev, "ContainerID",
+                                   "{00000000-0000-0000-ffff-ffffffffffff}", REG_SZ)
+                    hive.set_value(dev, "HardwareID",
+                                   ["ACPI\\VEN_NVT3&DEV_6532", "ACPI\\NVT36532", "*NVT36532"],
+                                   REG_MULTI_SZ)
+                    hive.set_value(dev, "UpperFilters", ["mshidkmdf"], REG_MULTI_SZ)
+                    hive.set_value(dev, "MultiportDevice", 0, REG_DWORD)
+                    prebind_ok = True
+                finally:
+                    hive.close()
+                if prebind_ok:
+                    prebind_ok = _verify_touch_prebind(sy_path)
+                    if not prebind_ok:
+                        die("touch prebind readback gate failed — refusing to emit image")
+            item("driver-touch", "applied" if prebind_ok else "failed",
+                 "sys→drivers\\ + C:\\caihong\\touch\\ staging; hive 离线预绑定 "
+                 f"({'OK' if prebind_ok else 'FAILED'}): Services\\caihongtouch "
+                 "(kernel/demand, ImagePath REG_EXPAND_SZ) + Enum\\ACPI\\NVT36532\\0 "
+                 "Driver/UpperFilters=mshidkmdf/MultiportDevice/ClassGUID 直引 + "
+                 "实证模板字段（R6 已配置系统形态）；PnP 会话 0 枚举期绑定，"
+                 "DriverEntry 内 T0' 探针随加载跑，log→C:\\Windows\\caihongtouch.log "
+                 "（黑屏卷面可取证）；bake.cmd step3 pnputil 保留作死点修复后 "
+                 "DriverStore 规范化（幂等）")
 
     # 4) control plane: spec.cmd / bake.cmd / loop.cmd / stage3 package
     caidir = os.path.join(vol, r"caihong")

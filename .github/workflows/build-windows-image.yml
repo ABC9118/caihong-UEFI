@@ -824,7 +824,7 @@ jobs:
           lines.append(f"- caihongkeys：{st}（{'警告级，不影响产出' if st != 'ok' else '文件级灌入 + 首启 sc/certutil 激活'}）")
           stt = build['drivers'].get('touch', 'unknown')
           if stt == 'ok':
-              tdesc = '文件级灌入 C:\\caihong\\touch\\ + 首启 bake.cmd bcdedit/certutil/pnputil 激活（PnP 绑 ACPI\\NVT36532，T0 探针随绑定运行）'
+              tdesc = '构建期离线预绑定：sys→drivers\\ + hive 直注 Services\\caihongtouch + Enum\\ACPI\\NVT36532\\0 Driver/UpperFilters=mshidkmdf 直引（R6 形态）；PnP 会话 0 枚举期绑定（早于会话 1 死点），T0 探针随 DriverEntry 跑（黑屏卷面可取证）；首启 bake.cmd pnputil 作 DriverStore 规范化'
           else:
               tdesc = '警告级，不影响产出'
           lines.append(f"- caihongtouch：{stt}（{tdesc}）")

@@ -120,7 +120,7 @@ def main() -> None:
     L.append("- [ ] C:\\caihong\\keys\\bake.log（certutil/sc/compact/NetFx3 逐项状态）")
     L.append("- [ ] ESP CaiHongLoop recon 日志")
     L.append("- [ ] chkdsk 卷卫生")
-    L.append("- [ ] 触摸 T0' 探针：bake.log 有 touch_pnputil_rc=0 + C:\\Windows\\caihongtouch.log 出现 bb t1..t10/chipid（首启 bake.cmd pnputil 绑定 ACPI\\NVT36532 后自动运行）")
+    L.append("- [ ] 触摸 T0' 探针：构建期离线预绑定（Services\\caihongtouch + Enum\\ACPI\\NVT36532\\0 Driver 直引）→ PnP 会话 0 枚举期绑定即触发 DriverEntry 探针——卷面 C:\\Windows\\caihongtouch.log 出现 bb t1..t10/chipid（**无需等到桌面/会话 1**，首启黑屏卷回收 log 即判）；bake.log touch_pnputil_rc=0 为死点修复后 DriverStore 规范化确认")
     L.append("")
     L.append("## 回滚")
     L.append("")

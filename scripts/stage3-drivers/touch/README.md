@@ -26,8 +26,9 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 ## 部署 / 回收
 
 - 装：`puttouch.sh`（C:\caihongtouch\ + 双 Startup `ca.cmd`=ca11.cmd + keys ca11 副本）；ca11.cmd 装前 purge 旧 DriverStore 包（扫 `Windows\INF\oem*.inf` 内容）+ del 旧 sys + `sc delete`。**2026-12-26 起新刷路线**：winimg CI bake 层直接把签名包（sys/inf/cat/cer）烘入镜像 `C:\caihong\touch\`，首启 bake.cmd 执行 bcdedit 硬化+certutil+pnputil（ca11.cmd 语义的 CI 化）——重刷后无需任何设备侧部署脚本，puttouch/ca11 通道退役。
+- **2026-12-26 深夜路线 2 变体（构建期离线预绑定，用户裁定）**：bake 层在镜像内直注 R6 已配置系统绑定形态——sys 递 `Windows\System32\drivers\` + SYSTEM hive 直注 `Services\caihongtouch`（Type=1 kernel/Start=3 demand/ErrorControl=1，ImagePath REG_EXPAND_SZ）+ `Enum\ACPI\NVT36532\0` 直引 `Driver=caihongtouch`/`UpperFilters=mshidkmdf`/`MultiportDevice=0`/`ClassGUID={745a17a0-…}`（HIDClass）+ 实证模板字段（Capabilities=48/HardwareID/ConfigFlags=64/ContainerID/Device Parameters，模板 = 真机已枚举记录 boot2 hive 逐值照抄）。**绑定时机 = 首启会话 0 PnP 枚举**（"previously installed"快路径直引，跳过 inf 匹配），早于会话 1 创建死点（#138）；DriverEntry 内 T0' 探针随加载即跑，log 落 `C:\Windows\caihongtouch.log`（**黑屏卷面可取证**）。`C:\caihong\touch\` 4 件 staging + bake.cmd step3 pnputil 保留 = 死点修复后 DriverStore 规范化（幂等更新，直引形态过渡到 DriverStore 形态）。
 - 收：`gettouch.sh`（ntfs-3g ro C: 通道 + ESP vfat ro 通道，FAT32 硬崩幸存）。
-- 回滚：删双 Startup `ca.cmd`；删 `C:\caihongtouch\`；`pnputil /delete-driver oem* /uninstall /force`；删 `System32\drivers\caihongtouch.sys*`（#107 现成路径）。
+- 回滚：删双 Startup `ca.cmd`；删 `C:\caihongtouch\`；`pnputil /delete-driver oem* /uninstall /force`；删 `System32\drivers\caihongtouch.sys*`（#107 现成路径）。**预绑定形态**（2026-12-26 深夜起构建态）= `Services\caihongtouch` 键 + `Enum\ACPI\NVT36532\0` 的 Driver/UpperFilters/MultiportDevice/ClassGUID 值——重刷新镜像即整体覆盖；ca11/bake pnputil 规范化后直引被 DriverStore 形态替换（无需手工清除）。
 - 证书：**CI 产物自带同包 `caihongtouch-test.cer`**（`sign-package.ps1` 每次构建导出 ephemeral 证书）——部署必须用与 sys 同一次 CI 构建的 cer，不要用本地旧证书配 CI 新 sys（签名不匹配 = 加载失败）。
 
 ## 已知缺口（按序）

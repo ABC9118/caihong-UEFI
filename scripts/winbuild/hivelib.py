@@ -12,14 +12,18 @@ Both expose the same minimal surface used by the trim/bake layers:
     hive.get_value(key_path, name) -> (type, bytes) or None
     hive.close()                   # commits (hivex) / saves (regipy)
 
-reg_type: 1 = REG_SZ (python str, stored as UTF-16LE+NUL),
-          4 = REG_DWORD (python int).
-"""
+    reg_type: 1 = REG_SZ (python str, stored as UTF-16LE+NUL),
+              2 = REG_EXPAND_SZ (python str; SCM expands \\SystemRoot etc.),
+              4 = REG_DWORD (python int),
+              7 = REG_MULTI_SZ (python list[str]).
+    """
 
 import struct
 
 REG_SZ = 1
+REG_EXPAND_SZ = 2
 REG_DWORD = 4
+REG_MULTI_SZ = 7
 
 
 class HiveError(Exception):
@@ -64,8 +68,11 @@ class _HivexBackend:
             node = self._create_path(key_path)
         if reg_type == REG_DWORD:
             raw = struct.pack("<I", int(data))
-        elif reg_type == REG_SZ:
+        elif reg_type in (REG_SZ, REG_EXPAND_SZ):
             raw = (str(data) + "\0").encode("utf-16-le")
+        elif reg_type == REG_MULTI_SZ:
+            parts = [str(x) for x in data]
+            raw = b"".join((p + "\0").encode("utf-16-le") for p in parts) + b"\0\0"
         else:
             raise HiveError(f"unsupported reg_type {reg_type}")
         # python-hivex API: node_set_value takes a dict (the libhivex
@@ -126,11 +133,20 @@ class _RegipyBackend:
         return "\\" + p.lstrip("\\") if not p.startswith("\\") else p
 
     def set_value(self, key_path: str, name: str, data, reg_type: int) -> None:
-        from regipy.registry import RegistryType
-        vt = RegistryType.REG_DWORD if reg_type == REG_DWORD else RegistryType.REG_SZ
+        from regipy.registry_names import RegistryType
+        if reg_type == REG_DWORD:
+            vt = RegistryType.REG_DWORD
+        elif reg_type == REG_MULTI_SZ:
+            vt = RegistryType.REG_MULTI_SZ
+        elif reg_type == REG_EXPAND_SZ:
+            vt = RegistryType.REG_EXPAND_SZ
+        else:
+            vt = RegistryType.REG_SZ
         key = self._hive.get_key(self._norm(key_path), create=True)
         if reg_type == REG_DWORD:
             key.set_value(name, int(data), vt)
+        elif reg_type == REG_MULTI_SZ:
+            key.set_value(name, [str(x) for x in data], vt)
         else:
             key.set_value(name, str(data), vt)
 
