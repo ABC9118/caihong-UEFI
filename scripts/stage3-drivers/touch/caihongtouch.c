@@ -40,6 +40,25 @@
  *     no initial state; keeps the fw-reload resend self-consistent until the
  *     first real ACDC event); health line gains an ac= field; build.bat gains
  *     SYS_MISSING_T1_* negative self-checks (gate=0 machine proof).
+ *   - v1.4.0.0 = touch-enrich batch (2026-12-25 pre-work; task book =
+ *     NT36532E-WIN-REF-REVIEW-AND-PORT-PLAN, arbitration =
+ *     NT36532E-PROTOCOL-CROSSCHECK same day). T1-correctness fixes (ungated,
+ *     dormant under TOUCH_T1_LAUNCH=0): frame-level DATA_PROTOCOL id=30
+ *     skip (a full status frame no longer mass-releases held fingers - the
+ *     Lenovo patch-9 gap this port inherited), id=31/0xFF reclassified as
+ *     the normal release channel, charge host command 2-byte form
+ *     {0x53/0x51, 0x00} + fw-clear readback poll (patch-9 item 1), eng
+ *     reset 2->10ms / bootloader reset 6->5ms (sheng/Linux/reference
+ *     consensus), download-failure forensics (BLD-CRC flags + golden/result
+ *     CRCs + SRAM 3-window readback, read-only), fwinfo pid extraction.
+ *     Enrichment behind new gates, ALL default 0 (flip = post-T0'/T1
+ *     device-window decision): TOUCH_RICH_REPORT (keypad id=4 + stylus id=5
+ *     HID collections, variable-length report queue), TOUCH_T1_PEN (passive
+ *     pen block parser at pt[66..79], erhai/reference dual-source shape,
+ *     hypothesis until T1 capture), TOUCH_T1_DOZE (0xBF custom-cmd download
+ *     tail + 3s fingerless light-doze resend), TOUCH_T1_SLEEP (display-off
+ *     deep sleep 0x11 + display-on reflash wake chain). Default build =
+ *     v1.3.0.0 behavior byte-for-byte (descriptor append is inside #if).
  */
 
 #include "wdm_arm64.h"
@@ -100,6 +119,55 @@
 #define TOUCH_T1_NOISE 0u
 #endif
 
+/* ---- touch-enrich constants (P3 arbitration: EVENT_BUF 0x125800 kept -
+ * fw-blob byte scan hits 0x125800 BE24 x2 and never the reference repo's
+ * 0x11C400 (their fw build); the address is per-fw-build, selected by
+ * chip-id variant in the sheng map table. Host commands: direct dialect =
+ * Novatek standard (sleep 0x11); the 0xBF frame {prefix,cmd,0,lo,hi} is the
+ * vendor-extension dialect (scan mode / idle baseline / doze) with
+ * completion = fw clears the byte at EVENT_MAP_HOST_CMD. ---- */
+#define NVT_CMD_ENTER_SLEEP       0x11u /* direct: deep sleep (Linux nvt_ts suspend, 4 sources) */
+#define NVT_CUSTOM_CMD_PREFIX     0xBFu /* vendor-extension frame prefix */
+#define NVT_CMD_SCAN_MODE         0x04u /* 0xBF: keep finger THP scan mode */
+#define NVT_CMD_IDLE_BASELINE     0x19u /* 0xBF: idle baseline update */
+#define NVT_CMD_DOZE              0x01u /* 0xBF: enter doze (value 0x02) */
+#define NVT_DOZE_DELAY_ADDR       0x113718u /* sheng: doze interval register */
+#define NVT_LIGHT_DOZE_RESEND_MS  3000u /* sheng behavior: fingerless 3s resend */
+/* Pen block in the 108-byte frame tail (dual-source shape: reference
+ * ntinternal.c #if-0 block + erhai NT36536 live pen - both put a 14-byte
+ * block at frame byte 65 = pt[66] here). HUAXING fw tail layout = T1
+ * capture item; parser is gated and passive. */
+#define NVT_PEN_BLK_OFF           66u
+#define NVT_PEN_FMT_COORD         0x01u
+#define NVT_PEN_FMT_NONE          0xFFu
+
+/* ---- touch-enrich report model (P2): keypad (screen keys) + stylus (pen)
+ * as separate top-level HID collections. Report ids sequential after the
+ * feature reports (the reference used 9/11 inheriting FocalTech diagnostic
+ * gaps; we have no diagnostic collections). ---- */
+#define HID_REPORT_ID_KEYPAD      4u
+#define HID_REPORT_ID_STYLUS      5u
+#define HID_KEYPAD_REPORT_LEN     5u  /* id + 4 bytes (4 key bits + 28 padding bits) */
+#define HID_PEN_REPORT_LEN        10u /* id + flags + x16 + y16 + pressure16 + tilt8 + tilt8 */
+#define HID_MAX_REPORT_LEN        12u /* queue slot headroom over the 10B shapes */
+
+/* ---- touch-enrich gates: ALL default 0. This batch is the post-T0'/T1
+ * enrichment (task book section 9); every flip is a device-window product
+ * decision (touch README gate table). Default build = v1.3.0.0 byte-for-byte
+ * (the descriptor append below sits inside #if). ---- */
+#ifndef TOUCH_RICH_REPORT
+#define TOUCH_RICH_REPORT 0u      /* keypad/stylus descriptor collections + variable-length queue */
+#endif
+#ifndef TOUCH_T1_PEN
+#define TOUCH_T1_PEN 0u           /* passive pen block parser (pt[66..79] hypothesis shape) */
+#endif
+#ifndef TOUCH_T1_DOZE
+#define TOUCH_T1_DOZE 0u          /* 0xBF download tail + light-doze 3s resend mechanism */
+#endif
+#ifndef TOUCH_T1_SLEEP
+#define TOUCH_T1_SLEEP 0u         /* display-off deep sleep 0x11 + display-on reflash wake chain */
+#endif
+
 #define HID_REPORT_ID_TOUCH       1u
 #define HID_REPORT_ID_MAXCOUNT    2u
 #define HID_REPORT_ID_THQA        3u
@@ -124,7 +192,11 @@ void *memset(void *dst, int v, size_t n) {
     return dst;
 }
 
-/* Windows 11 Multi-Touch HID Report Descriptor (Hybrid Mode, 10 contacts, 30000x21200) */
+/* Windows 11 Multi-Touch HID Report Descriptor (Hybrid Mode, 10 contacts, 30000x21200).
+ * touch-enrich: the touch application collection below is byte-identical to
+ * v1.3.0.0; the keypad (id 4) and stylus (id 5) application collections append
+ * behind TOUCH_RICH_REPORT (gate=0 keeps this array byte-for-byte the
+ * deployed shape - the gen script asserts it). */
 static const UCHAR g_HidReportDesc[] = {
     0x05, 0x0D,                         /* Usage Page (Digitizers) */
     0x09, 0x04,                         /* Usage (Touch Screen) */
@@ -198,6 +270,63 @@ static const UCHAR g_HidReportDesc[] = {
     0x96, 0x00, 0x01,                   /*   Report Count (256) */
     0xB1, 0x02,                         /*   Feature (Data, Var, Abs) */
     0xC0                                /* End Collection (Application) */
+#if TOUCH_RICH_REPORT
+    /* ---- touch-enrich P2 (semantics rebuilt from the reference report
+     * model; no descriptor bytes copied - their shipped shape disables the
+     * keypad collection and their stylus macro inverts the tilt logical
+     * min/max, both corrected here). Report ids 4/5 sequential after the
+     * touch feature reports. ---- */
+    /* Keypad application (screen keys; caihong Linux exposes touchpanel_kpd
+     * event7 - the frame ids that carry key events = T1 capture item, the
+     * builder hook lands post-capture). 4 key bits + 28 padding = 4 bytes. */
+    ,
+    0x05, 0x01,       /*   Usage Page (Generic Desktop) */
+    0x09, 0x0D,       /*   Usage (Portable Device Control) */
+    0xA1, 0x01,       /*   Collection (Application) */
+    0x85, HID_REPORT_ID_KEYPAD, /*     Report ID (4) */
+    0x05, 0x01, 0x09, 0x81,                           /*     System Power Down */
+    0x15, 0x00, 0x25, 0x01, 0x35, 0x00, 0x45, 0x01, 0x65, 0x00, 0x55, 0x00,
+    0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+    0x05, 0x07, 0x09, 0xE3,                           /*     Start (Keyboard Left GUI) */
+    0x15, 0x00, 0x25, 0x01, 0x35, 0x00, 0x45, 0x01, 0x65, 0x00, 0x55, 0x00,
+    0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+    0x05, 0x0C, 0x0A, 0x21, 0x02,                     /*     AC Search (Consumer 0x221) */
+    0x15, 0x00, 0x25, 0x01, 0x35, 0x00, 0x45, 0x01, 0x65, 0x00, 0x55, 0x00,
+    0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+    0x05, 0x0C, 0x0A, 0x24, 0x02,                     /*     AC Back (Consumer 0x224) */
+    0x15, 0x00, 0x25, 0x01, 0x35, 0x00, 0x45, 0x01, 0x65, 0x00, 0x55, 0x00,
+    0x75, 0x01, 0x95, 0x01, 0x81, 0x02,
+    0x95, 0x1C,                                         /*     Report Count (28) padding */
+    0x81, 0x03,                                         /*     Input (Const, Var, Abs) */
+    0xC0,
+    /* Stylus application (pen; OnePlus Pencil同总线). 9-byte body:
+     * flags(Tip/Barrel/Eraser/Invert/InRange+3pad) + X16 + Y16 + Pressure16
+     * + XTilt8s + YTilt8s. Pen coordinate space = finger space (panel units
+     * x10 at parse time). Pressure logical 0..16384. Tilts signed -60..+60
+     * (the reference macro's min/max inversion corrected). */
+    0x05, 0x0D,       /*   Usage Page (Digitiser) */
+    0x09, 0x02,       /*   Usage (Pen) */
+    0xA1, 0x01,       /*   Collection (Application) */
+    0x85, HID_REPORT_ID_STYLUS, /*     Report ID (5) */
+    0x09, 0x20,       /*     Usage (Stylus) */
+    0xA1, 0x00,       /*     Collection (Physical) */
+    0x05, 0x0D, 0x09, 0x42, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02, /* Tip */
+    0x09, 0x44, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,             /* Barrel */
+    0x09, 0x45, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,             /* Eraser */
+    0x09, 0x3C, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,             /* Invert */
+    0x09, 0x32, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02,             /* In Range */
+    0x75, 0x01, 0x95, 0x03, 0x81, 0x03,                                                   /* 3 padding */
+    0x05, 0x01, 0x09, 0x30,                          /* X */
+    0x55, 0x0E, 0x65, 0x11, 0x35, 0x00, 0x46, 0xC4, 0x09, 0x15, 0x00, 0x26, 0x30, 0x75,
+    0x75, 0x10, 0x95, 0x01, 0x81, 0x02,
+    0x09, 0x31,                          /* Y */
+    0x46, 0xEA, 0x06, 0x26, 0xD0, 0x52, 0x81, 0x02,
+    0x05, 0x0D, 0x09, 0x30, 0x15, 0x00, 0x26, 0x00, 0x40, 0x55, 0x00, 0x65, 0x00, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02, /* Tip Pressure */
+    0x09, 0x3D, 0x15, 0xC4, 0x25, 0x3C, 0x75, 0x08, 0x95, 0x01, 0x81, 0x02,   /* XTilt (-60..60) */
+    0x09, 0x3E, 0x81, 0x02,                                                  /* YTilt */
+    0xC0,
+    0xC0
+#endif
 };
 
 /* Standard Microsoft Windows 8/10/11 THQA certification blob (256 bytes) */
@@ -231,7 +360,8 @@ typedef struct _TOUCH_DEV_EXT {
     PDEVICE_OBJECT Self;
     KSPIN_LOCK     Lock;
     PIRP           PendingIrps[MAX_PENDING_IRPS];
-    UCHAR          ReportQueue[REPORT_QUEUE_CAP][HID_TOUCH_REPORT_LEN];
+    UCHAR          ReportQueue[REPORT_QUEUE_CAP][HID_MAX_REPORT_LEN]; /* touch-enrich: variable-length slots (touch 10B / pen 10B / keypad 5B) */
+    UCHAR          ReportLen[REPORT_QUEUE_CAP];
     ULONG          QueueHead;
     ULONG          QueueTail;
     ULONG          QueueCount;
@@ -264,6 +394,16 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          IdleFrames;       /* frames without a down-contact (adaptive poll: 4ms -> 50ms at >=250) */
     ULONG          HealthTicks;      /* frames since last health log line (~60s at 4ms bring-up poll) */
     BOOLEAN        OnAc;             /* last GUID_ACDC_POWER_SOURCE state (PoAc=0/PoDc=1/PoHot=2) */
+    /* touch-enrich state (dormant unless their gate is flipped) */
+    ULONG          PenFrames;        /* pen tail frames with a known format id (TOUCH_T1_PEN) */
+    ULONG          PenSamples;       /* pen coordinate blocks decoded */
+    ULONG          DozeResends;      /* light-doze host command resends (TOUCH_T1_DOZE) */
+    ULONGLONG      LastDownKpc;      /* KPC of last down-contact (doze arming) */
+    BOOLEAN        PenDown;          /* pen contact held (release tracking) */
+    BOOLEAN        DozeSent;         /* light-doze command outstanding */
+    BOOLEAN        WantSleep;        /* display-off deep-sleep request (set by power cb) */
+    BOOLEAN        SleepSent;        /* deep-sleep 0x11 actually sent by the thread */
+    USHORT         FwPid;            /* fw project id from the fwinfo block (forensics) */
     PVOID          PowerCbReg2;      /* GUID_ACDC_POWER_SOURCE registration handle */
 
     NTSTATUS       LogCreateSt;
@@ -283,6 +423,10 @@ static BOOLEAN NvtWriteAddr(PTOUCH_DEV_EXT E, ULONG addr, UCHAR val); /* fwd: po
 static VOID LogAppendStr(PTOUCH_DEV_EXT E, PCSTR s);                 /* fwd: power-cb diagnostics */
 static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits);
 static VOID LogFlushToFile(PTOUCH_DEV_EXT E);
+static BOOLEAN NvtCustomCmd(PTOUCH_DEV_EXT E, UCHAR cmd, USHORT value); /* fwd: 0xBF vendor frame (TOUCH_T1_DOZE) */
+static BOOLEAN NvtHostCmd2WithRb(PTOUCH_DEV_EXT E, UCHAR cmd);  /* fwd: charge 2B form + rb poll (TOUCH_T1_NOISE) */
+static VOID NvtDownloadDiag(PTOUCH_DEV_EXT E, const NVT_BIN_PART *parts, ULONG partCount); /* fwd: dl failure forensics */
+static ULONG RdLe32(const UCHAR *p); /* fwd: NvtDownloadDiag reads LE32 (defined later in file) */
 
 static BOOLEAN TouchGuidEqual(const GUID *a, const GUID *b) {
     if (a->Data1 != b->Data1 || a->Data2 != b->Data2 || a->Data3 != b->Data3) return FALSE;
@@ -300,14 +444,21 @@ static NTSTATUS TouchPowerSettingCb(LPCGUID SettingGuid, PVOID Value, ULONG Valu
         LONG off = (st == 2u) ? 1 : 0; /* GUID_CONSOLE_DISPLAY_STATE: 1=on, 2=off (dimmed keeps polling) - pre-batch-2 code tested st==0, which never occurs, so the DisplayOff suspension never armed */
         LONG prev = __atomic_exchange_n(&E->DisplayOff, off, __ATOMIC_SEQ_CST);
         if (prev != off) KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
+#if TOUCH_T1_SLEEP
+        E->WantSleep = (BOOLEAN)off; /* display-off deep-sleep request; the thread arms 0x11 (display-on runs the wake chain) */
+#endif
     } else if (SettingGuid != NULL && TouchGuidEqual(SettingGuid, &GUID_ACDC_POWER_SOURCE)) {
         BOOLEAN onAc = (st == 0u); /* PoAc=0 / PoDc=1 / PoHot=2 */
         if (onAc != E->OnAc) {
             E->OnAc = onAc;
 #if TOUCH_T1_NOISE
-            (VOID)NvtWriteAddr(E, NVT_HOST_CMD_ADDR, onAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC);
-            LogAppendStr(E, "T1 charge cmd="); LogAppendHex(E, onAc ? 0x53u : 0x51u, 2);
-            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            {
+                /* enrich: 2-byte direct form + fw-clear readback poll (patch 9 item 1) */
+                BOOLEAN rb = NvtHostCmd2WithRb(E, onAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC);
+                LogAppendStr(E, "T1 charge cmd="); LogAppendHex(E, onAc ? 0x53u : 0x51u, 2);
+                LogAppendStr(E, " rb="); LogAppendHex(E, rb ? 1u : 0u, 1);
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            }
 #else
             LogAppendStr(E, "ACDC="); LogAppendHex(E, onAc ? 0u : 1u, 1);
             LogAppendStr(E, " (charge cmd gated off)\r\n"); LogFlushToFile(E);
@@ -577,8 +728,12 @@ static VOID NvtSetResetPin(PTOUCH_DEV_EXT E, BOOLEAN high) {
 }
 
 static VOID NvtEngReset(PTOUCH_DEV_EXT E) {
+    /* eng reset pulse width: v1.3.0.0 carried the Lenovo-port 2ms; the
+       sheng mainline study (delay 1 + 10), the reference Windows port (10ms)
+       and Linux nvt_ts all sit at ~10ms - align to the consensus (T0' chipid
+       readback validates the whole sequence). */
     NvtWriteAddr(E, NVT_ENG_RST_ADDR, 0x5Au);
-    DelayMs(2);
+    DelayMs(10);
 }
 
 /* Host command via EVENT_MAP_HOST_CMD (event-map offset 0x50, absolute
@@ -588,14 +743,134 @@ static BOOLEAN NvtSendHostCommand(PTOUCH_DEV_EXT E, UCHAR cmd) {
     return NvtWriteAddr(E, NVT_HOST_CMD_ADDR, cmd);
 }
 
+#if TOUCH_T1_NOISE
+/* Direct 2-byte host command {cmd, 0x00} at EVENT_MAP_HOST_CMD + the Lenovo
+ * patch-9 completion check: the fw clears the command byte after consuming
+ * it, so poll the readback until 0x00 (rb). Charge dialect arbitrated
+ * 4-source (Lenovo patch 9 / Linux nvt_power_supply_work / sheng
+ * nvt_set_charger_mode / reference enum): direct form, NOT the 0xBF frame
+ * (that frame is the vendor-extension dialect for scan-mode/baseline/doze).
+ * Called only from the three charge send points below. */
+static BOOLEAN NvtHostCmd2WithRb(PTOUCH_DEV_EXT E, UCHAR cmd) {
+    UCHAR buf[3];
+    ULONG i;
+    if (!NvtSetPage(E, NVT_HOST_CMD_ADDR)) return FALSE;
+    buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+    buf[1] = cmd;
+    buf[2] = 0x00u;
+    if (!NvtSpiWrite(E, buf, 3u)) return FALSE;
+    for (i = 0; i < 20u; i++) {
+        memset(buf, 0, sizeof(buf));
+        buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+        if (NvtSpiRead(E, buf, 2u) && buf[1] == 0x00u) return TRUE; /* fw consumed + cleared */
+        DelayMs(1);
+    }
+    return FALSE;
+}
+#endif
+
+#if TOUCH_T1_DOZE
+/* Vendor-extension command: 0xBF frame {0xBF, cmd, 0, lo, hi} at
+ * EVENT_MAP_HOST_CMD; completion = fw clears the prefix byte (sheng
+ * nvt_set_custom_cmd poll shape; reference ntfwupdate 35ms delay shape).
+ * Applicability of the 0xBF dialect to the caihong HUAXING fw = T1 capture
+ * item (OnePlus supply-chain fw vs Xiaomi dialect). */
+static BOOLEAN NvtCustomCmd(PTOUCH_DEV_EXT E, UCHAR cmd, USHORT value) {
+    UCHAR buf[6];
+    ULONG t;
+    for (t = 0; t < 5u; t++) {
+        DelayMs(35);
+        if (!NvtSetPage(E, NVT_EVENT_BUF_ADDR)) continue;
+        buf[0] = (UCHAR)(NVT_EVENT_HOST_CMD & 0x7Fu);
+        buf[1] = NVT_CUSTOM_CMD_PREFIX;
+        buf[2] = cmd;
+        buf[3] = 0x00u;
+        buf[4] = (UCHAR)(value & 0xFFu);
+        buf[5] = (UCHAR)((value >> 8) & 0xFFu);
+        if (!NvtSpiWrite(E, buf, 6u)) continue;
+        DelayMs(20);
+        memset(buf, 0, sizeof(buf));
+        buf[0] = (UCHAR)(NVT_EVENT_HOST_CMD & 0x7Fu);
+        if (NvtSpiRead(E, buf, 2u) && buf[1] == 0x00u) return TRUE;
+    }
+    return FALSE;
+}
+#endif
+
+/* Download-failure forensics (read-only; sheng/reference vendor-driver
+ * shape): BLD-CRC flags at 0x1FB533 (bit2 crc_done, bit0 ilm ok, bit1 dlm
+ * ok - same value the reference calls NT36XXX_PAGE_CRC 0x1FB535, ours is the
+ * Linux/ sheng value) + golden vs result CRCs at g_ilm/g_dlm (0x1FB500/
+ * 0x1FB504) and r_ilm/r_dlm (0x1FB520/0x1FB524) + SRAM 3-window readback
+ * (ILM start / ILM end-32 / DLM start) against the image. Failure path only;
+ * the working path never runs this. */
+static VOID NvtDownloadDiag(PTOUCH_DEV_EXT E, const NVT_BIN_PART *parts, ULONG partCount) {
+    UCHAR buf[40];
+    ULONG i;
+    NvtSetPage(E, NVT_BLD_CRC_ADDR);
+    memset(buf, 0, sizeof(buf));
+    buf[0] = (UCHAR)(NVT_BLD_CRC_ADDR & 0x7Fu);
+    if (NvtSpiRead(E, buf, 2u)) {
+        LogAppendStr(E, "dl diag: bld_crc_flags=0x"); LogAppendHex(E, buf[1], 2);
+        LogAppendStr(E, "\r\n");
+    }
+    for (i = 0; i < 2u && i < partCount; i++) {
+        ULONG gaddr = (i == 0u) ? NVT_G_ILM_CHECKSUM_ADDR : NVT_G_DLM_CHECKSUM_ADDR;
+        ULONG raddr = (i == 0u) ? NVT_R_ILM_CHECKSUM_ADDR : NVT_R_DLM_CHECKSUM_ADDR;
+        UCHAR gb[5], rb[5];
+        NvtSetPage(E, gaddr);
+        memset(gb, 0, sizeof(gb)); gb[0] = (UCHAR)(gaddr & 0x7Fu);
+        (VOID)NvtSpiRead(E, gb, 5u);
+        NvtSetPage(E, raddr);
+        memset(rb, 0, sizeof(rb)); rb[0] = (UCHAR)(raddr & 0x7Fu);
+        (VOID)NvtSpiRead(E, rb, 5u);
+        LogAppendStr(E, "dl diag: p"); LogAppendHex(E, i, 1);
+        LogAppendStr(E, " golden=0x"); LogAppendHex(E, RdLe32(gb + 1), 8);
+        LogAppendStr(E, " result=0x"); LogAppendHex(E, RdLe32(rb + 1), 8);
+        LogAppendStr(E, " bin=0x"); LogAppendHex(E, parts[i].Crc, 8);
+        LogAppendStr(E, "\r\n");
+    }
+    if (partCount >= 2u && parts[0].Size >= 32u && parts[1].Size >= 32u) {
+        struct { ULONG sram; ULONG bin; } w[3];
+        UCHAR sram[32], img[32];
+        ULONG badTotal = 0;
+        w[0].sram = parts[0].SramAddr; w[0].bin = parts[0].BinAddr;                          /* ILM start */
+        w[1].sram = parts[0].SramAddr + parts[0].Size - 32u; w[1].bin = parts[0].BinAddr + parts[0].Size - 32u; /* ILM end */
+        w[2].sram = parts[1].SramAddr; w[2].bin = parts[1].BinAddr;                          /* DLM start */
+        for (i = 0; i < 3u; i++) {
+            ULONG j, bad = 0;
+            if (w[i].bin + 32u > NVT_FW_BLOB_SIZE) continue;
+            memset(sram, 0, sizeof(sram));
+            NvtSetPage(E, w[i].sram);
+            sram[0] = (UCHAR)(w[i].sram & 0x7Fu);
+            if (!NvtSpiRead(E, sram, 32u)) continue;
+            memcpy(img, g_NvtFwBlob + w[i].bin, 32u);
+            for (j = 0; j < 32u; j++) if (sram[j + 1u] != img[j]) bad++;
+            badTotal += bad;
+            LogAppendStr(E, "dl diag: win"); LogAppendHex(E, i, 1);
+            LogAppendStr(E, " bad="); LogAppendHex(E, bad, 2);
+            LogAppendStr(E, "\r\n");
+        }
+        LogAppendStr(E, "dl diag: sram_bad_total="); LogAppendHex(E, badTotal, 2);
+        LogAppendStr(E, "\r\n");
+    }
+    LogFlushToFile(E);
+}
+
 static VOID NvtBootloaderReset(PTOUCH_DEV_EXT E) {
     /* 0x69 -> SWRST_N8 (0x1FB43E): tb710 heritage, same IC family. Caution
        (UniXNU NT36672A RFC port, 2026-09): on some Novatek TDDI the 0x69 form
        also resets the display timing generator (LCD blackout); the alternative
        is SPI_RD_FAST <- 0x00. If T1 shows a display blackout during fw
        download on caihong, switch to the SPI_RD_FAST form. */
+    /* 0x69 -> SWRST_N8 (0x1FB43E): tb710 heritage, same IC family. Caution
+       (UniXNU NT36672A RFC port, 2026-09): on some Novatek TDDI the 0x69 form
+       also resets the display timing generator (LCD blackout); the alternative
+       is SPI_RD_FAST <- 0x00. If T1 shows a display blackout during fw
+       download on caihong, switch to the SPI_RD_FAST form.
+       enrich: pulse 6->5ms (reference/sheng/Linux consensus). */
     NvtWriteAddr(E, NVT_SWRST_SIF_ADDR, 0x69u);
-    DelayMs(6);
+    DelayMs(5);
 }
 
 static BOOLEAN NvtCheckChipId(PTOUCH_DEV_EXT E) {
@@ -709,6 +984,7 @@ static BOOLEAN NvtGetFwInfo(PTOUCH_DEV_EXT E) {
         if (NvtSpiRead(E, buf, 39u) && (UCHAR)(buf[1] + buf[2]) == 0xFFu && buf[1] != 0u) {
             E->FwVer = buf[1];
             E->FwVerInv = buf[2];
+            E->FwPid = (USHORT)(buf[35] | (buf[36] << 8)); /* sheng nvt_get_fw_info: pid at fwinfo bytes 34/35 LE */
             return TRUE;
         }
         DelayMs(20);
@@ -801,11 +1077,34 @@ static BOOLEAN NvtDownloadFirmware(PTOUCH_DEV_EXT E) {
 
         if (!NvtCheckResetState(E, 0xA0u)) continue;
         if (!NvtGetFwInfo(E)) continue;
-
+#if TOUCH_T1_DOZE
+        /* Post-download tail (sheng nvt_start_scanning shape; the reference
+           port carries a partial tail without completion polls). 0xBF
+           dialect applicability to the HUAXING fw = T1 capture item. */
+        {
+            BOOLEAN tail = TRUE;
+            UCHAR db[3];
+            tail &= NvtCustomCmd(E, NVT_CMD_SCAN_MODE, 0x00u);
+            tail &= NvtCustomCmd(E, NVT_CMD_IDLE_BASELINE, 0x00u);
+            if (NvtSetPage(E, NVT_DOZE_DELAY_ADDR)) {
+                db[0] = (UCHAR)(NVT_DOZE_DELAY_ADDR & 0x7Fu);
+                db[1] = 120u;
+                db[2] = 0u;
+                (VOID)NvtSpiWrite(E, db, 3u); /* doze interval 120 (sheng value) */
+            }
+            tail &= NvtCustomCmd(E, NVT_CMD_DOZE, 0x02u);
+            LogAppendStr(E, "T1 dl tail="); LogAppendHex(E, tail ? 1u : 0u, 1);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
+#endif
         /* Leave page on EVENT_BUF_ADDR for coordinate reads */
         NvtSetPage(E, NVT_EVENT_BUF_ADDR);
         return TRUE;
     }
+    /* Failure path: read-only forensics (BLD-CRC flags + golden/result CRCs
+       + SRAM 3-window readback) so the T1 decision-tree 'download failed'
+       branch has fw-side evidence instead of a black box. */
+    NvtDownloadDiag(E, parts, partCount);
     return FALSE;
 }
 
@@ -865,7 +1164,7 @@ static VOID TouchCancelReadIrp(PDEVICE_OBJECT DevObj, PIRP Irp) {
     IofCompleteRequest(Irp, IO_NO_INCREMENT);
 }
 
-static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_TOUCH_REPORT_LEN]) {
+static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_LEN], UCHAR len) {
     PIRP irpToComplete = NULL;
     KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
 
@@ -887,7 +1186,9 @@ static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_TOUCH_REPOR
             E->QueueHead = (E->QueueHead + 1u) % REPORT_QUEUE_CAP;
             E->QueueCount--;
         }
-        memcpy(E->ReportQueue[E->QueueTail], rpt, HID_TOUCH_REPORT_LEN);
+        if (len == 0u || len > HID_MAX_REPORT_LEN) len = HID_TOUCH_REPORT_LEN; /* paranoia; callers pass constants */
+        memcpy(E->ReportQueue[E->QueueTail], rpt, len);
+        E->ReportLen[E->QueueTail] = len;
         E->QueueTail = (E->QueueTail + 1u) % REPORT_QUEUE_CAP;
         E->QueueCount++;
     }
@@ -960,7 +1261,8 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.0 start\r\n");
+    E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
     if (!SeReinit(E, 2u)) {
         LogAppendStr(E, "SeReinit failed!\r\n");
@@ -979,11 +1281,18 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, " casc="); LogAppendHex(E, E->IsCascade, 1);
         LogAppendStr(E, " fw=0x"); LogAppendHex(E, E->FwVer, 2);
         LogAppendStr(E, " sclkDiv="); LogAppendHex(E, E->SclkDiv, 1);
+        LogAppendStr(E, " pid=0x"); LogAppendHex(E, E->FwPid, 4);
         LogAppendStr(E, "\r\n");
 #if TOUCH_T1_NOISE
-        (VOID)NvtSendHostCommand(E, NVT_CMD_CHARGE_AC); /* boot-time AC form (Lenovo patch 9: 开机下发 0x53); ACDC callback maintains thereafter */
+        /* boot-time AC form (Lenovo patch 9: 开机下发 0x53); ACDC callback
+           maintains thereafter. enrich: 2-byte direct form {0x53,0x00} +
+           fw-clear readback poll (patch-9 item 1; sheng/Linux shape). */
+        {
+            BOOLEAN rb = NvtHostCmd2WithRb(E, NVT_CMD_CHARGE_AC);
+            LogAppendStr(E, "T1 charge cmd=53 boot rb="); LogAppendHex(E, rb ? 1u : 0u, 1);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
         E->OnAc = TRUE; /* state parity with the AC form just sent - PoRegisterPowerSettingCallback delivers no initial state, so without this the fw-reload resend (below) would fire the DC form on a never-transitioned boot until the first real ACDC event */
-        LogAppendStr(E, "T1 charge cmd=53 boot\r\n"); LogFlushToFile(E);
 #endif
     } else {
         TLOG("NT36532 init failed: id=%02X %02X %02X %02X %02X %02X spiErr=%u\n",
@@ -1001,6 +1310,20 @@ static VOID TouchThread(PVOID Ctx) {
                 ExSetTimerResolution(10000u, FALSE);
                 E->TimerResSet = FALSE;
             }
+#if TOUCH_T1_SLEEP
+            /* Deep-sleep arm (Linux nvt_ts suspend shape: direct 0x11 at
+               EVENT_MAP_HOST_CMD). Documented trade-off: the IC stops
+               scanning, so wake-on-touch is dead until the display-on wake
+               chain below runs (reflash + state wait + charge resend - the
+               Linux nvt_ts resume shape, which reloads fw on every resume
+               for the same reason). Flip = product decision (power vs
+               tap-to-wake). */
+            if (E->WantSleep && !E->SleepSent) {
+                (VOID)NvtSendHostCommand(E, NVT_CMD_ENTER_SLEEP);
+                E->SleepSent = TRUE;
+                LogAppendStr(E, "T1 sleep 0x11 sent\r\n"); LogFlushToFile(E);
+            }
+#endif
             KeClearEvent(&E->WakeEvent);
             if (E->StopFlag) break;
             if (__atomic_load_n(&E->DisplayOff, __ATOMIC_ACQUIRE)) {
@@ -1008,6 +1331,26 @@ static VOID TouchThread(PVOID Ctx) {
             }
             continue;
         }
+#if TOUCH_T1_SLEEP
+        /* Deep-sleep wake chain (Linux nvt_ts resume + reference power.c
+           display-on shape): the 0x11 deep sleep burns the MCU fw state, so
+           wake = transport re-init + full fw download + reset-state/fwinfo
+           handshake + charge command resend. Runs once per display-off->on
+           cycle, gated by the same flip as the arm above. */
+        if (E->SleepSent) {
+            E->SleepSent = FALSE;
+            SeReinit(E, E->SclkDiv);
+            if (NvtBootAndFlash(E)) {
+                LogAppendStr(E, "T1 wake reflash ok\r\n");
+#if TOUCH_T1_NOISE
+                (VOID)NvtHostCmd2WithRb(E, E->OnAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC);
+#endif
+            } else {
+                LogAppendStr(E, "T1 wake reflash FAIL\r\n");
+            }
+            LogFlushToFile(E);
+        }
+#endif
         if (!E->TimerResSet) {
             ExSetTimerResolution(10000u, TRUE);
             E->TimerResSet = TRUE;
@@ -1027,7 +1370,7 @@ static VOID TouchThread(PVOID Ctx) {
                 if (NvtBootAndFlash(E)) {
                     LogAppendStr(E, "Retry NT36532 OK fw=0x"); LogAppendHex(E, E->FwVer, 2); LogAppendStr(E, "\r\n");
 #if TOUCH_T1_NOISE
-                    (VOID)NvtSendHostCommand(E, E->OnAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC); /* patch 9: re-send on fw reload */
+                    (VOID)NvtHostCmd2WithRb(E, E->OnAc ? NVT_CMD_CHARGE_AC : NVT_CMD_CHARGE_DC); /* patch 9: re-send on fw reload (enrich: 2B form + rb poll) */
 #endif
                     LogFlushToFile(E);
                 }
@@ -1101,7 +1444,18 @@ static VOID TouchThread(PVOID Ctx) {
         }
         badRun = 0;
 
-        /* Parse up to 10 contacts (NVT_SUPER_RESOLUTION_N = 10 -> X:0..30000, Y:0..21200) */
+        /* Parse up to 10 contacts (NVT_SUPER_RESOLUTION_N = 10 -> X:0..30000, Y:0..21200).
+         * enrich (P3 arbitration; Lenovo patch-9 doc: 'skip id=30 status
+         * frames but keep held fingers; 0xFF/id=31 = normal release'): a FULL
+         * DATA_PROTOCOL (id=30) status frame - first block id 30 - is skipped
+         * at FRAME level. v1.3.0.0 skipped per-block only, so a whole status
+         * frame (charge noise emits these) parsed as 'all slots lifted' and
+         * mass-released held fingers - the exact断触 class patch 9 exists to
+         * fix. id=31 (raw 0xFF = id31/evt7) = the normal release channel per
+         * patch 9, reclassified here from anomaly to normal (held slots
+         * release via absence, as before). */
+        BOOLEAN frameSkip = ((pt[1] >> 3) == 30u);
+        if (frameSkip) E->FrameSkipCount++;
         BOOLEAN nowDown[TOUCH_MAX_FINGERS];
         USHORT  nowX[TOUCH_MAX_FINGERS];
         USHORT  nowY[TOUCH_MAX_FINGERS];
@@ -1114,9 +1468,10 @@ static VOID TouchThread(PVOID Ctx) {
             UCHAR id  = (UCHAR)(b0 >> 3);
             UCHAR evt = (UCHAR)(b0 & 0x07u);
             if (id == 0u) continue;               /* no-contact marker: normal idle traffic */
-            if (id > TOUCH_MAX_FINGERS) {         /* id>10 incl. DATA_PROTOCOL (id=30) non-coordinate
-                                                    * status frames: skip but keep held fingers
-                                                    * (Lenovo patch 9: never treat as release) */
+            if (id == 31u) continue;              /* patch 9: 0xFF/id31 = normal release channel (not an anomaly) */
+            if (id > TOUCH_MAX_FINGERS) {         /* id>10 incl. DATA_PROTOCOL (id=30) blocks inside a
+                                                     * mixed frame: skip but keep held fingers
+                                                     * (Lenovo patch 9: never treat as release) */
                 E->FrameSkipCount++;
                 continue;
             }
@@ -1132,9 +1487,13 @@ static VOID TouchThread(PVOID Ctx) {
             }
         }
 
-        /* Build Hybrid-Mode list: currently down + just released */
+        /* Build Hybrid-Mode list: currently down + just released.
+           frameSkip (full id=30 status frame): NO release-diff - the frame
+           carries no contact state, so the held-finger diff must not run
+           (the mass-release fix; see the parse-loop note above). */
         struct { UCHAR tip; UCHAR id; USHORT x; USHORT y; } ev[TOUCH_MAX_FINGERS];
         ULONG evCnt = 0;
+        if (!frameSkip)
         for (ULONG s = 0; s < TOUCH_MAX_FINGERS; s++) {
             if (nowDown[s]) {
                 ev[evCnt].tip = 1u;
@@ -1156,7 +1515,7 @@ static VOID TouchThread(PVOID Ctx) {
             LARGE_INTEGER now = KeQueryPerformanceCounter(NULL);
             USHORT scanTime = (USHORT)(((ULONGLONG)now.QuadPart * 10000ULL) / (ULONGLONG)freq.QuadPart);
             for (ULONG k = 0; k < evCnt; k++) {
-                UCHAR rpt[HID_TOUCH_REPORT_LEN];
+                UCHAR rpt[HID_MAX_REPORT_LEN];
                 rpt[0] = HID_REPORT_ID_TOUCH;
                 rpt[1] = ev[k].tip;
                 rpt[2] = ev[k].id;
@@ -1167,7 +1526,7 @@ static VOID TouchThread(PVOID Ctx) {
                 rpt[7] = (UCHAR)(scanTime & 0xFFu);
                 rpt[8] = (UCHAR)((scanTime >> 8) & 0xFFu);
                 rpt[9] = (k == 0u) ? (UCHAR)evCnt : 0u;
-                TouchPushHidReport(E, rpt);
+                TouchPushHidReport(E, rpt, HID_TOUCH_REPORT_LEN);
             }
             if (loggedEvents < 5u) {
                 loggedEvents++;
@@ -1196,8 +1555,94 @@ static VOID TouchThread(PVOID Ctx) {
             }
         }
 
+#if TOUCH_T1_PEN
+        /* Passive pen block (hypothesis shape until T1 capture; dual-source:
+           reference ntinternal.c #if-0 pen block + erhai NT36536 live pen -
+           both place a 14-byte block at frame byte 65 = pt[66] here, format
+           id 0x01 = pen coordinates / 0xFF = no pen. Coordinates are PANEL
+           units (x10 -> super-res logical at push time, matching the finger
+           frame's x10 space); NOT Y-flipped (flip = macOS orientation only).
+           The pen block is NOT covered by the touch checksum (it lives in
+           the frame tail). Pen-scan ENABLE commands (0xBF 0x7F sub-command
+           per erhai/reference) are NOT sent here - the HUAXING fw factory
+           config already streams pen frames (Linux touchpanel_pen/event8
+           evidence); enabling = post-capture item. */
+        {
+            UCHAR pf = pt[NVT_PEN_BLK_OFF];
+            if (pf == NVT_PEN_FMT_COORD) {
+                USHORT px = (USHORT)(pt[NVT_PEN_BLK_OFF + 1u] | (pt[NVT_PEN_BLK_OFF + 2u] << 8));
+                USHORT py = (USHORT)(pt[NVT_PEN_BLK_OFF + 3u] | (pt[NVT_PEN_BLK_OFF + 4u] << 8));
+                USHORT pp = (USHORT)(pt[NVT_PEN_BLK_OFF + 5u] | (pt[NVT_PEN_BLK_OFF + 6u] << 8));
+                CHAR   ptxl = (CHAR)pt[NVT_PEN_BLK_OFF + 7u];
+                CHAR   ptyl = (CHAR)pt[NVT_PEN_BLK_OFF + 8u];
+                UCHAR  pbtn = (UCHAR)(pt[NVT_PEN_BLK_OFF + 9u] & 0x01u);
+                E->PenFrames++;
+                if (px <= 3000u && py <= 2120u) { /* panel units; x10 = super-res logical space */
+                    UCHAR prpt[HID_MAX_REPORT_LEN];
+                    ULONG j;
+                    if (pp > 16384u) pp = 16384u; /* descriptor logical max */
+                    for (j = 0; j < sizeof(prpt); j++) prpt[j] = 0u;
+                    prpt[0] = HID_REPORT_ID_STYLUS;
+                    prpt[1] = (UCHAR)(0x01u /* Tip: pressure-derived (reference ReportPen shape) */
+                                      | 0x10u /* InRange */
+                                      | (pbtn ? 0x02u : 0x00u)); /* Barrel (btn1; eraser/invert = capture items) */
+                    prpt[2] = (UCHAR)((px * 10u) & 0xFFu);
+                    prpt[3] = (UCHAR)(((px * 10u) >> 8) & 0xFFu);
+                    prpt[4] = (UCHAR)((py * 10u) & 0xFFu);
+                    prpt[5] = (UCHAR)(((py * 10u) >> 8) & 0xFFu);
+                    prpt[6] = (UCHAR)(pp & 0xFFu);
+                    prpt[7] = (UCHAR)((pp >> 8) & 0xFFu);
+                    prpt[8] = (UCHAR)ptxl;
+                    prpt[9] = (UCHAR)ptyl;
+                    TouchPushHidReport(E, prpt, HID_PEN_REPORT_LEN);
+                    E->PenSamples++;
+                    E->PenDown = TRUE;
+                    if (E->PenSamples <= 3u) { /* T1 capture aid: first 3 pen samples */
+                        LogAppendStr(E, "T1 pen sample x="); LogAppendHex(E, px, 4);
+                        LogAppendStr(E, " y="); LogAppendHex(E, py, 4);
+                        LogAppendStr(E, " p="); LogAppendHex(E, pp, 4);
+                        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    }
+                }
+            } else if (pf == NVT_PEN_FMT_NONE) {
+                if (E->PenDown) { /* all-zero flags body = pen out of range */
+                    UCHAR prpt[HID_MAX_REPORT_LEN];
+                    ULONG j;
+                    for (j = 0; j < sizeof(prpt); j++) prpt[j] = 0u;
+                    prpt[0] = HID_REPORT_ID_STYLUS;
+                    TouchPushHidReport(E, prpt, HID_PEN_REPORT_LEN);
+                    E->PenDown = FALSE;
+                }
+            }
+        }
+#endif
+#if TOUCH_T1_DOZE
+        /* Light doze (sheng hardware-verified behavior: resend the doze host
+           command 3s after the last finger, and re-check after every wake
+           whatever frame type was announced). Command id dialect for the
+           HUAXING fw = T1 capture item: the 0xBF {0x01,0x02} vendor form is
+           the sheng/reference shape; the direct 0x11 form is the
+           Linux-authoritative DEEP sleep (a different, stronger state - see
+           TOUCH_T1_SLEEP). Wake-on-touch trade-off of deep sleep is why
+           light doze is the default candidate. */
+        {
+            ULONGLONG nowK = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart;
+            if (anyDown) {
+                if (E->DozeSent) { (VOID)NvtCustomCmd(E, NVT_CMD_DOZE, 0x02u); } /* wake check */
+                E->LastDownKpc = nowK;
+                E->DozeSent = FALSE;
+            } else if (!E->DozeSent &&
+                       (nowK - E->LastDownKpc) >= (ULONGLONG)freq.QuadPart * NVT_LIGHT_DOZE_RESEND_MS / 1000u) {
+                if (NvtCustomCmd(E, NVT_CMD_DOZE, 0x02u)) {
+                    E->DozeSent = TRUE;
+                    E->DozeResends++;
+                    LogAppendStr(E, "T1 doze resend\r\n"); LogFlushToFile(E);
+                }
+            }
+        }
+#endif
         /* Adaptive-poll idle accounting + ~60s health line (bring-up poll rate;
-         * ~12min once settled at 50ms). */
+         * ~12.5min once settled at 50ms). */
         if (anyDown) E->IdleFrames = 0; else E->IdleFrames++;
         if (++E->HealthTicks >= 15000u) {
             E->HealthTicks = 0;
@@ -1209,6 +1654,13 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, "/"); LogAppendHex(E, E->FlashFailCount, 2);
             LogAppendStr(E, " idle="); LogAppendHex(E, E->IdleFrames, 4);
             LogAppendStr(E, " ac="); LogAppendHex(E, E->OnAc ? 1u : 0u, 1);
+#if TOUCH_T1_PEN
+            LogAppendStr(E, " pen="); LogAppendHex(E, E->PenFrames, 4);
+            LogAppendStr(E, "/"); LogAppendHex(E, E->PenSamples, 4);
+#endif
+#if TOUCH_T1_DOZE
+            LogAppendStr(E, " doze="); LogAppendHex(E, E->DozeResends, 4);
+#endif
             LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         }
     }
@@ -1520,19 +1972,30 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
         break;
 
     case IOCTL_HID_READ_REPORT: {
-        if (Irp->UserBuffer == NULL || outLen < HID_TOUCH_REPORT_LEN) {
+        /* touch-enrich: reports are variable-length by collection (touch 10B /
+           pen 10B / keypad 5B); the stack sizes its read buffer per the
+           collection being drained, so copy and return the actual length. */
+        UCHAR rptLen;
+        if (Irp->UserBuffer == NULL || outLen < 2u) {
             st = STATUS_BUFFER_TOO_SMALL;
             break;
         }
         KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
         if (E->QueueCount > 0u) {
-            memcpy(Irp->UserBuffer, E->ReportQueue[E->QueueHead], HID_TOUCH_REPORT_LEN);
+            rptLen = E->ReportLen[E->QueueHead];
+            if (rptLen == 0u || rptLen > HID_MAX_REPORT_LEN) rptLen = HID_TOUCH_REPORT_LEN;
+            if (outLen < (ULONG)rptLen) {
+                KeReleaseSpinLock(&E->Lock, oldIrql);
+                st = STATUS_BUFFER_TOO_SMALL;
+                break;
+            }
+            memcpy(Irp->UserBuffer, E->ReportQueue[E->QueueHead], rptLen);
             E->QueueHead = (E->QueueHead + 1u) % REPORT_QUEUE_CAP;
             E->QueueCount--;
             E->ReportsSent++;
             KeReleaseSpinLock(&E->Lock, oldIrql);
             Irp->IoStatus.Status = STATUS_SUCCESS;
-            Irp->IoStatus.Information = HID_TOUCH_REPORT_LEN;
+            Irp->IoStatus.Information = rptLen;
             IofCompleteRequest(Irp, IO_NO_INCREMENT);
             return STATUS_SUCCESS;
         }

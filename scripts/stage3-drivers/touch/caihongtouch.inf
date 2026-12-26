@@ -6,7 +6,7 @@ Class=HIDClass
 ClassGuid={745a17a0-74d3-11d0-b6fe-00a0c90f57da}
 Provider=%ProviderString%
 CatalogFile=caihongtouch.cat
-DriverVer=12/25/2026,1.3.0.0
+DriverVer=12/25/2026,1.4.0.0
 
 [DestinationDirs]
 CaiHongTouch.Files = 12

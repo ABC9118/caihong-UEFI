@@ -57,4 +57,13 @@ rem TOUCH_T1_NOISE=0 the T1 strings are preprocessed out and must NOT appear in
 rem the default build. HAS here = gate accidentally flipped / patch misapplied.
 findstr /c:"T1 thread launch" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_THREAD_LAUNCH_BUG || echo SYS_MISSING_T1_THREAD_LAUNCH_OK
 findstr /c:"T1 health" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_HEALTH_BUG || echo SYS_MISSING_T1_HEALTH_OK
+rem [diag] touch-enrich gate=0 machine proof (2026-12-25): every string below
+rem sits inside a TOUCH_RICH_REPORT/TOUCH_T1_PEN/TOUCH_T1_DOZE/TOUCH_T1_SLEEP
+rem block, so the default build (all gates 0) must not contain them.
+rem HAS = a gate was accidentally flipped or a patch misapplied.
+findstr /c:"T1 pen sample" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_PEN_SAMPLE_BUG || echo SYS_MISSING_T1_PEN_SAMPLE_OK
+findstr /c:"T1 doze resend" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_DOZE_RESEND_BUG || echo SYS_MISSING_T1_DOZE_RESEND_OK
+findstr /c:"T1 dl tail" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_DL_TAIL_BUG || echo SYS_MISSING_T1_DL_TAIL_OK
+findstr /c:"T1 sleep 0x11" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_SLEEP_SEND_BUG || echo SYS_MISSING_T1_SLEEP_SEND_OK
+findstr /c:"T1 wake reflash" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_WAKE_REFLASH_BUG || echo SYS_MISSING_T1_WAKE_REFLASH_OK
 exit /b 0
