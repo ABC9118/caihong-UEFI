@@ -14,6 +14,7 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 | 1.1.0.0 | 已证伪（根因非 XPU） | 纯 TLMM bit-bang，但 pin 页基址错误 `0x0F030000`（全局 tile） |
 | 1.2.0.0 | 现役（探针 T0'） | pin 页 `0x0F130000` 修复 + `bb t1..t10` 逐写标记 + CFG/IO 读回；**bring-up 线程从未启动 = 纯探针** |
 | 1.3.0.0 | 预工作 staging（本批） | T1 线程启动基础设施（`TOUCH_T1_LAUNCH` 编译门控，默认 0 = 探针行为不变）+ `SeReinit` sclkDiv 真实化 + `SpiErrors` 计数 + GENI 时代死常数/死字段清除 + 启动失败路径 StopFlag 兜底（PW-1）；R3 批：Lenovo 补丁 9 充电抗扰门控移植（`TOUCH_T1_NOISE` 默认 0）+ WDT/ESD 连续帧阈值 + id=30 帧跳过计数 + 自适应空闲轮询 + ~60s 健康行 + 电源回调实际注册（PW-9）+ DisplayOff 映射修复（st==2）+ 0x69 复位警示；批 3：启动充电 `OnAc` 状态自洽 + 健康行 `ac=` 字段 + `build.bat` T1 负检查（门控=0 机器证明）；见下 |
+| 1.4.0.0 | touch-enrich staging（`分对话/预工作/touch-enrich/`，**未应用**） | P3 对拍修复（ungated，T1 线程内 dormant）：**帧级 id=30 状态帧跳过**（修 v1.3.0.0 继承的 mass-release 缺陷——整帧 DATA_PROTOCOL 状态帧按块跳过时解析成「全槽抬起」）+ id=31/0xFF 正常抬手通道重分类 + 电荷命令 2 字节形 `{0x53/0x51,0x00}` + rb==0x00 完成轮询（补丁 9 ①）+ eng/bl-reset 时序 10/5ms 对齐（sheng/Linux/参考共识）+ 下载失败只读诊断（BLD-CRC 标志 0x1FB533 + 金值/结果 CRC + SRAM 三窗回读）+ fwinfo pid 提取；富化（全门控默认 0，见下节门控表）：`TOUCH_RICH_REPORT` 屏键(id4)+笔(id5) 收集层 + 变长报告队列/IOCTL 长度联动、`TOUCH_T1_PEN` 被动笔块解析（pt[66..79] 双源假设形）+ 首 3 样取证、`TOUCH_T1_DOZE` 0xBF 下载尾序 + 3s 轻 doze 重发 + 唤醒后查、`TOUCH_T1_SLEEP` 显示关深睡 0x11 + 显示开重刷唤醒链；仲裁依据=`分对话/调研/touch/NT36532E-PROTOCOL-CROSSCHECK-2026-12-25.md` |
 
 ## T0' → T1 闸门（硬件验证纪律，勿跳级）
 
@@ -32,12 +33,28 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 ## 已知缺口（按序）
 
 1. T0' 运输层从未真机走过（2026-12-24 部署批在验证前被环境干净裁定拆除，恢复路径见上）。
-2. pen（`touchpanel_pen`/event8，OnePlus Pencil）与屏键（`touchpanel_kpd`）未映射——T1 通后按需。
+2. pen（`touchpanel_pen`/event8，OnePlus Pencil）与屏键（`touchpanel_kpd`）——**v1.4.0.0 富化批 staged**：笔=被动解析器（`TOUCH_T1_PEN`，pt[66..79] 双源假设形）+ stylus 收集层 id5（压感/倾斜/InRange/Tip/Barrel/Eraser 全形）；屏键=keypad 收集层 id4（`TOUCH_RICH_REPORT`）+ 队列/IOCTL 变长联动，**屏键帧 id 形状 = T1 捕获项**（Linux event7=kpd 节点存在但帧格式无本地证据，不伪造解析器——描述符+构造就位，捕获后一行接线）。
 3. 充电抗扰主机命令（Lenovo 补丁 9：`EVENT_MAP_HOST_CMD 0x50←0x53/0x51` + `DATA_PROTOCOL (id=30)` 非坐标帧过滤）——**已门控移植入 staging（批 2，`TOUCH_T1_NOISE` 默认 0）**；寄存器 `0x1FB605`/命令语义 T1 通后复测。批 3 闭合启动发送与 `OnAc` 状态自洽（回调不投递初始状态）。
 4. Trusted Touch（goodix 节点 qts/pVM 架构，novatek 主 IC 无 qts 属性）休眠中——远期。
 5. fw 许可未决：见 `fw/PROVENANCE.md`（#79 待裁定项 ④ 同组）。
-6. doze 主机命令（无手指 3s 重发 + 唤醒后查）——协议行为学 hardware-verified（UniXNU-sheng），命令 id 待对 Linux nvt 主源核对；`NvtSendHostCommand` 助手已就位（批 2），id 核对后一行命令即可移植。
+6. doze 主机命令——**v1.4.0.0 仲裁闭合**（P3 对拍 §3）：深睡=直接式 `0x11`（Linux nvt_ts suspend 四源权威）；轻 doze=0xBF`{0x01,0x02}` 厂商方言 + doze_delay(120)@0x113718 + 3s 无手指重发 + 唤醒后查（sheng 硬件验证行为学）。机制 staged（`TOUCH_T1_DOZE`；0xBF 方言对 HUAXING fw 适用性=T1 捕获裁定）；深睡链 staged（`TOUCH_T1_SLEEP`，省电 vs 点触唤醒交换已文档化）。
 7. 自适应轮询（bring-up 4ms → 活跃 ~8-17ms 对齐 IC 扫描率、空闲降频类 UniXNU 1.5s/帧）——T1 通后调优。
-8. 笔/触控板：sheng Focus Pen M80p（Sharky 驱动内，AGPL 机制参照）与 erhai NT36536 压感/倾斜（ErhaiPack 二进制/yzddmr6 macOS 开源端口）为对照源；事件流笔帧入口=DATA_PROTOCOL id=30 帧过滤（Lenovo 补丁 9 同源）。R3 对照：`分对话/调研/touch/TOUCH-SURVEY-R3-2026-12-25.md`。
-9. R3 批（已入 staging）：Lenovo 补丁 9 充电抗扰（ACDC 跟踪 + HOST_CMD 0x53/0x51，`TOUCH_T1_NOISE` 门控默认 0）+ WDT/ESD 连续帧阈值（0x77×3/0xFD-FE×10 + ACI 0x1FB605←0xA5 门控内）+ 自适应空闲轮询（4→50ms）+ ~60s 健康行 + 电源回调实际注册（PW-9 修复）+ 0x69 复位 LCD 黑屏警示（UniXNU NT36672A RFC）。doze 主机命令 id 仍待 Linux nvt 主源核对（助手 `NvtSendHostCommand` 已备，doze 路径未 staged）。
+8. 笔/触控板：sheng Focus Pen M80p（Sharky 驱动内，AGPL 机制参照）与 erhai NT36536 压感/倾斜（ErhaiPack 二进制/yzddmr6 macOS 开源端口）为对照源；事件流笔帧入口=DATA_PROTOCOL id=30 帧过滤（Lenovo 补丁 9 同源）。R3 对照：`分对话/调研/touch/TOUCH-SURVEY-R3-2026-12-25.md`。**v1.4.0.0 更新**：笔帧形状双源坐实（参考 ntinternal.c #if-0 块 + erhai NT36536 实测 = frame 字节 65 起 14B：formatId(0x01 坐标/0xFF 无/0xf0 id 帧)/x/y/pressure/tiltX/tiltY/btn1）→ 被动解析器 staged（`TOUCH_T1_PEN`；坐标=面板单位 ×10 进超采样逻辑空间，不翻转 Y——翻转=macOS 朝向特有）；笔扫描使能命令（0xBF 0x7F 子命令，erhai 形状）对 HUAXING fw 未验证 → 不 staged（工厂配置已流式笔帧，Linux touchpanel_pen/event8 活体证据）。
+9. R3 批（已入 staging）：Lenovo 补丁 9 充电抗扰（ACDC 跟踪 + HOST_CMD 0x53/0x51，`TOUCH_T1_NOISE` 门控默认 0）+ WDT/ESD 连续帧阈值（0x77×3/0xFD-FE×10 + ACI 0x1FB605←0xA5 门控内）+ 自适应空闲轮询（4→50ms）+ ~60s 健康行 + 电源回调实际注册（PW-9 修复）+ 0x69 复位 LCD 黑屏警示（UniXNU NT36672A RFC）。doze 主机命令 id 仍待 Linux nvt 主源核对（助手 `NvtSendHostCommand` 已备，doze 路径未 staged）。**（v1.4.0.0 富化批注：doze id 仲裁已闭合——见上 #6；本批另修帧级 id=30 跳过缺失（mass-release 类缺陷，v1.3.0.0 继承自移植）与电荷 rb==0x00 轮询缺失，详见 P3 裁定书 §0-3。）**
 10. INT 线（GPIO162）评估结论（批 3）：保持轮询模式为**有意选择**——IRQ 化需配置 GIC-700 + TLMM 中断 mux，同属「未验证寄存器面」风险类（GENI/GCC 路线同理被证伪）；工厂 `GpioInt` edge 形状已归档（TB321FU DSDT TSC1 参考）。T1 稳定后若报告延迟不达标再评估（远期 T2）。
+
+## touch-enrich 门控表（v1.4.0.0 富化批，默认全 0）
+
+| 门控 | 默认 | 内容 | 翻转时机（=设备窗口动作） |
+|---|---|---|---|
+| `TOUCH_RICH_REPORT` | 0 | 屏键(id4)+笔(id5) 顶层 HID 收集层（语义重建，非码抄）+ 变长报告队列/IOCTL 长度联动 | T0' 通后随 T1 评估；纯加性（默认构建描述符逐字节不变——enrich gen 脚本断言机器证明） |
+| `TOUCH_T1_PEN` | 0 | 被动笔块解析器（pt[66..79]，erhai 实测/参考 #if-0 块双源形状）+ stylus 报告构造 + 首 3 样取证 | T1 捕获笔帧验证假设后翻（坐标=面板单位 ×10、不翻转 Y） |
+| `TOUCH_T1_DOZE` | 0 | 0xBF 下载尾序（scan-mode 0x04/baseline 0x19/doze-delay 120@0x113718/doze 0x01-0x02，完成轮询）+ 3s 无手指轻 doze 重发 + 唤醒后查 | T1 通后；**0xBF 方言对 HUAXING fw 适用性 = T1 捕获裁定项**（piano THP 端口已移除 sheng doze 写 = fw 代数特定行为警示） |
+| `TOUCH_T1_SLEEP` | 0 | 显示关深睡 0x11（直接式，Linux nvt_ts suspend 四源权威）+ 显示开重刷唤醒链（Linux resume 形状） | 产品决策：**省电 vs 点触唤醒**（深睡烧掉 MCU fw 状态，唤醒必须重刷；现役 DisplayOff 只停轮询不睡 IC = 点触唤醒保留） |
+
+纪律：翻转 = T0' 运输层真机验证通过后的独立设备窗口动作（同 `TOUCH_T1_LAUNCH` 闸门）；`build.bat` 对 5 个门控字符串负检查（`SYS_MISSING_T1_PEN_SAMPLE_OK`/`T1_DOZE_RESEND_OK`/`T1_DL_TAIL_OK`/`T1_SLEEP_SEND_OK`/`T1_WAKE_REFLASH_OK`）给门控=0 机器证明。
+
+## NOTICE（触摸线第三方参考语义）
+
+- 协议/报告模型参考 = **仅语义重建，无码抄**：`主对话/仓库/nt36532e_win`（MIT，Bingxing Wang / LumiaWoA 遗产——屏键/stylus 收集层形状、报告字节布局、0xBF 命令帧形状）、UniXNU/ShengNovatekTouch（Apache-2.0——寄存器图三态仲裁、下载八阶段、custom-cmd 完成轮询、doze 行为学）、yzddmr6/onepluspad-2pro-macos erhai 触摸（BSD-2-Clause-Patent——笔块 14 字节形状实测）。我方驱动 = 自有 freestanding WDM 实现 + Lenovo TB710FU 遗产 + 上述语义重建（任务书 §5-6 合规姿态）。
+- 固件：`fw/FW_NT36532_HUAXING.img` 许可未决（见 `fw/PROVENANCE.md`）；参考仓库 `firmware/*.bin` = Novatek 专有 blob，**不入我方仓**（任务书 §5-5）。
