@@ -3,7 +3,8 @@
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
-  caihong 平台启动管理库（R3 菜单线，批 #102，2026-12-24）。
+  caihong 平台启动管理库（R3 菜单线，批 #102，2026-12-24；
+  BDS splash 增量，GUI 批，2026-12-26）。
 
   结构参照 SiliciumPkg/Library/BootManagerLib/BootManager.c
   （Mu-Silicium@3aa95a72，BSD-2-Clause-Patent，DuoWoA/Microsoft；同 pin
@@ -18,6 +19,16 @@
        介质驱动 stale 自清）；
     3. UnableToBoot 替换：菜单尝试 → 回落 BootOrder 首 ACTIVE BOOT
        项 → 原终态（30s 观察窗 + Shutdown）保留。
+    4. 【GUI 批】AfterConsole 末尾追加 ChSplashDraw：stock logo 后画
+       caihong 品牌带（白底 + 彩虹弧 + 字标 + 菜单键提示），与 pre-kernel
+       选择器 v7 picker / CaiHongBootMenu 应用品牌连续。
+
+  splash 纪律（SunUEFI ProductSplash 契约参照重写）：只用 GOP Blt；
+  无 fb 直指针、无分配、无控制台重配、无定时器、无键盘声明、无
+  BootLogo2 依赖；失败仅 DEBUG，BDS 继续。渲染原语本文件内联（与
+  菜单应用 ChBootMenuGfx 同形双证，gen 脚本断言关键常数一致）；
+  字体 = 包共享 Include/ChBootMenuFont.h。不新增库类（#104-#107
+  CI 迭代教训：首版不引入新 LibraryClass plumbing）。
 
   关键语义（源坐标 = pin 树，evidence/84 归档）：
     - 钩子消费：BmBoot.c EfiBootManagerRefreshAllBootOption
@@ -60,10 +71,12 @@
 #include <Protocol/LoadedImage.h>
 #include <Protocol/PlatformBootManager.h>
 #include <Protocol/SimpleFileSystem.h>
+#include <Protocol/GraphicsOutput.h>
 
 #include <Configuration/BootDevices.h>
 
 #include "../../Include/CombinedBoot.h"
+#include "../../Include/ChBootMenuFont.h"
 #include "CaiHongPlatformBootManager.h"
 
 //
@@ -104,6 +117,152 @@ STATIC EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL mChPlatformBootManagerProtocol = {
   EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL_REVISION,
   ChRefreshAllBootOptions
 };
+
+/**
+  BDS splash 渲染原语（内联自包含，与菜单应用 ChBootMenuGfx 同形双证）。
+  颜色 = 0xRRGGBB；全部 ASCII（用户裁定 GUI 不需要中文）。
+**/
+#define CH_SPL_RGB_WHITE   0xFFFFFFu
+#define CH_SPL_RGB_TEXT    0x383D46u
+#define CH_SPL_RGB_MUTE    0x656B75u
+#define CH_SPL_RGB_HINT    0x848A94u
+
+STATIC CONST UINT32 mChSplashPalette[6] = {
+  0xE94B3Cu, 0xF08A24u, 0xF5C518u, 0x3FA34Du, 0x2B7DE9u, 0x7B4FD8u
+};
+
+STATIC VOID ChSplashPixel (OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Dst, IN UINT32 Rgb)
+{
+  Dst->Blue  = (UINT8)(Rgb & 0xFFu);
+  Dst->Green = (UINT8)((Rgb >> 8) & 0xFFu);
+  Dst->Red   = (UINT8)((Rgb >> 16) & 0xFFu);
+  Dst->Reserved = 0;
+}
+
+STATIC VOID ChSplashFill (
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
+  IN UINT32 Rgb,
+  IN UINT32 X, IN UINT32 Y, IN UINT32 W, IN UINT32 H
+  )
+{
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel;
+  ChSplashPixel (&Pixel, Rgb);
+  Gop->Blt (Gop, &Pixel, EfiBltVideoFill, 0, 0, X, Y, W, H, 0);
+}
+
+STATIC UINT32 ChSplashISqrt (UINT32 N)
+{
+  UINT32 Root = 0, Bit = 1u << 30;
+  while (Bit > N) Bit >>= 2;
+  while (Bit) {
+    if (N >= Root + Bit) { N -= Root + Bit; Root = (Root >> 1) + Bit; }
+    else Root >>= 1;
+    Bit >>= 2;
+  }
+  return Root;
+}
+
+STATIC UINT32 ChSplashTextWidth (IN CONST CHAR8 *Text, IN UINT32 Scale)
+{
+  UINT32 N = 0;
+  if (Text == NULL || Scale == 0) return 0;
+  while (Text[N] != '\0') ++N;
+  if (N == 0) return 0;
+  return (N * 6u - 1u) * Scale;
+}
+
+STATIC VOID ChSplashText (
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
+  IN UINT32 X, IN UINT32 Y, IN UINT32 Scale, IN UINT32 Rgb,
+  IN CONST CHAR8 *Text
+  )
+{
+  UINT32 I, Col, Row, First;
+  CONST UINT8 *Glyph;
+  CHAR8 Upper;
+
+  if (Text == NULL || Scale == 0) return;
+  for (I = 0; Text[I] != '\0'; ++I) {
+    Upper = Text[I];
+    if (Upper >= 'a' && Upper <= 'z') Upper = (CHAR8)(Upper - 'a' + 'A');
+    Glyph = ChFontGlyph ((UINT8)Upper);
+    for (Col = 0; Col < 5u; ++Col) {
+      Row = 0;
+      while (Row < 7u) {
+        if (!(Glyph[Row] & (UINT8)(1u << (4u - Col)))) { ++Row; continue; }
+        First = Row;
+        while (Row < 7u && (Glyph[Row] & (UINT8)(1u << (4u - Col)))) ++Row;
+        ChSplashFill (Gop, Rgb, X + (I * 6u + Col) * Scale, Y + First * Scale,
+                      Scale, (Row - First) * Scale);
+      }
+    }
+  }
+}
+
+/**
+  品牌带：白底 + 彩虹弧（6 段同心上半圆弧，外红→内紫）+ CAIHONG 字标 +
+  副标 + 菜单键提示行。与 pre-kernel picker / CaiHongBootMenu 同形自制。
+  任何失败 = 静默返回（BDS 继续；stock logo 已在下方画过）。
+**/
+STATIC VOID ChSplashDraw (VOID)
+{
+  EFI_STATUS Status;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
+  UINT32 W, H, Short, Cx, Cy, R0, Band, I;
+  UINT32 WordScale, SubScale, HintScale;
+  UINT32 WordW, SubW, HintW;
+  INT32 Dy, Dx, R;
+  CONST CHAR8 *Hint = "VOLUME UP: BOOT MENU   POWER/ENTER: DEFAULT";
+
+  if (gST->ConsoleOutHandle != NULL) {
+    Status = gBS->HandleProtocol (gST->ConsoleOutHandle,
+                                  &gEfiGraphicsOutputProtocolGuid, (VOID **)&Gop);
+    if (EFI_ERROR (Status)) Gop = NULL;
+  }
+  if (Gop == NULL) {
+    Status = gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop);
+    if (EFI_ERROR (Status) || Gop == NULL) return;
+  }
+  if (Gop->Mode == NULL || Gop->Mode->Info == NULL || Gop->Blt == NULL) return;
+  W = Gop->Mode->Info->HorizontalResolution;
+  H = Gop->Mode->Info->VerticalResolution;
+  if (W < 480 || H < 320 || W > 8192 || H > 8192) return;
+
+  ChSplashFill (Gop, CH_SPL_RGB_WHITE, 0, 0, W, H);
+
+  Short = (W < H) ? W : H;
+  Cx = W / 2u;
+  Cy = H * 20u / 100u;
+  R0 = Short * 16u / 100u;
+  Band = R0 / 8u;
+  if (Band < 4u) Band = 4u;
+  for (I = 0; I < 6u; ++I) {
+    R = (INT32)(R0 - Band * I);
+    if (R <= 0) break;
+    for (Dy = -R; Dy <= 0; ++Dy) {
+      Dx = (INT32)ChSplashISqrt ((UINT32)(R * R - Dy * Dy));
+      ChSplashFill (Gop, mChSplashPalette[I], (UINT32)(Cx - Dx), (UINT32)(Cy + Dy),
+                    (UINT32)(2 * Dx + 1), 1u);
+    }
+  }
+
+  WordScale = Short / 120u;
+  SubScale = Short / 400u;
+  HintScale = Short / 500u;
+  if (WordScale < 3u) WordScale = 3u;
+  if (SubScale < 1u) SubScale = 1u;
+  if (HintScale < 1u) HintScale = 1u;
+
+  WordW = ChSplashTextWidth ("CAIHONG", WordScale);
+  ChSplashText (Gop, (W - WordW) / 2u, Cy + R0 / 3u, WordScale, CH_SPL_RGB_TEXT, "CAIHONG");
+  SubW = ChSplashTextWidth ("UEFI GRAPHICAL BOOT MENU", SubScale);
+  ChSplashText (Gop, (W - SubW) / 2u, Cy + R0 / 3u + WordScale * 9u + Short / 120u,
+                SubScale, CH_SPL_RGB_MUTE, "UEFI GRAPHICAL BOOT MENU");
+  HintW = ChSplashTextWidth (Hint, HintScale);
+  ChSplashText (Gop, (W - HintW) / 2u, H * 90u / 100u, HintScale, CH_SPL_RGB_HINT, Hint);
+
+  DEBUG ((DEBUG_INFO, "CaiHongPlatformBootManager: splash drawn %ux%u\n", W, H));
+}
 
 /**
   深拷贝一个加载选项（Description/FilePath/OptionalData 独立分配）。
@@ -544,6 +703,12 @@ PlatformBootManagerAfterConsole ()
   }
 
   DeviceBootManagerAfterConsole ();
+
+  //
+  // GUI 批增量：stock logo 后画 caihong 品牌带（与 pre-kernel picker /
+  // CaiHongBootMenu 品牌连续）。失败仅 DEBUG，BDS 继续。
+  //
+  ChSplashDraw ();
 }
 
 /**
@@ -571,6 +736,9 @@ PlatformBootManagerProcessBootCompletion (
 
 /**
   硬键启动（stock 逐字保留：音量上 → 菜单）。
+  GUI 批注：菜单应用经 PcdBootManagerMenuFile 交换为 CaiHongBootMenu
+  （图形），本路径（MsBootOptionsLibGetBootManagerMenu 消费 PCD）自动
+  重定向，无需改库。
 **/
 VOID
 EFIAPI
@@ -631,7 +799,8 @@ PlatformBootManagerWaitCallback (
 
   替换语义（设计稿 §2.2）：
     1) 提示 + 原 stock logo（视觉连续）；
-    2) 尝试启动菜单（用户可手动选条目；ESC 退出返回）；
+    2) 尝试启动菜单（用户可手动选条目；ESC 退出返回）——GUI 批后
+       菜单 = CaiHongBootMenu 图形应用（PCD 交换自动重定向）；
     3) 回落 BootOrder 首项 ACTIVE BOOT 类（动作 APP 项跳过——
        CATEGORY_APP 显式过滤；菜单项不入 Nv——
        PcdBootManagerInBootOrder=FALSE 时 BmBoot L5527-5531 不写

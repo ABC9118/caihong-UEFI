@@ -1,6 +1,6 @@
 # caihong 多系统启动菜单 —— 具体实施方案（待拍板）
 
-> 2026-12-23 · 设备：OnePlus Pad Pro `caihong`（SM8650，OPD2513）
+> 2026-12-23 · 设备：OnePlus Pad Pro `caihong`（SM8650，OPD2404/OP5D77L1；getprop 读数 OPD2513/OP6547L1=移植系统属性非真值）
 > 目标：**不接电脑也能在 Android ↔ Windows(UEFI) 之间选择**，并让后续 UEFI 迭代尽量不再需要刷分区。
 > 参考：联想 Y900 `TB522FU-UEFI`（mojito，合体 BOOT）、小米平板 6S Pro `SharkyWoA/UEFI-sheng`（Sharky Boot Menu + 非活动槽刷 UEFI）、联想小新 TB710FU（UEFI 以 **文件** 形式放 ESP 迭代）、一加平板 2 Pro `erhai`（仍是 `fastboot boot`，需电脑）。
 
@@ -166,8 +166,10 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 1. **请求页（boot 分区 `0x23F1000`，4 KiB）** = 持久化的“默认进哪个系统”。
    格式：`u32 magic='CHSB'(0x43485342)` / `u32 target`（0=Android，1=UEFI）/ `u32 ~target`（自校验）/ `u32 seq`。
    **magic 不符、全零、半写、垃圾值一律退回 Android** —— 任何异常都不会把设备变成砖。
+   **〔GUI 批 2026-12-26 staged：协议升级 CHSB2 = 同页 v2 记录（ver/size/seq u64/generation[16]=FD sha256 前 16 字节/crc32/reserved 零），v1 兼容映射；定案 §2.1 钦定 R2 形态 = SunUEFI NEXTv1 语义 × 存储定页位置〕**
 2. **选择器（64 KiB 槽，pre-kernel 运行）** = 读请求页决定跳原厂 stext 还是跳 BootShim；M2 再加 3 秒 PMIC 音量键窗口，按住即**本次覆盖**默认项进菜单。
    它**不写 UFS**（ABL 交接态下重做 UFS 传输不稳），所以它是“读默认 + 逃逸”，不负责持久化。
+   **〔GUI 批：v7 = 图形 picker（splash_region 逐字证明后）+ FDT 门控（recovery/充电直通根治）+ CHSB2 读者；fb 证明缺失 = 回落 v6 对称翻转键行为〕**
 3. **持久化写入者**（谁改默认项）按可靠性排序：
    - **Windows 裸写**（首选）：`\\.\PhysicalDriveN` 定位 boot_b 的 GPT 分区后写 `0x23F1000`。我们的存储链路在 Windows 已实际工作（C:/X: 都能读写），这是最稳的免电脑通道，且可以直接做成菜单/命令行工具，**不需要安卓 app**。
    - **UEFI 菜单内写**（待验证）：Mu 的 UFS 驱动读写在 caihong 上尚未实测；能写就成了“菜单里直接设默认”，与 8.2(2) 的按键窗口合起来完全自洽。这是 M4 的验证内容，不是前提。
@@ -195,14 +197,16 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 | `vendor/boot/MANIFEST.json` | 来源、双槽一致、raw/xz 双 sha256、完整布局（含请求页扇区号）、可写性证据、只读基线声明 |
 | `tools/combined-boot/combine_caihong_boot.py` | 纯标准库（Windows/CI 同一份）：解析+校验原厂镜像、四种模式 `verify/append/uefi/request`、组装后逐字节自检（原厂内核字节、vbmeta blob、AVB footer、载荷回读、code1 目标）、输出布局 JSON。指令编码只用已按真机 BootShim 逐位对齐验证过的 `B/MOVZ/SUBS/BR/LDP/STP`；`ADR`、`LDR-literal` 域位置本地无法验证，故需要读内存地址的逻辑一律交给 CI clang（见 selector），脚本不手写 |
 | `tools/combined-boot/extract_mu_shim.py` | 从 `Mu-caihong-diagnostic-*.img`（gzip 的 kernel 段）里按 FD 定位切出 BootShim 并做结构校验；本地实测输出与手工切片 **sha256 一致** |
-| `tools/combined-boot/selector/bootselect.c` + `Makefile` | 请求页选择器：`adr` 取自身 PC 反推段基址 → 读请求页 → `br` 到原厂 stext 或 BootShim。**位置无关，链接地址无关**；异常值退回 Android；`make check` 校验尺寸 ≤ 64 KiB、`_start` 在偏移 0 |
-| `.github/workflows/build-combined-boot.yml` | 解 xz → 对 MANIFEST 双 sha256 → 自动定位最近一次 `build-uefi` 运行取 `.fd`/`.img` → 抽 shim → `verify` 出布局 → 用布局常量编 selector → 产出 **4 个变体**（append / uefi-always / default-android / default-uefi）+ sha256 + summary 里的刷写与回滚说明 |
+| `tools/combined-boot/selector/bootselect.c` + 模块族（`chv_fdt`/`chv_chsb2`/`chv_keys`/`chv_picker`/`chv_font`）+ `Makefile` | 请求页选择器 v7：`adr` 取自身 PC 反推段基址 → **CHSB2 页仲裁（v2 记录全检 + v1 兼容映射）** → **FDT 门控**（`bootmonitor.bootmode=recovery/poweroff_cg` 直通原厂 > `sunuefi.boot=uefi` 强制 > 页默认；splash_region/SPMI 节点逐字证明）→ **图形 picker**（3 秒；音量上=Android/音量下=UEFI；电源短按确认；导航重置倒计时；boot-only）或回落 **v6 对称翻转键窗**；异常/垃圾 = Android 基线；`make check` 校验尺寸 ≤ 64 KiB、`_start` 在偏移 0；`make host-test` 跑 CHSB2/walker 宿主断言（CI 步） |
+| `.github/workflows/build-combined-boot.yml` | 解 xz → 对 MANIFEST 双 sha256 → 自动定位最近一次 `build-uefi` run 取 `.fd`/`.img` → 抽 shim → `verify` 出布局 → 用布局常量编 selector（图形/无图形/无键/写探针四诊断变体）→ **宿主逻辑单测步** → 产出 **7 个变体**（append / uefi-always / default-android / default-uefi / default-uefi-nokeys / probwrite / default-uefi-nographics）+ sha256 + summary 里的刷写与回滚说明 |
 
 本地已跑通并独立复核（用另一套逻辑重读产物）：
 
 - `append` 变体：`code1` 仍指 `0x1C3AFC4`、原厂内核字节逐字节相同、请求页 = `CHSB`+target 0+反码、vbmeta/footer 不变、`kernel_size = 0x2811000`。
 - `uefi-always` 变体：`code1 → 0x2410000`（= BootShim 入口），shim 头 `ADR/B + FD_BASE + ARMd` 就位，FD 在 `0x2411070`，`kernel_size = 0x2812000`，footer/vbmeta 不变。
 - `request` 变体：无 selector 时按设计拒绝（本地无 AArch64 工具链，必须在 CI 编译）。
+
+> 注：上段“本地复核”记录为 M0/M1 期（CHSB v1 形态）；GUI 批起请求页 = CHSB2 v2 记录（同一 self-check 逻辑，协议字段升级，CI 步断言覆盖）。
 
 ---
 
@@ -214,9 +218,9 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 | **M1** | `append` 变体（只追加载荷、改 kernel_size，code1 不动）刷 `boot_b` | Android 开机与刷前无差别（含 AVB orange state 是否放行） | 待 CI 产物 + 你授权刷 |
 | **M1b** | `uefi-always` 变体 | 开机直接进我们的 UEFI 画面 → 证明 FD 从合体位置可用 | 待 M1 通过 |
 | **M1.5** | `default-android/uefi` 变体（请求页选择器，无按键） | 写请求页 target 即可切默认，断电重启后仍生效 | 待 M1b 通过 |
-| **M2** | 选择器加 3 秒 SPMI 音量键窗口（逃逸通道） | 不按键走默认；按住音量上强制进 UEFI；各 3 次成功 | |
-| **M3** | UEFI 侧图形菜单（复用 `simpleinit.uefi.cfg` 的“选择系统”框架） | 屏幕可见 Android/Windows 两项，音量键选、电源键确认 | |
-| **M4** | 菜单里“设为默认”：Windows 裸写通道（首选）+ UEFI UFS 写（验证后择优） | 设备端改默认项，全程不接电脑、不装 app | |
+| **M2** | 选择器加 3 秒 SPMI 音量键窗口（逃逸通道） | 不按键走默认；按住音量上强制进 UEFI；各 3 次成功 | ✅（v5/v6 真机闭合；v7 保留键路径为回落） |
+| **M3** | UEFI 侧图形菜单（复用 `simpleinit.uefi.cfg` 的“选择系统”框架） | 屏幕可见 Android/Windows 两项，音量键选、电源键确认 | **GUI 批 staged（2026-12-26）**：L0 选择器 v7 图形 picker + L1 CaiHongBootMenu 图形菜单（Mu 原生自研，PCD 交换）；判据/回滚 = staging README；待 CI + 设备窗口 |
+| **M4** | 菜单里“设为默认”：Windows 裸写通道（首选）+ UEFI UFS 写（验证后择优） | 设备端可改默认项，全程不接电脑、不装 app | **写者侧 GUI 批 staged**（CHSB2 三写者：packer/bootswitch/CaiHongSetDefault；菜单信息行只读）；M4 = UEFI UFS 写活体验证不变（设备窗口判据） |
 | **M5** | 易变资产（ACPI 覆盖表 / 菜单配置 / 证书）搬 ESP 文件；`boot.wim` 移出 | 改这些只拷文件重启 | |
 
 ## 10.5 CI 首跑记录（2026-12-23，run `51270696732`，commit `2ed81a7`）
@@ -259,10 +263,17 @@ kernel 尾 + ...       我们的 FD（当前仅 ~0.65 MiB）
 - 依据：Windows 内 UFS LUN 以 SCSI PhysicalDrive 呈现且可写（rm9 时代 Windows 安装器曾改写 GPT 的反证 + `storage-guard` 记录）。
 - 安全设计：自解析 GPT 定位 `boot_a/boot_b`；须同时满足 分区名命中 + 起点 `ANDROID!` 魔数 + 请求页 CHSB/target/~target 自洽 + 尺寸足够，否则拒写（原厂 boot 全零页自动跳过，防误伤）；写后立即回读校验；只动那 4 KiB。
 - 本机干跑通过（提权扫全盘、无 boot 分区时正确报 exit 2）。真机验收见下。
+- **〔GUI 批：CHSB2 升级——v2 记录写出（seq u64/generation 绑定/CRC32），v1 页保留 generation 按分区内 FD 区现算 sha256[:16]，status 显示协议代际；过渡语义见 workflow summary〕**
 
 ### 12.3 待办（M2 收尾 → M3）
 1. **真机跑 `bootswitch.ps1 status` + `to-android -Reboot`**：证明 Windows→Android 免 PC 回写。
 2. selector 加 3 秒音量键逃逸窗口（SPMI 直读配方需重新定位，仓库内无现成命中）。
 3. 菜单化：UEFI 内“设为默认”动作 + Windows 端快捷方式封装 bootswitch。
 4. recovery 边界写进面向用户的说明（target=1 期间 recovery 不可达）。
+
+### 12.4 GUI 批闭合记录（2026-12-26，staged）
+1. **§12.3-2 逃逸窗** ✅ v6 对称翻转（`f1199f3` 真机活证）+ v7 图形 picker（音量上/下导航 + 电源确认，boot-only 语义与 v6 一致）。
+2. **§12.3-3 菜单化** ✅ staged：L1 `CaiHongBootMenu` 图形菜单（动作条目 = CaiHongSetDefault 透明派生；Windows 端 bootswitch 已有）= “菜单里设为默认”产品形态；M4 UFS 写活体验证 = 设备窗口判据（不变砖语义已设计：拒绝/失败 = Print + Shutdown）。
+3. **§12.3-4 recovery 边界** ✅ v7 FDT 门控直通根治（`bootmonitor.bootmode=recovery/poweroff_cg` 优先于请求页与 picker，直通原厂内核）——原“要进 recovery 必须先切默认”的用户说明义务随门控活证而消（文档保留历史记录）。
+4. **§12.3-1 bootswitch 真机**：CHSB2 升级后判据 = status 显示 CHSB2 代际 + to-android/to-uefi 写后冷启动生效（与 M4 同批设备窗口合批）。
 

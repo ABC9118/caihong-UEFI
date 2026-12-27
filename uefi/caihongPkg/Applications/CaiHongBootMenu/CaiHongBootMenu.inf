@@ -1,0 +1,61 @@
+##
+#  Copyright (c) 2026, caihong-woa project. All rights reserved.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+#  caihong 图形启动菜单应用（GUI 批，2026-12-26）。
+#
+#  定位：FV 驻留 UEFI 应用，经 caihong.dsc PcdBootManagerMenuFile 交换
+#    （stock BootManagerMenuApp GUID → 本应用 FILE_GUID）接管三条菜单入口
+#    （PriorityBoot 音量上 / UnableToBoot 回落 / Boot#### 菜单项）；stock
+#    文本菜单应用仍驻 FD，回滚 = dsc 该 PCD 行还原。
+#
+#  行为：GOP 自绘图形菜单（品牌区 + CHSB2 只读信息行 + 卡片列表 + 超时
+#    进度条 + 键提示）；枚举 BDS boot options（动作条目透明派发——
+#    CaiHongSetDefault 写 CHSB2 + 暖重置 = M4 载体）；无 GOP = 文本回落。
+#    输入 = 标准 SimpleTextIn（CaiHongSpmiKeys 活证）；触摸后置（用户裁定）。
+#
+#  CI 预避（#104-#107 教训）：UefiApplicationEntryPoint 垫片库必带；
+#    INF_VERSION=0x00010005；包内相对包含 "../../Include/..."。
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongBootMenu
+  FILE_GUID                      = 6F4E2A1C-3B5D-4E9A-8C1F-2B3D4E5F6071
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 0.1
+  ENTRY_POINT                    = CaiHongBootMenuEntry
+
+[Sources]
+  CaiHongBootMenu.c
+  ChBootMenuGfx.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  UefiBootManagerLib
+  DevicePathLib
+  MemoryAllocationLib
+  BaseLib
+  BaseMemoryLib
+  PrintLib
+  DebugLib
+  PcdLib
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiLoadedImageProtocolGuid
+
+[Guids]
+  gEfiGlobalVariableGuid
+
+[Pcd]
+  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut

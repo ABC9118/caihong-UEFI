@@ -108,7 +108,15 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemTableId|0x20202049414E414C
   gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemRevision|0x00008650
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|3
-  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0xDC, 0x5B, 0xC2, 0xEE, 0xF2, 0x67, 0x95, 0x4D, 0xB1, 0xD5, 0xF8, 0x1B, 0x20, 0x39, 0xD1, 0x1D }
+  # GUI 批（2026-12-26）：菜单应用交换 = stock BootManagerMenuApp
+  #   （0xDC5BC2EE-F267-954D-B1D5-F81B2039D11D，文本网格）→ CaiHongBootMenu
+  #   （6F4E2A1C-3B5D-4E9A-8C1F-2B3D4E5F6071，GOP 自绘图形菜单；动作条目
+  #   经 EfiBootManagerBoot 透明派发，CHSB2 只读信息行）。三条入口
+  #   （PriorityBoot 音量上 / UnableToBoot 回落 / Boot#### 菜单项）全部经
+  #   MsBootOptionsLibGetBootManagerMenu 消费本 PCD 自动重定向。
+  #   stock 文本菜单应用仍驻 FD = 回滚形态（本行还原即回）。
+  #   拍板⑤审计闭合模式沿用：显式写 = 防漂移；字节序 = packed LE。
+  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0x1C, 0x2A, 0x4E, 0x6F, 0x5D, 0x3B, 0x9A, 0x4E, 0x8C, 0x1F, 0x2B, 0x3D, 0x4E, 0x5F, 0x60, 0x71 }
   gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerInBootOrder|FALSE
   gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable|TRUE
@@ -192,6 +200,10 @@
   #   + 回读校验）+ 暖重置。M4 = UEFI 侧 UFS 写活体验证载体。
   #   详见 docs/r3-bds-bootmanager-impl.md §3。
   caihongPkg/Applications/CaiHongSetDefault/CaiHongSetDefault.inf
+  # GUI 批（2026-12-26）：图形启动菜单应用（GOP 自绘，卡片列表 + 超时进度
+  #   条 + 键导航 + CHSB2 只读信息行；动作条目透明派发；无 GOP = 文本回落）。
+  #   经 PcdBootManagerMenuFile 交换接管三条菜单入口（见 [PcdsFixedAtBuild]）。
+  caihongPkg/Applications/CaiHongBootMenu/CaiHongBootMenu.inf
   # 阶段 2 批 2（设备无关准备，run#33 起）：开源 UFS/SCSI 存储栈 + SPMI
   # 按键 + 板级 Sec（ABL FDT 保存 + handoff HOB）。5 个上游模块在
   # Mu_Basecore pin（cfb93724）存在且可构建（UfsPassThru.h 为模块本地
