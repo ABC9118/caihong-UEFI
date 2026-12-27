@@ -70,6 +70,11 @@ dependencies {
     // 导出 1.4.0），宿主同线保留。window-size-class 不再显式钉（coui 时代为补
     // JB 排除剪刀差；Glasmio 纯 androidx 系无此问题，随 material3 传递解析）。
     implementation("androidx.compose.material3:material3:1.4.0")
+    // 批 B1 实证：上游 stripped glasmio-icons 的 .module 把 material-icons-extended 声明为
+    // runtime-only（api 面未列）——consumer 编译 classpath 不可见，其 MaterialGlasmioIconResolver
+    // 字节码引用的 Icons.Default.* 对我方源码不可解析。显式声明补编译面（版本随 compose-bom
+    // 2026.09.00 仲裁）。
+    implementation("androidx.compose.material:material-icons-extended")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -200,8 +200,11 @@ private fun ShellSidebar(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 位置参数形态（轮 27 实证）：material.Image（miuix 传递带入 material
+                    // 主件）与 foundation.Image 重载共存时，命名 painter/imageVector 形态解析
+                    // 落坑；位置首参（Painter 类型）精确匹配 foundation.Image。
                     Image(
-                        painter = rememberVectorPainter(imageVector = screen.icon),
+                        rememberVectorPainter(screen.icon),
                         contentDescription = null,
                         colorFilter = ColorFilter.tint(contentColor),
                         modifier = Modifier.size(20.dp),
