@@ -132,7 +132,7 @@ fun FlashWizardScreen(onFinish: () -> Unit) {
                             GlasmioCardTitle(stringResource(R.string.step_prepare))
                             GlassReadoutRow(
                                 stringResource(R.string.label_windows_partition),
-                                "${PartitionMath.formatGiB(PartitionFixture.WindowsVolume.TOTAL_BYTES)} · NTFS 4Kn",
+                                "${PartitionMath.formatGiB(PartitionFixture.PARTITIONS.first { it.index == 17 }.sizeBytes)} · NTFS 4Kn",
                                 colors,
                             )
                             GlassReadoutRow(stringResource(R.string.budget_keep), PartitionMath.formatGiB(0L), colors)

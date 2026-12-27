@@ -2,6 +2,8 @@ package com.caihong.flashshell.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,12 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.interaction.MutableInteractionSource
-import androidx.compose.runtime.interaction.collectIsPressedAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -55,7 +56,6 @@ fun GlassListRow(
     val pressed by interactionSource.collectIsPressedAsState()
     Column(
         Modifier.fillMaxWidth()
-            .then(if (selected) Modifier.background(colors.accent.copy(alpha = 0.10f)) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -68,6 +68,7 @@ fun GlassListRow(
                     Modifier
                 },
             )
+            .then(if (selected) Modifier.background(colors.accent.copy(alpha = 0.10f)) else Modifier)
             .alpha(if (!enabled) 0.45f else if (pressed) 0.6f else 1f)
             .padding(horizontal = 20.dp),
     ) {
@@ -115,7 +116,7 @@ fun GlassListRow(
 /** 类型色块（行 leading 槽；分区类型色板同首页 donut 源）。 */
 @Composable
 fun GlassTypeSwatch(color: Color, size: Dp = 10.dp) {
-    Box(Modifier.size(size).clipToCapsule().background(color))
+    Box(Modifier.size(size).clip(RoundedCornerShape(3.dp)).background(color))
 }
 
 /** 读数行（标题+等宽值；首页/分区/详情/向导预算同口径复用）。 */
@@ -140,7 +141,3 @@ fun GlassReadoutRow(
         )
     }
 }
-
-/** 连续圆角小色块剪形（3dp）。 */
-private fun Modifier.clipToCapsule(): Modifier =
-    this.then(Modifier.clip(RoundedCornerShape(3.dp)))

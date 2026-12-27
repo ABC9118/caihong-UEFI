@@ -68,7 +68,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderSpec
-import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationOperation
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScaffold
@@ -228,15 +228,17 @@ fun ShellApp() {
                                     GlassTabBarTopSlot(selectedRoot, ::selectTab, availableWidth)
                                 }
                             } else null,
-                            bottomBar = if (navigationLayout == GlasmioNavigationLayout.BottomBar) {
-                                {
+                            // bottomBar 恒传带接收者 lambda（if 表达式分支会丢失 BoxScope 接收者
+                            // 类型——轮 49 实证）；内部按 layout 判形态，TopTabs 时空渲染。
+                            bottomBar = {
+                                if (navigationLayout == GlasmioNavigationLayout.BottomBar) {
                                     GlassTabBar(
                                         selectedRoot,
                                         ::selectTab,
                                         horizontal = barStyle == GlasmioNavigationBarStyle.Horizontal,
                                     )
                                 }
-                            } else {},
+                            },
                         ) { padding ->
                             // 顶 padding 消费=topBar 72dp 让位（scaffold 已算 headerTop+72）；
                             // 水平 inset 页内自管（各屏 contentPadding 口径），避免双倍。
