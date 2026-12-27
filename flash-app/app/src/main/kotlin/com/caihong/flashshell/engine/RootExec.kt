@@ -38,16 +38,35 @@ sealed class RootResult {
 object RootExec {
     private const val TIMEOUT_SECONDS = 10L
 
-    fun run(command: RootCommand): RootResult = try {
-        val process = ProcessBuilder(command.argv).redirectErrorStream(true).start()
-        val out = process.inputStream.bufferedReader().readText()
-        if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            return RootResult.Failed("timeout ${TIMEOUT_SECONDS}s")
+    /**
+     * su 解析候选（真机实证驱动，2026-12-27 OPD2513/SDK 37）：应用进程 exec("su") 报
+     * ENOENT（error=2）而 adb shell which su=/system/bin/su、KernelSU（ksu/ksud）在位——
+     * 定制 ROM 应用进程 PATH 解析面与 shell 域异构。候选=先 PATH 解析，再绝对路径
+     * （KernelSU/Magisk su 挂载点位置异构全覆盖）；启动异常（ENOENT 等）换下一候选，
+     * 执行成功但非零退出短路返回 Failed（su 存在但命令失败，换候选无意义）。
+     */
+    private val SU_CANDIDATES = listOf("su", "/system/bin/su", "/system/xbin/su", "/sbin/su")
+
+    fun run(command: RootCommand): RootResult {
+        // 命令白名单 argv 首元素恒为 "su"（gen P2 守卫不变：唯一执行点，白名单外编译期不可达）
+        val rest = command.argv.drop(1)
+        var lastMessage: String? = null
+        for (candidate in SU_CANDIDATES) {
+            try {
+                val process =
+                    ProcessBuilder(listOf(candidate) + rest).redirectErrorStream(true).start()
+                val out = process.inputStream.bufferedReader().readText()
+                if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    return RootResult.Failed("timeout ${TIMEOUT_SECONDS}s (su=$candidate)")
+                }
+                val code = process.exitValue()
+                if (code == 0) return RootResult.Ok(out, code)
+                return RootResult.Failed("exit=$code: ${out.take(200)} (su=$candidate)")
+            } catch (e: Exception) {
+                lastMessage = "${e.message} (su=$candidate)"
+            }
         }
-        val code = process.exitValue()
-        if (code == 0) RootResult.Ok(out, code) else RootResult.Failed("exit=$code: ${out.take(200)}")
-    } catch (e: Exception) {
-        RootResult.Denied(e.message ?: "root unavailable")
+        return RootResult.Denied(lastMessage ?: "root unavailable")
     }
 }
