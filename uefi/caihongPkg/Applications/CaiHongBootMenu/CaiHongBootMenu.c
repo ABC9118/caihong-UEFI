@@ -506,17 +506,22 @@ STATIC VOID ChBmRender (
   }
 }
 
-STATIC EFI_STATUS ChBmDispatch (IN CH_BM_ITEM *Item)
+STATIC VOID ChBmDispatch (IN CH_BM_ITEM *Item)
 {
-  EFI_STATUS Status;
   DEBUG ((DEBUG_INFO, "CHBM: dispatch option %u (action=%d)\n",
           (UINTN)Item->Opt.OptionNumber, (UINTN)Item->Action));
-  Status = EfiBootManagerBoot (&Item->Opt);
-  DEBUG ((DEBUG_INFO, "CHBM: dispatch returned %r\n", Status));
-  return Status;
+  /* Mu Basecore BootManagerLib 实证（build-uefi run 52107602841 编译门
+   * 抓获）：EfiBootManagerBoot 返回 VOID（fire-and-forget，非 classic
+   * EDK2 的 EFI_STATUS）。派发后仍在运行 = 未成（boot 失败/动作无暖
+   * 重置）→ 调用方按「返回即未成」语义置错误行 + 倒计时重置重试；
+   * 已交棒（chainload/动作自暖重置）不返回。 */
+  EfiBootManagerBoot (&Item->Opt);
+  DEBUG ((DEBUG_INFO, "CHBM: dispatch returned (VOID API)\n"));
 }
 
 /* ---------------- 图形主循环 ---------------- */
+
+STATIC VOID ChBmRunText (VOID);   /* fwd：文本回落定义在本文件后部（无 GOP 分支） */
 
 STATIC VOID ChBmRunGraphics (VOID)
 {
@@ -616,13 +621,12 @@ STATIC VOID ChBmRunGraphics (VOID)
         Selected = (Selected + 1) % Count;
         Err[0] = 0;
       } else if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-        Status = ChBmDispatch (&Items[Selected]);
-        if (EFI_ERROR (Status)) {
-          AsciiSPrint (Err, sizeof (Err), "BOOT FAILED %r - RETRY", Status);
-          Ticks = (Timeout > 0) ? (INTN)Timeout * 10 : -1;
-        } else {
-          continue;   /* 已交棒（动作应用自重置 / chainload 不返回） */
-        }
+        ChBmDispatch (&Items[Selected]);
+        /* VOID API：派发后仍在运行 = 未成（boot 失败/动作无暖重置）→
+         * 错误行 + 倒计时重置重试（与文本回落同 posture）；已交棒
+         * （chainload/动作自暖重置）不返回。 */
+        AsciiSPrint (Err, sizeof (Err), "BOOT RETURNED - RETRY");
+        Ticks = (Timeout > 0) ? (INTN)Timeout * 10 : -1;
       } else if (Key.ScanCode == SCAN_ESC) {
         goto Exit;     /* ESC = 回 BDS 继续默认启动路径 */
       } else {
@@ -632,13 +636,11 @@ STATIC VOID ChBmRunGraphics (VOID)
       /* 定时器拍（或无键通道的唯一等待源） */
       if (Ticks > 0) --Ticks;
       if (Ticks == 0) {
-        Status = ChBmDispatch (&Items[DefaultIdx]);
-        if (EFI_ERROR (Status)) {
-          AsciiSPrint (Err, sizeof (Err), "DEFAULT BOOT FAILED %r", Status);
-          Ticks = (Timeout > 0) ? (INTN)Timeout * 10 : -1;
-        } else {
-          continue;
-        }
+        ChBmDispatch (&Items[DefaultIdx]);
+        /* VOID API：返回 = 默认派发未成 → 错误行 + 重试（对齐图形件
+         * 统一「返回即未成」口径；文本回落此分支 = 退出到 BDS）。 */
+        AsciiSPrint (Err, sizeof (Err), "DEFAULT BOOT RETURNED");
+        Ticks = (Timeout > 0) ? (INTN)Timeout * 10 : -1;
       }
     }
     ChBmRender (&C, Items, Count, Selected, DefaultIdx, Ticks, Info, Err);
