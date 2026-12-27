@@ -104,6 +104,16 @@ name: android-build
 # （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
 # assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
 # 闭环（共十一轮：52048889287→52062424876）。
+ # 修复记录 13（v0.2 批 B1，2026-12-27，图标面约束实证）：stripped glasmio-icons（仅 23 类，
+ # SFCompose 字形资产 sfc 全剔）下 SfIconContent 链对 resolver 未命中符号走
+ # rememberSfComposeGlyph→GlasmioSfComposeAssets.resolveName→assets.open(names.sfc)=
+ # FileNotFoundException 首帧崩；自定义 resolver 未命中符号同样落此链（resolver 仅命中时
+ # 短路）。处置=D2-B 落地形态修正：壳/自绘图标用 material-icons-extended 向量直接渲染
+ #（Icons.Default 五目的地 Home/Layers/Download/Construct/Settings+foundation.Image/
+ # rememberVectorPainter/ColorFilter.tint），GlasmioIconProvider/resolver 路线与组件内部
+ # SfIcon 面（ListRow systemName/菜单/TabBar/溢出）整体规避，批 C/D 组件首用前逐组件扫
+ # 执行路径（蓝图 R12）；PullToRefreshBox 与 ContentUnavailableView 加载变体同批规避
+ #（引用 ui 发布面缺失类）。
  # 修复记录 12（v0.2 批 A 热修轮，2026-12-27，CI 轮 21：52094074677 debug+单测绿/release 审计步红 @8a2fdc2）：
  # ①真机闪退根因实证（用户报「闪退打不开」）=上游 Glasmio 0.1.7 打包缺陷：scaffold 7 类+ui 21 类字节码
  # 引用 SfIcon/GlasmioIconResolver（icons 模块类），两 .module 漏列 glasmio-icons 且 AAR 未重定位该类
