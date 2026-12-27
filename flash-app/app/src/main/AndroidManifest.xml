@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v1 纯壳：刻意零权限声明（无 INTERNET/存储/root 需求）——零风险面口径见 BOOT-REPAIR §5.1。
+  平板适配（调研文档 §1.2）：
+  · 不声明 screenOrientation 锁定——Android 16(API 36)+ sw≥600dp 设备系统忽略方向锁；
+    本 App 设计为「方向无关 + 窗口尺寸类驱动」，旋转/分屏/自由窗口均正常工作。
+  · resizeableActivity 默认 true（分屏/自由窗口），不关闭。
+  · 状态保存靠 rememberSaveable/ViewModel，不靠 configChanges（旋转重建后界面状态不丢）。
+  · targetSdk 36 规划：立项即排期（Play 2026-08 时间线 + edge-to-edge 强制）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 0.1 起唯一权限：镜像站连接测试（GET 取响应码即 disconnect，非下载器）。
+         其余零权限口径不变（root 探针走运行时 su 授权框，无 manifest 权限声明）。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

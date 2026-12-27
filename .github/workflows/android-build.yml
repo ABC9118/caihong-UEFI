@@ -1,0 +1,82 @@
+name: android-build
+
+# ============================================================================
+# caihong-flash-app 0.1（壳 + 只读探针）构建流水线（预工作批 #142 staging apply）
+# 政策对照（docs/ci.md §政策，逐条）：
+#  ① 触发：廉价验证类比 acpi-check——PR 自动 + push main（path 过滤 flash-app/**）
+#     + workflow_dispatch；重量构建（v1.1+ 引擎捆绑/签名）另开 dispatch 专线，
+#     不接力触发（跨产物依赖一律 gh run download）。
+#  ② runner：ubuntu-24.04 钉版。
+#  ③ 依赖：Android SDK/cmdline-tools 不可 apt 获取 → Google 官方渠道
+#     dl.google.com（政策 3 新接口点，批 #142 拍板项②用户已许可）；Gradle 8.12
+#     由入库 wrapper 自举（gradle/wrapper/gradle-wrapper.properties 钉
+#     distributionUrl=services.gradle.org 官方渠道；拍板项③=B：wrapper 4 件
+#     入库，CI 直接 ./gradlew，不另行下载发行版生成）；JDK 走
+#     actions/setup-java temurin。
+#  ④ artifact：caihong-app-shell-debug（对齐 caihong-<组件>-<arch> 口径；
+#     debug 万能 APK 无 arch 分面）。
+#  ⑤ 保留期：14d（冒烟/检查类）。
+#  ⑥ 一次性 job：N/A（常驻 workflow）。
+#  ⑦ 共享脚本：无（v1 无签名/打包逻辑）。
+# 边界：0.1 唯一权限 INTERNET（连接探针刚需，用户 2026-12-27 指示）；root 探针
+# 走运行时 su 授权框（无 manifest 权限声明）；分区探针零权限；写操作面仍零
+# （刷写向导 Noop mock + 15s 确认双闸）。
+# ============================================================================
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flash-app/**"
+      - ".github/workflows/android-build.yml"
+  pull_request:
+    paths:
+      - "flash-app/**"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: flash-app
+    env:
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK (cmdline-tools, Google 官方渠道)
+        run: |
+          # 政策 3 接口点（批 #142 拍板项②，用户已许可）：cmdline-tools 不可 apt 获取 → dl.google.com 官方渠道
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+          curl -sSL -o /tmp/cmdtools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdtools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
+          mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Unit tests (PartitionMath 纯函数)
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caihong-app-shell-debug
+          path: flash-app/app/build/outputs/apk/debug/*.apk
+          retention-days: 14

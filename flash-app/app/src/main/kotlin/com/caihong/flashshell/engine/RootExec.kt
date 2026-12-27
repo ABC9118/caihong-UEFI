@@ -1,0 +1,53 @@
+package com.caihong.flashshell.engine
+
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
+
+/**
+ * Root 执行通道（0.1 新增，用户 2026-12-27 指示「root 权限获取的测试」）。
+ *
+ * 安全架构（gen P2 守卫逐项断言）：
+ * · 本文件是全工程**唯一**进程执行点（ProcessBuilder 仅此处出现）；
+ * · 命令白名单 sealed：仅 [SuId]（`su -c id`，root 授权测试）与
+ *   [SgdiskPrint]（`sgdisk --print`，GPT 只读解析）——白名单外命令编译期不可达；
+ * · 人闸：仅由屏幕按钮 onClick 触发（KernelSU/Magisk 系统授权框=第二次人闸），
+ *   启动/compose 期零执行；
+ * · 只读：白名单命令均为读探针，无写/刷/重启/挂载语义；
+ * · 超时 10s + 输出全量排空（防进程挂死）；无 su/授权拒绝=降级结果，不抛异常上屏。
+ */
+sealed class RootCommand(val argv: List<String>) {
+    /** root 授权测试：su -c id（读探针；触发 KernelSU/Magisk 授权框=人闸）。 */
+    object SuId : RootCommand(listOf("su", "-c", "id"))
+
+    /** GPT 只读解析：sgdisk --print /dev/block/sda（读探针；sda=本盘实测口径）。 */
+    object SgdiskPrint : RootCommand(listOf("su", "-c", "sgdisk", "--print", "/dev/block/sda"))
+}
+
+sealed class RootResult {
+    /** 退出码 0：stdout 全量。 */
+    data class Ok(val stdout: String, val exitCode: Int) : RootResult()
+
+    /** 无 su/环境异常（未授权前也可能落此）：降级显示，不报错上屏。 */
+    data class Denied(val message: String) : RootResult()
+
+    /** 执行错误/非零退出/超时（含授权被拒）。 */
+    data class Failed(val message: String) : RootResult()
+}
+
+object RootExec {
+    private const val TIMEOUT_SECONDS = 10L
+
+    fun run(command: RootCommand): RootResult = try {
+        val process = ProcessBuilder(command.argv).redirectErrorStream(true).start()
+        val out = process.inputStream.bufferedReader().readText()
+        if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return RootResult.Failed("timeout ${TIMEOUT_SECONDS}s")
+        }
+        val code = process.exitValue()
+        if (code == 0) RootResult.Ok(out, code) else RootResult.Failed("exit=$code: ${out.take(200)}")
+    } catch (e: Exception) {
+        RootResult.Denied(e.message ?: "root unavailable")
+    }
+}

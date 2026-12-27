@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">彩鸿刷写壳</string>
+
+    <!-- nav -->
+    <string name="nav_home">首页</string>
+    <string name="nav_partition">分区表</string>
+    <string name="nav_flash">刷写向导</string>
+    <string name="nav_manage">管理模式</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- common -->
+    <string name="demo_mode">演示模式：无 root、无分区读写、无网络，一切操作均为 mock。</string>
+    <string name="demo_action_prefix">演示模式：</string>
+    <string name="cancel">取消</string>
+    <string name="confirm">确认</string>
+    <string name="next">下一步</string>
+    <string name="prev">上一步</string>
+    <string name="done">完成</string>
+
+    <!-- home -->
+    <string name="home_title">首页</string>
+    <string name="home_device">设备</string>
+    <string name="home_windows_volume">Windows 卷</string>
+    <string name="home_entry_partitions">分区表</string>
+    <string name="home_entry_flash">刷写向导</string>
+    <string name="home_entry_manage">管理模式</string>
+    <string name="home_entry_settings">设置</string>
+    <string name="home_entry_about">关于</string>
+    <string name="home_usage_summary">已用 / 总量（fixture）</string>
+
+    <!-- partition -->
+    <string name="partition_title">分区表</string>
+    <string name="search_hint">搜索分区</string>
+    <string name="search_cancel">取消</string>
+    <string name="partition_empty_title">无匹配分区</string>
+    <string name="partition_empty_subtitle">清空查询可查看全部 17 个分区。</string>
+    <string name="partition_empty_action">清空</string>
+    <string name="partition_none_selected">选择分区查看详情</string>
+    <string name="label_size">尺寸</string>
+    <string name="label_type_code">类型码</string>
+    <string name="label_byname">by-name 节点</string>
+    <string name="label_note">备注</string>
+    <string name="label_unverified_name">oem（名称未核）</string>
+
+    <!-- flash wizard -->
+    <string name="flash_title">刷写向导</string>
+    <string name="step_prepare">准备</string>
+    <string name="step_partition">分区</string>
+    <string name="step_confirm">确认</string>
+    <string name="step_execute">执行</string>
+    <string name="mirror_source">镜像来源</string>
+    <string name="mirror_default">默认镜像站</string>
+    <string name="mirror_direct">直连（github.com）</string>
+    <string name="segments_card">分卷清单（fixture）</string>
+    <string name="segment_ready">已就绪</string>
+    <string name="segment_downloading">下载中</string>
+    <string name="keep_userdata">userdata 保留量（GB）</string>
+    <string name="budget_title">预算核算</string>
+    <string name="budget_keep">保留</string>
+    <string name="budget_esp">ESP（固定）</string>
+    <string name="budget_windows">windows</string>
+    <string name="budget_margin">余量</string>
+    <string name="budget_ok">预算通过</string>
+    <string name="budget_short">缺口 %1$s</string>
+    <string name="model_lock_ok">型号锁：几何口径匹配（fixture）。</string>
+    <string name="confirm_title">危险操作确认</string>
+    <string name="confirm_summary">雕刻并格式化将摧毁 userdata 分区，不可撤销。</string>
+    <string name="confirm_statement">请先备份全部需要的数据。刷坏需 9008/EDL 救砖技能与电脑。userdata 将被全毁（f2fs 不可在线收缩）。</string>
+    <string name="confirm_countdown">%1$d 秒后可确认。</string>
+    <string name="confirm_backup">我已备份全部数据</string>
+    <string name="start_flash">开始刷写</string>
+    <string name="execute_phase_prepare">准备</string>
+    <string name="execute_phase_carve">雕刻</string>
+    <string name="execute_phase_format">格式化</string>
+    <string name="execute_phase_download">下载</string>
+    <string name="execute_phase_data">数据写入</string>
+    <string name="execute_phase_zero">零填</string>
+    <string name="execute_phase_fix">ntfsfix</string>
+    <string name="rate_suffix">MiB/s</string>
+    <string name="complete_title">刷写完成（mock）</string>
+    <string name="complete_subtitle">冷断电 30 秒，然后在 3 秒选择器窗手选 Windows。</string>
+    <string name="firstboot_tips">首启：oc.cmd 无声 30–60 秒→自动重启→二启自动登录→compact 2–5 分钟，「卡住」属正常。</string>
+
+    <!-- manage -->
+    <string name="manage_title">管理模式</string>
+    <string name="manage_table_summary">分区表摘要</string>
+    <string name="manage_windows_usage">Windows 卷使用情况</string>
+    <string name="manage_actions">操作</string>
+    <string name="manage_ntfs_fix">修复 NTFS（ntfsfix）</string>
+    <string name="manage_slot_switch">默认启动槽</string>
+    <string name="manage_uefi_items">UEFI 启动项</string>
+    <string name="manage_uefi_readonly">v1 只读显示（设备端无 UEFI 变量运行时，uefivarstore 0.5 MiB）。</string>
+    <string name="manage_9008">9008 / EDL 恢复</string>
+    <string name="manage_slot_android">Android</string>
+    <string name="manage_slot_windows">Windows</string>
+    <string name="ntfs_statement">ntfsfix 对脏卷是恢复手段而非修复保证，操作前请先备份。</string>
+
+    <!-- settings -->
+    <string name="settings_title">设置</string>
+    <string name="group_download">下载</string>
+    <string name="group_interface">界面</string>
+    <string name="group_about">关于</string>
+    <string name="pref_mirror_mode">默认下载通道</string>
+    <string name="pref_mirrors">镜像站列表</string>
+    <string name="pref_autospeed">自动测速选择</string>
+    <string name="pref_screen_on">刷写时屏幕常亮</string>
+    <string name="pref_theme_mode">主题模式</string>
+    <string name="pref_dark_style">深色样式</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="dark_enhanced">增强</string>
+    <string name="dark_medium">适中</string>
+    <string name="dark_gentle">柔和</string>
+    <string name="about_version">版本</string>
+    <string name="about_license">许可声明</string>
+    <string name="about_demo">演示模式说明</string>
+    <string name="about_demo_text">本壳所有危险操作均为 mock：无 root、无分区访问、无网络。</string>
+    <string name="license_text">coui：Apache-2.0。caihong 自有工具：BSD-2-Clause-Patent。wimlib（v1.1+ 引擎，此处不捆绑）：GPLv3+——捆绑前需定传达方案。</string>
+    <string name="version_text">0.1（coui 2.3.0）</string>
+
+    <!-- fixture 展示标签 -->
+    <string name="label_root">Root</string>
+    <string name="label_data_avail">/data 可用</string>
+    <string name="label_cpu_mem">CPU / 内存</string>
+    <string name="label_byname_nodes">by-name 节点</string>
+    <string name="label_total">总量</string>
+    <string name="label_read_channel">读取通道</string>
+    <string name="label_status">状态</string>
+    <string name="label_disk_total">盘总量</string>
+    <string name="label_partition_count">分区数</string>
+    <string name="label_tail_free">盘尾空闲</string>
+    <string name="label_vol_tail_margin">卷内尾余量</string>
+    <string name="label_current_slot">当前槽</string>
+    <string name="manage_ntfs_done">ntfsfix 已排队（mock）</string>
+    <string name="slot_done">默认启动槽切换（mock）：</string>
+
+    <!-- 0.1 探针扩展（root 测试 / GPT 详情 / 镜像连接） -->
+    <string name="tab_status">状态</string>
+    <string name="tab_probe">探针</string>
+    <string name="tab_ops">操作</string>
+    <string name="probe_root_env">Root 环境</string>
+    <string name="probe_root">Root 探针</string>
+    <string name="probe_root_test">请求 root 授权（su -c id）</string>
+    <string name="probe_root_testing">测试中</string>
+    <string name="probe_root_hint">su 系统授权框=人闸（KernelSU/Magisk 弹窗）；本屏零自动执行。</string>
+    <string name="probe_root_untested">未测试</string>
+    <string name="probe_root_ok">root 可用（su -c id ✓）</string>
+    <string name="probe_root_denied">root 不可用</string>
+    <string name="probe_root_failed">root 测试失败</string>
+    <string name="probe_gpt">GPT 探针（root 门控）</string>
+    <string name="probe_gpt_btn">读取 GPT 详情（sgdisk --print）</string>
+    <string name="probe_gpt_need_root">先完成 root 授权测试（root 门控）。</string>
+    <string name="probe_gpt_parse_fail">GPT 解析失败（原始输出见上）</string>
+    <string name="probe_gpt_disk">盘</string>
+    <string name="probe_gpt_sector">扇区尺寸</string>
+    <string name="probe_mirror">镜像站连接测试</string>
+    <string name="probe_mirror_custom">自定义 https URL</string>
+    <string name="probe_mirror_test">测试</string>
+    <string name="probe_mirror_idle">未测试</string>
+    <string name="probe_mirror_ok">%1$d ms · HTTP %2$d</string>
+    <string name="probe_mirror_fail">%1$s</string>
+    <string name="probe_mirror_https_only">仅 https URL</string>
+    <string name="label_model">型号</string>
+    <string name="label_android">系统</string>
+    <string name="label_abi">ABI</string>
+    <string name="label_root_status">Root 状态</string>
+    <string name="label_model_truth">型号（口径真值）</string>
+    <string name="device_model_reading">Build.MODEL 读数=用户自做移植系统属性（非真值）；真值=下方口径行。</string>
+    <string name="label_live">LIVE</string>
+    <string name="partition_live_ok">Live /proc/partitions 读 OK，行数与 fixture 对账一致。</string>
+    <string name="partition_live_fallback">Live 读失败，显示 fixture（尺寸实测口径）。</string>
+    <string name="byname_degraded">by-name 枚举需 root（管理模式探针）。</string>
+    <string name="gpt_readback">GPT 读回（sgdisk）</string>
+</resources>
