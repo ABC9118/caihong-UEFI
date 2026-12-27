@@ -30,7 +30,10 @@ class PartitionGroupsTest {
 
     @Test
     fun groupRows_emptyInput_emptyOutput() {
-        assertEquals(emptyList(), PartitionGroups.groupRows(emptyList()))
+        assertEquals(
+            emptyList<PartitionGroups.RowGroup>(),
+            PartitionGroups.groupRows(emptyList()),
+        )
     }
 
     @Test
@@ -112,7 +115,7 @@ class PartitionGroupsTest {
         )
         // 尾闲吞没可用区
         assertEquals(
-            emptyList(),
+            emptyList<PartitionGroups.LineSegment>(),
             PartitionGroups.lineSegments(
                 PartitionFixture.PARTITIONS.subList(0, 1), null,
                 diskTotalSectors = 6L, tailFreeSectors = 0L,
@@ -121,7 +124,7 @@ class PartitionGroupsTest {
         // 回落形态零总尺寸
         val zero = listOf(PartitionRow(1, "sda1", 0L, "EF00", "esp", null))
         assertEquals(
-            emptyList(),
+            emptyList<PartitionGroups.LineSegment>(),
             PartitionGroups.lineSegments(zero, null, 12288L, 0L),
         )
     }
