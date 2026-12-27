@@ -196,7 +196,7 @@ private fun GlassSegmented(
             .padding(horizontal = 20.dp)
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(colors.segmentedControlBackground)
+            .background(colors.separator)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,

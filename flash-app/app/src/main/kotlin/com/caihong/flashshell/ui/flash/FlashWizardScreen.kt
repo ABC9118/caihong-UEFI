@@ -386,9 +386,9 @@ private fun NtfsConfirmRow(confirmed: Boolean, onToggle: (Boolean) -> Unit) {
                 onCheckedChange = onToggle,
             )
         },
-        showTopSeparator = false,
-        onClick = onToggle,
-    )
+            showTopSeparator = false,
+            onClick = { onToggle(!confirmed) },
+        )
 }
 
 @Composable
