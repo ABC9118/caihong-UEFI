@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.home
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -136,7 +138,7 @@ private fun HomeHeader(
                 text = reading?.model ?: stringResource(R.string.home_loading),
                 style = GlasmioTheme.typography.headlineLarge,
                 color = contentColor,
-                fontSize = (28 - collapse * 10).coerceAtLeast(18).sp,
+                fontSize = (28f - collapse * 10f).coerceAtLeast(18f).sp,
             )
             reading?.let { r ->
                 Text(
@@ -153,10 +155,13 @@ private fun HomeHeader(
             RootBadge()
         }
         IconButton(onClick = onRefresh) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
+            // foundation.Image+rememberVectorPainter（material.Icon 不在 classpath——
+            // miuix 传递不带入 material 主件，轮 30 实证；与 ShellApp 侧栏同路线）
+            Image(
+                rememberVectorPainter(Icons.Default.Refresh),
                 contentDescription = stringResource(R.string.home_refresh),
-                tint = contentColor,
+                colorFilter = ColorFilter.tint(contentColor),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -185,7 +190,7 @@ private fun AndroidCard(r: HomeReading, modifier: Modifier = Modifier) {
     val colors = LocalGlassColors.current
     GlasmioCard(modifier) {
         Column(Modifier.padding(16.dp)) {
-            CardTitle(stringResource(R.string.home_android_card), colors)
+            CardTitle(stringResource(R.string.home_device), colors)
             ReadoutRow(stringResource(R.string.label_model), r.model ?: "—", colors)
             ReadoutRow(stringResource(R.string.label_system_version), r.systemVersion ?: "—", colors)
             ReadoutRow(stringResource(R.string.label_android), "Android ${r.androidRelease}", colors)
@@ -213,7 +218,7 @@ private fun WindowsCard(r: HomeReading, modifier: Modifier = Modifier) {
     val colors = LocalGlassColors.current
     GlasmioCard(modifier) {
         Column(Modifier.padding(16.dp)) {
-            CardTitle(stringResource(R.string.home_windows_card), colors)
+            CardTitle(stringResource(R.string.home_windows_volume), colors)
             DonutView(
                 segments = r.segments,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),

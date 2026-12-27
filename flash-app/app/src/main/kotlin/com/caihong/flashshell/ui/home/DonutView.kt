@@ -68,10 +68,10 @@ internal fun groupColor(group: HomeMath.PartitionTypeGroup): Color = when (group
 @Composable
 fun DonutView(
     segments: List<DonutSegment>,
-    centerContent: @Composable (selected: DonutSegment?) -> Unit,
     modifier: Modifier = Modifier,
     ringDiameter: Dp = 180.dp,
     ringStroke: Dp = 22.dp,
+    centerContent: @Composable (selected: DonutSegment?) -> Unit,
 ) {
     val total = segments.sumOf { it.bytes }.coerceAtLeast(1L)
     var selectedIndex by remember(segments) { mutableStateOf<Int?>(null) }
