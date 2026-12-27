@@ -1,47 +1,49 @@
 package com.caihong.flashshell.ui.home
 
 import android.os.Build
-import androidx.compose.foundation.layout.Column
+import android.os.StatFs
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
+import com.caihong.flashshell.data.BuildPropSource
 import com.caihong.flashshell.data.PartitionFixture
+import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.engine.ProbeState
 import com.caihong.flashshell.ui.Screen
+import com.caihong.flashshell.ui.designsystem.StaggerItem
+import com.caihong.flashshell.ui.designsystem.pageRecorder
 import com.caihong.flashshell.ui.isWideWindow
+import com.caihong.flashshell.ui.shell.ShellTopBar
 import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardListGroup
-import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
-import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.ResponsiveGrid
-import io.github.suqi8.coui.kmp.basic.ResponsiveGridSpec
 import io.github.suqi8.coui.kmp.basic.Scaffold
-import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.SnackbarHost
-import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.rememberTopAppBarState
-import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.FileDownloads
-import io.github.suqi8.coui.kmp.icon.extended.Layers
-import io.github.suqi8.coui.kmp.icon.extended.Settings
-import io.github.suqi8.coui.kmp.icon.extended.VerticalSplit
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
-
-import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.PercentWidthType
 import io.github.suqi8.coui.kmp.utils.percentWidth
 
+/**
+ * 首页（v0.2 批 1：读数口径修正 + 状态卡迁入 + 顶栏模糊；视觉重做=批 2）。
+ *
+ * 读数口径（用户 2026-12-27 裁定）：
+ * · 型号 = ro.vendor.product.oem（原厂值，BuildPropSource live；非移植系统值 Build.MODEL）
+ * · 系统版本 = ro.build.display.id（live；非 Android 版本）
+ * · /data 可用 = StatFs live（标签=「安卓系统可用」）
+ * · GPT 口径 = sgdisk 通道（管理模式探针读回前 fixture 如实标注）
+ * · 删除：ABI/CPU/内存/by-name 节点/读取通道/Windows fixture 已用行/底部按钮栏（侧栏已有）
+ */
 @Composable
 fun HomeScreen(
     settings: com.caihong.flashshell.ui.ShellSettings,
@@ -50,29 +52,32 @@ fun HomeScreen(
     snackbarHostState: io.github.suqi8.coui.kmp.basic.SnackbarHostState,
 ) {
     val wide = isWideWindow()
-    // 宽窗走 percentWidth 居中限宽（调研文档 §2.2 布局哲学②）
+    val scrollBehavior = COUIScrollBehavior(rememberTopAppBarState())
     val cardModifier = if (wide) {
         Modifier.percentWidth(type = PercentWidthType.CardList)
     } else {
         Modifier
     }
 
+    // live 读数（remember 一次性；build.prop 世界可读零权限）
+    val props = remember { BuildPropSource.read() }
+    val model = props[BuildPropSource.KEY_OEM_MODEL]
+    val systemVersion = props[BuildPropSource.KEY_SYSTEM_VERSION]
+    val dataAvail = rememberDataAvail()
+    val tailBytes = remember { PartitionFixture.DISK_FREE_TAIL_SECTORS * PartitionFixture.SECTOR_BYTES }
+    val gptAllocated = remember { PartitionMath.formatGiB(PartitionFixture.TOTAL_BYTES - tailBytes) }
+    val gptFree = remember { PartitionMath.formatGiB(tailBytes) }
+    val diskTotal = remember { PartitionMath.formatGiB(PartitionFixture.TOTAL_BYTES) }
+
     Scaffold(
-        topBar = {
-            if (wide) {
-                SmallTopAppBar(title = stringResource(R.string.home_title))
-            } else {
-                TopAppBar(
-                    title = stringResource(R.string.home_title),
-                    largeTitle = stringResource(R.string.home_title),
-                    scrollBehavior = COUIScrollBehavior(rememberTopAppBarState()),
-                )
-            }
-        },
+        topBar = { ShellTopBar(title = stringResource(R.string.home_title), wide = wide, scrollBehavior = scrollBehavior) },
         snackbarHost = { SnackbarHost(state = snackbarHostState) },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .pageRecorder()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         ) {
             item {
@@ -81,82 +86,151 @@ fun HomeScreen(
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
             }
-
             item {
-                PreferenceCategory(title = stringResource(R.string.home_device))
-                Card(modifier = cardModifier.padding(bottom = 16.dp)) {
-                    CardListGroup {
-                        item { BasicComponent(title = stringResource(R.string.label_model), summary = "${Build.MODEL}（Build 读数）") }
-                        item { BasicComponent(title = stringResource(R.string.label_android), summary = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})") }
-                        item { BasicComponent(title = stringResource(R.string.label_abi), summary = Build.SUPPORTED_ABIS.getOrNull(0) ?: "—") }
-                        item {
-                            BasicComponent(
-                                title = stringResource(R.string.label_root_status),
-                                summary = ProbeState.rootEvidence.ifEmpty {
-                                    stringResource(R.string.probe_root_untested)
-                                },
-                            )
-                        }
-                        item { BasicComponent(title = stringResource(R.string.label_model_truth), summary = PartitionFixture.Device.MODEL) }
-                        item { BasicComponent(title = stringResource(R.string.label_data_avail), summary = PartitionFixture.Device.DATA_AVAIL) }
-                        item { BasicComponent(title = stringResource(R.string.label_cpu_mem), summary = "${PartitionFixture.Device.CPU} / ${PartitionFixture.Device.MEM}") }
-                        item { BasicComponent(title = stringResource(R.string.label_byname_nodes), summary = "${PartitionFixture.Device.BY_NAME_NODES} 个（枚举交叉验证通道）") }
-                    }
-                }
-            }
-
-            item {
-                // 型号口径（探测报告 §1.1 终裁）：Build.MODEL 读数=用户自做移植系统
-                // 属性，非硬件真值；真值=口径页写死行（上）。UI 如实双行展示。
                 TopTips(
-                    text = stringResource(R.string.device_model_reading),
-                    modifier = cardModifier.padding(bottom = 16.dp),
+                    text = stringResource(R.string.home_channel_note),
+                    modifier = Modifier.padding(bottom = 16.dp),
                 )
             }
 
+            // 状态卡（自管理模式迁入：盘级摘要 + GPT 读回）
             item {
-                PreferenceCategory(title = stringResource(R.string.home_windows_volume))
-                Card(modifier = cardModifier.padding(bottom = 16.dp)) {
-                    CardListGroup {
-                        item { BasicComponent(title = stringResource(R.string.label_total), summary = PartitionFixture.WindowsVolume.TOTAL_SUMMARY) }
-                        item { BasicComponent(title = stringResource(R.string.home_usage_summary), summary = "17.49 GB 数据 / 143.2 GB 零填（fixture）") }
-                        item { BasicComponent(title = stringResource(R.string.label_read_channel), summary = PartitionFixture.WindowsVolume.READ_CHANNEL) }
+                StaggerItem(0) {
+                    PreferenceCategory(title = stringResource(R.string.home_status))
+                    Card(modifier = cardModifier.padding(bottom = 16.dp)) {
+                        CardListGroup {
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_disk_total),
+                                    summary = PartitionFixture.Disk.TOTAL_SUMMARY,
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_partition_count),
+                                    summary = PartitionFixture.Disk.PART_COUNT_SUMMARY,
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_tail_free),
+                                    summary = PartitionFixture.Disk.TAIL_FREE_SUMMARY,
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_gpt_allocated),
+                                    summary = "$gptAllocated / $diskTotal（GPT 已分配；fixture）",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_gpt_free),
+                                    summary = "$gptFree（GPT 空闲，盘尾；fixture）",
+                                )
+                            }
+                            val gpt = ProbeState.gptSummaryText
+                            if (gpt != null) {
+                                item {
+                                    BasicComponent(
+                                        title = stringResource(R.string.gpt_readback),
+                                        summary = gpt,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
+            // 安卓信息卡
             item {
-                ResponsiveGrid(
-                    spec = ResponsiveGridSpec.Grid(childGridNumber = 2),
-                    verticalGap = 12.dp,
-                    childHeight = 96.dp,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                ) {
-                    entryTile(stringResource(R.string.home_entry_partitions), COUIIcons.VerticalSplit, onNavigate, Screen.Partition)
-                    entryTile(stringResource(R.string.home_entry_flash), COUIIcons.FileDownloads, onNavigate, Screen.Flash)
-                    entryTile(stringResource(R.string.home_entry_manage), COUIIcons.Layers, onNavigate, Screen.Manage)
-                    entryTile(stringResource(R.string.home_entry_settings), COUIIcons.Settings, onNavigate, Screen.Settings)
+                StaggerItem(1) {
+                    PreferenceCategory(title = stringResource(R.string.home_device))
+                    Card(modifier = cardModifier.padding(bottom = 16.dp)) {
+                        CardListGroup {
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_model),
+                                    summary = model ?: "—",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_system_version),
+                                    summary = systemVersion ?: "—",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_android),
+                                    summary = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_root_status),
+                                    summary = if (ProbeState.rootOk) {
+                                        stringResource(R.string.probe_root_ok)
+                                    } else {
+                                        stringResource(R.string.probe_root_denied)
+                                    },
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_data_avail),
+                                    summary = dataAvail,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Windows 卷卡（GPT 口径）
+            item {
+                StaggerItem(2) {
+                    PreferenceCategory(title = stringResource(R.string.home_windows_volume))
+                    Card(modifier = cardModifier.padding(bottom = 16.dp)) {
+                        CardListGroup {
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_esp_partition),
+                                    summary = "${PartitionMath.formatGiB(PartitionFixture.PARTITIONS[14].sizeBytes)}（GPT 已分配 = 分区大小；fixture）",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_windows_partition),
+                                    summary = "${PartitionMath.formatGiB(PartitionFixture.PARTITIONS[16].sizeBytes)}（GPT 已分配 = 分区大小；fixture）",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_gpt_allocated),
+                                    summary = "$gptAllocated / $diskTotal（fixture）",
+                                )
+                            }
+                            item {
+                                BasicComponent(
+                                    title = stringResource(R.string.label_gpt_free),
+                                    summary = "$gptFree（盘尾；fixture）",
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** /data live 可用/总量（StatFs 零权限）；读失败=「—」如实标注。 */
 @Composable
-private fun entryTile(
-    label: String,
-    icon: ImageVector,
-    onNavigate: (Screen) -> Unit,
-    target: Screen,
-) {
-    Card(
-        modifier = Modifier.padding(horizontal = 4.dp),
-        onClick = { onNavigate(target) },
-        insideMargin = PaddingValues(12.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(imageVector = icon, contentDescription = null, tint = COUITheme.colorScheme.primary)
-            Text(label, style = COUITheme.textStyles.bodyS)
-        }
-    }
+private fun rememberDataAvail(): String = remember {
+    runCatching {
+        val sf = StatFs("/data")
+        "${PartitionMath.formatGiB(sf.availableBytes)} / ${PartitionMath.formatGiB(sf.totalBytes)}"
+    }.getOrDefault("—")
 }

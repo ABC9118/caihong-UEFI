@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import io.github.suqi8.coui.kmp.basic.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,13 +19,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.ui.designsystem.pageRecorder
 import com.caihong.flashshell.ui.isWideWindow
+import com.caihong.flashshell.ui.shell.ShellTopBar
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Card
@@ -36,7 +38,6 @@ import io.github.suqi8.coui.kmp.basic.ListDetailLayout
 import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.SnackbarHost
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopAppBarSearchBar
 import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.rememberTopAppBarSearchState
@@ -46,38 +47,27 @@ import io.github.suqi8.coui.kmp.basic.topAppBarSearchResults
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
- * 分区表页（0.1：live 化）。
- * 一级通道=/proc/partitions（世界可读，零权限零 root）；by-name 枚举优雅降级；
- * GPT 类型码/名称详情=root 增强，走管理模式 GPT 探针（sgdisk 白名单命令）。
- * live 读失败→fixture 回落（尺寸实测口径，不编造）。
+ * 分区表页（v0.2 批 1：壳顶栏+页记录+二级通道；三区域重做=批 3）。
+ * 一级通道=/proc/partitions（世界可读，零权限零 root）；二级=/sys/block/sda 枚举；
+ * by-name 枚举优雅降级；GPT 类型码/名称详情=root 增强，走管理模式 GPT 探针（sgdisk 白名单命令）。
+ * 两级 live 均失败→fixture 回落（尺寸实测口径，不编造）+ 诊断计数上屏。
  */
 @Composable
-fun PartitionScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostState) {
+fun PartitionScreen(onDemo: (String) -> Unit, snackbarHostState: io.github.suqi8.coui.kmp.basic.SnackbarHostState) {
     val wide = isWideWindow()
+    val scrollBehavior = COUIScrollBehavior(rememberTopAppBarState())
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     val searchState = rememberTopAppBarSearchState(active = searching)
     var selectedIndex by rememberSaveable { mutableIntStateOf(-1) }
 
-    // live 通道 + 降级判定（≥13 行=宽松门，防 OEM 行缺失误判）
-    val liveRows = remember { LivePartitionSource.sdaPartitions() }
-    val liveOk = liveRows.size >= 13
+    // live 通道（一级→二级→fixture 回落）+ 失败诊断
+    val (liveRows, source) = remember { LivePartitionSource.sdaPartitionsWithFallback() }
+    val diag = remember { LivePartitionSource.diagnose() }
     val byName = remember { LivePartitionSource.byNameMap() }
 
-    val rows = remember(liveOk) {
-        if (liveOk) {
-            liveRows.map { p ->
-                PartitionDisplayRow(
-                    index = p.name.drop(3).toIntOrNull() ?: 0,
-                    name = p.name,
-                    sizeBytes = p.sizeBytes,
-                    typeCode = "—",
-                    byNameNode = byName?.get(p.name),
-                    note = "live /proc/partitions",
-                    live = true,
-                )
-            }
-        } else {
+    val rows = remember(source) {
+        if (source == LivePartitionSource.PartitionSource.Fixture) {
             PartitionFixture.PARTITIONS.map {
                 PartitionDisplayRow(
                     index = it.index,
@@ -87,6 +77,18 @@ fun PartitionScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostSta
                     byNameNode = it.byName,
                     note = it.note,
                     live = false,
+                )
+            }
+        } else {
+            liveRows.map { p ->
+                PartitionDisplayRow(
+                    index = p.name.drop(3).toIntOrNull() ?: 0,
+                    name = p.name,
+                    sizeBytes = p.sizeBytes,
+                    typeCode = "—",
+                    byNameNode = byName?.get(p.name),
+                    note = "live ${source.name.lowercase()}",
+                    live = true,
                 )
             }
         }
@@ -105,11 +107,12 @@ fun PartitionScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostSta
     Scaffold(
         topBar = {
             // 分区页搜索为核心能力，宽窄窗统一用可折叠大标题栏 + 栏联动搜索（规则 8）。
-            TopAppBar(
+            ShellTopBar(
                 title = stringResource(R.string.partition_title),
-                largeTitle = stringResource(R.string.partition_title),
+                wide = wide,
+                largeTitle = true,
+                scrollBehavior = scrollBehavior,
                 searchState = searchState,
-                scrollBehavior = COUIScrollBehavior(rememberTopAppBarState()),
                 bottomContent = {
                     TopAppBarSearchBar(
                         query = query,
@@ -127,11 +130,17 @@ fun PartitionScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostSta
         },
         snackbarHost = { SnackbarHost(state = snackbarHostState) },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pageRecorder()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .padding(padding),
+        ) {
             if (searchState.isContentVisible) {
                 Box(Modifier.topAppBarSearchContent(searchState)) {
                     Column(Modifier.fillMaxSize()) {
-                        sourceBadge(liveOk, byName)
+                        sourceBadge(source, diag, byName)
                         ListDetailLayout(
                             list = {
                                 LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -175,19 +184,42 @@ fun PartitionScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostSta
     }
 }
 
-/** 数据源徽标 + by-name 降级提示。 */
+/** 数据源徽标 + live 失败诊断计数 + by-name 降级提示。 */
 @Composable
-private fun sourceBadge(liveOk: Boolean, byName: Map<String, String>?) {
+private fun sourceBadge(
+    source: LivePartitionSource.PartitionSource,
+    diag: LivePartitionSource.LiveDiagnostic,
+    byName: Map<String, String>?,
+) {
     Column {
-        TopTips(
-            text = if (liveOk) {
-                stringResource(R.string.partition_live_ok)
-            } else {
-                stringResource(R.string.partition_live_fallback)
-            },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        if (liveOk && byName == null) {
+        when (source) {
+            LivePartitionSource.PartitionSource.Proc -> TopTips(
+                text = stringResource(R.string.partition_live_ok),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LivePartitionSource.PartitionSource.Sysfs -> TopTips(
+                text = stringResource(R.string.partition_live_sysfs),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LivePartitionSource.PartitionSource.Fixture -> {
+                TopTips(
+                    text = stringResource(R.string.partition_live_fallback),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                Text(
+                    text = stringResource(
+                        R.string.partition_diag,
+                        diag.procRows,
+                        diag.sysfsRows,
+                        if (diag.byNameOk) "✓" else "—",
+                    ),
+                    style = COUITheme.textStyles.bodyXS,
+                    color = COUITheme.colorScheme.labelSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (source != LivePartitionSource.PartitionSource.Fixture && byName == null) {
             TopTips(
                 text = stringResource(R.string.byname_degraded),
                 modifier = Modifier.padding(horizontal = 16.dp),

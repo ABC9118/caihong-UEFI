@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import io.github.suqi8.coui.kmp.basic.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
@@ -35,7 +35,9 @@ import com.caihong.flashshell.engine.DeviceEngine
 import com.caihong.flashshell.engine.FlashEvent
 import com.caihong.flashshell.engine.NoopDeviceEngine
 import com.caihong.flashshell.ui.ShellSettings
+import com.caihong.flashshell.ui.designsystem.pageRecorder
 import com.caihong.flashshell.ui.isWideWindow
+import com.caihong.flashshell.ui.shell.ShellTopBar
 import androidx.compose.ui.state.ToggleableState
 import com.caihong.flashshell.ui.partition.LineSeg
 import com.caihong.flashshell.ui.partition.PartitionLineView
@@ -52,14 +54,11 @@ import io.github.suqi8.coui.kmp.basic.InstallLoadProgress
 import io.github.suqi8.coui.kmp.basic.InstallLoadState
 import io.github.suqi8.coui.kmp.basic.InstallLoadStyle
 import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
-import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.basic.Scaffold
-import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.SnackbarHost
 import io.github.suqi8.coui.kmp.basic.TabRowWithContour
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
-import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.rememberTopAppBarState
 import io.github.suqi8.coui.kmp.icon.COUIIcons
@@ -68,6 +67,7 @@ import io.github.suqi8.coui.kmp.layout.DialogButtonBar
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.overlay.OverlayDialog
 import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,7 +78,7 @@ private const val SEGMENT_COUNT = 9
 private const val CONFIRM_SECONDS = 15
 
 /**
- * 刷写向导（v1 mock）：准备 → 分区 → 确认 → 执行。
+ * 刷写向导（v0.2 批 1：壳顶栏+页记录接线；新流程重做=批 4）。
  * 安全件口径（调研文档 §6）：15s 红色倒计时 + 备份勾选双闸；破坏性确认标题走 error 色槽；
  * 执行中不可取消（对话框外无取消入口）；分阶段进度（数据段百分比 / 零填段速率）。
  */
@@ -86,9 +86,10 @@ private const val CONFIRM_SECONDS = 15
 fun FlashWizardScreen(
     settings: ShellSettings,
     onDemo: (String) -> Unit,
-    snackbarHostState: SnackbarHostState,
+    snackbarHostState: io.github.suqi8.coui.kmp.basic.SnackbarHostState,
 ) {
     val wide = isWideWindow()
+    val scrollBehavior = COUIScrollBehavior(rememberTopAppBarState())
     val engine: DeviceEngine = remember { NoopDeviceEngine() }
     val scope = rememberCoroutineScope()
 
@@ -132,17 +133,7 @@ fun FlashWizardScreen(
     }
 
     Scaffold(
-        topBar = {
-            if (wide) {
-                SmallTopAppBar(title = stringResource(R.string.flash_title))
-            } else {
-                TopAppBar(
-                    title = stringResource(R.string.flash_title),
-                    largeTitle = stringResource(R.string.flash_title),
-                    scrollBehavior = COUIScrollBehavior(rememberTopAppBarState()),
-                )
-            }
-        },
+        topBar = { ShellTopBar(title = stringResource(R.string.flash_title), wide = wide, scrollBehavior = scrollBehavior) },
         snackbarHost = { SnackbarHost(state = snackbarHostState) },
         floatingToolbar = {
             if (phase == Phase.Idle) {
@@ -171,7 +162,10 @@ fun FlashWizardScreen(
     ) { padding ->
         when (phase) {
             Phase.Idle -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pageRecorder()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             ) {
                 item {
@@ -463,8 +457,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.confirmStep(onDemo: (
                         BasicComponent(
                             title = op,
                             startAction = {
-                            Icon(
-                                imageVector = COUIIcons.Ok,
+                                Icon(
+                                    imageVector = COUIIcons.Ok,
                                     contentDescription = null,
                                     tint = COUITheme.colorScheme.success,
                                     modifier = Modifier.padding(end = 16.dp),
@@ -513,6 +507,7 @@ private fun runningPhase(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pageRecorder()
             .padding(padding)
             .padding(16.dp),
     ) {
@@ -549,6 +544,7 @@ private fun donePhase(onFinish: () -> Unit, padding: PaddingValues) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pageRecorder()
             .padding(padding)
             .padding(16.dp),
     ) {

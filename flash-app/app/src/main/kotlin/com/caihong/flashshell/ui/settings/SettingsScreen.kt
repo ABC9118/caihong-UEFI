@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,22 +20,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.PartitionFixture
+import com.caihong.flashshell.ui.NavMode
 import com.caihong.flashshell.ui.ShellSettings
-import io.github.suqi8.coui.kmp.basic.BasicComponent
+import com.caihong.flashshell.ui.designsystem.EffectLayer
+import com.caihong.flashshell.ui.designsystem.pageRecorder
+import com.caihong.flashshell.ui.isWideWindow
+import com.caihong.flashshell.ui.shell.ShellTopBar
+import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.SidePaneLayout
 import io.github.suqi8.coui.kmp.basic.SidePaneLayoutDefaults
-import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.SnackbarHost
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
+import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.rememberSidePaneState
+import io.github.suqi8.coui.kmp.basic.rememberTopAppBarState
 import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
 import io.github.suqi8.coui.kmp.layout.ListDialogItem
 import io.github.suqi8.coui.kmp.overlay.OverlayDialog
@@ -52,8 +60,12 @@ private val DARK_STYLES: List<DarkStyle?> = listOf(null, DarkStyle.Enhanced, Dar
 private val MIRRORS = listOf("镜像站 A（默认）", "镜像站 B", "github.com 直连")
 
 /**
- * 设置页：SidePaneLayout 双栏（≥600dp split；窄屏 coverStyle 滑盖）。
- * 主题模式变更 → ThemeController rebuild（controller 不可变，ShellApp 层 remember key 已含）。
+ * 设置页（v0.2 批 1）：
+ * · 白块修复：SidePaneLayout pane 区原无任何背景绘制（露出 activity 窗口白底）——
+ *   壳层铺 backgroundWithCard + pane 行改 Card+CardListGroup+ArrowPreference 分组卡形态
+ *   （coui 设置纪律；裸 BasicComponent 独立行=自带底色块=白块根因之二）；
+ * · 新增：导航形态（侧栏/悬浮底栏/自动）+ 效果层（coui 模糊/关）双偏好；
+ * · SidePaneLayout 双栏（≥600dp split；窄屏 coverStyle 滑盖）。
  */
 @Composable
 fun SettingsScreen(
@@ -61,6 +73,8 @@ fun SettingsScreen(
     onDemo: (String) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
+    val wide = isWideWindow()
+    val scrollBehavior = COUIScrollBehavior(rememberTopAppBarState())
     var group by rememberSaveable { mutableIntStateOf(0) }
     var showMirrors by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -70,20 +84,38 @@ fun SettingsScreen(
 
     val paneState = rememberSidePaneState(initialOpen = true)
     val demoPrefix = stringResource(R.string.demo_action_prefix)
+    val navModeLabels = listOf(
+        stringResource(R.string.nav_mode_rail),
+        stringResource(R.string.nav_mode_floating),
+        stringResource(R.string.nav_mode_auto),
+    )
+    val effectLabels = listOf(
+        stringResource(R.string.effect_none),
+        stringResource(R.string.effect_coui_blur),
+    )
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = SidePaneLayoutDefaults.isSplitMode(maxWidth, maxHeight)
         SidePaneLayout(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(COUITheme.colorScheme.backgroundWithCard),
             state = paneState,
             coverStyle = !split,
             pane = {
-                Column(Modifier.padding(top = 16.dp)) {
-                    groupTitles().forEachIndexed { i, label ->
-                        BasicComponent(
-                            title = label,
-                            selected = group == i,
-                            onClick = { group = i },
-                        )
+                Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+                    Card(Modifier.padding(horizontal = 12.dp)) {
+                        CardListGroup {
+                            groupTitles().forEachIndexed { i, label ->
+                                item(key = "g$i") {
+                                    ArrowPreference(
+                                        title = label,
+                                        selected = group == i,
+                                        onClick = { group = i },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -91,15 +123,20 @@ fun SettingsScreen(
             Scaffold(
                 topBar = {
                     // SidePaneLayout 开关图标占内容标题行起始 72dp（coui_side_pane_layout_toolbar_margin_start）。
-                    SmallTopAppBar(
+                    ShellTopBar(
                         title = stringResource(R.string.settings_title),
+                        wide = wide,
+                        scrollBehavior = scrollBehavior,
                         navigationIcon = { Spacer(Modifier.width(72.dp)) },
                     )
                 },
                 snackbarHost = { SnackbarHost(state = snackbarHostState) },
             ) { padding ->
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pageRecorder()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 ) {
                     when (group) {
@@ -110,7 +147,7 @@ fun SettingsScreen(
                             mirrorsExpanded = showMirrors,
                             onOpenMirrors = { showMirrors = true },
                         )
-                        1 -> interfaceGroup(settings)
+                        1 -> interfaceGroup(settings, navModeLabels, effectLabels)
                         else -> aboutGroup(
                             onAbout = { showAbout = true },
                             onLicense = { showLicense = true },
@@ -232,7 +269,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.downloadGroup(
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.interfaceGroup(settings: ShellSettings) {
+private fun androidx.compose.foundation.lazy.LazyListScope.interfaceGroup(
+    settings: ShellSettings,
+    navModeLabels: List<String>,
+    effectLabels: List<String>,
+) {
     item { PreferenceCategory(title = stringResource(R.string.group_interface)) }
     item {
         Card(modifier = Modifier.padding(bottom = 16.dp)) {
@@ -271,8 +312,30 @@ private fun androidx.compose.foundation.lazy.LazyListScope.interfaceGroup(settin
                         onCheckedChange = { settings.screenOn = it },
                     )
                 }
+                item {
+                    OverlayDropdownPreference(
+                        title = stringResource(R.string.pref_nav_mode),
+                        items = navModeLabels,
+                        selectedIndex = settings.navMode.ordinal,
+                        onSelectedIndexChange = { settings.navMode = NavMode.entries[it] },
+                    )
+                }
+                item {
+                    OverlayDropdownPreference(
+                        title = stringResource(R.string.pref_effect_layer),
+                        items = effectLabels,
+                        selectedIndex = if (settings.effectLayer == EffectLayer.None) 0 else 1,
+                        onSelectedIndexChange = { settings.effectLayer = if (it == 0) EffectLayer.None else EffectLayer.CouiBlur },
+                    )
+                }
             }
         }
+    }
+    item {
+        TopTips(
+            text = stringResource(R.string.effect_layer_note),
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
     }
 }
 

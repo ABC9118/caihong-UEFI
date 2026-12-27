@@ -31,8 +31,8 @@ import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
 
-/** GitHub 端点预设（连接测试默认集；镜像站列表=用户配置，随 v1.1 下载通道批）。 */
-private val GITHUB_ENDPOINTS = listOf(
+/** GitHub 端点预设（连接测试默认集；镜像站列表=用户配置，随 v1.1 下载通道批；管理模式延迟测试复用）。 */
+val GITHUB_ENDPOINTS = listOf(
     "https://github.com",
     "https://api.github.com",
     "https://codeload.github.com",

@@ -5,7 +5,7 @@
     <!-- nav -->
     <string name="nav_home">Home</string>
     <string name="nav_partition">Partitions</string>
-    <string name="nav_flash">Flash</string>
+    <string name="nav_flash">Flash wizard</string>
     <string name="nav_manage">Manage</string>
     <string name="nav_settings">Settings</string>
 
@@ -18,16 +18,21 @@
     <string name="prev">Back</string>
     <string name="done">Done</string>
 
+    <!-- root gate (v0.2) -->
+    <string name="root_gate_title">Root required</string>
+    <string name="root_gate_summary">This app reads the device GPT (sgdisk) and will later flash images through root. Allow su when the system dialog appears — KernelSU/Magisk remembers the grant after the first allow.</string>
+    <string name="root_gate_hint">The su system dialog is the authorization gate. Without root the main screen is unreachable.</string>
+    <string name="root_gate_checking">Checking root…</string>
+    <string name="root_gate_retry">Retry detection</string>
+    <string name="root_gate_retry_testing">Testing</string>
+    <string name="root_gate_evidence">Last probe</string>
+
     <!-- home -->
     <string name="home_title">Home</string>
+    <string name="home_status">Status</string>
     <string name="home_device">Device</string>
     <string name="home_windows_volume">Windows volume</string>
-    <string name="home_entry_partitions">Partition table</string>
-    <string name="home_entry_flash">Flash wizard</string>
-    <string name="home_entry_manage">Manage mode</string>
-    <string name="home_entry_settings">Settings</string>
-    <string name="home_entry_about">About</string>
-    <string name="home_usage_summary">Used / total (fixture)</string>
+    <string name="home_channel_note">Readings: model = ro.vendor.product.oem (factory value) · system version = ro.build.display.id · Android = Build.VERSION.RELEASE · /data = live StatFs · GPT figures = sgdisk channel (fixture-labeled until read back).</string>
 
     <!-- partition -->
     <string name="partition_title">Partition table</string>
@@ -42,6 +47,12 @@
     <string name="label_byname">by-name node</string>
     <string name="label_note">Note</string>
     <string name="label_unverified_name">oem (name unverified)</string>
+    <string name="label_live">LIVE</string>
+    <string name="partition_live_ok">Live /proc/partitions read OK; rows match fixture.</string>
+    <string name="partition_live_sysfs">Live /sys/block/sda read OK (secondary channel).</string>
+    <string name="partition_live_fallback">Live read failed; showing fixture (measured sizes).</string>
+    <string name="partition_diag">proc rows %1$d · sysfs rows %2$d · by-name %3$s</string>
+    <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>
 
     <!-- flash wizard -->
     <string name="flash_title">Flash wizard</string>
@@ -84,16 +95,19 @@
 
     <!-- manage -->
     <string name="manage_title">Manage</string>
-    <string name="manage_table_summary">Table summary</string>
-    <string name="manage_windows_usage">Windows volume usage</string>
-    <string name="manage_actions">Actions</string>
+    <string name="tab_probe">Probes</string>
+    <string name="tab_ops">Actions</string>
+    <string name="manage_group_android">Android ops</string>
+    <string name="manage_group_windows">Windows ops</string>
+    <string name="manage_gpt_backup">GPT backup guide</string>
+    <string name="manage_gpt_backup_summary">Backup before any carve: gptwrite --backup (primary + backup table, 2 × 10 MiB) → verify sha256 → adb pull to PC. Restore = gptwrite --restore (root). v0.2 = read-only guide; execution ships with the flash channel.</string>
+    <string name="manage_mirror_test">Mirror latency test</string>
+    <string name="manage_mirror_test_btn">Test</string>
+    <string name="mirror_results_count">%1$d endpoints tested</string>
     <string name="manage_ntfs_fix">Repair NTFS (ntfsfix)</string>
-    <string name="manage_slot_switch">Default boot slot</string>
+    <string name="manage_9008">9008 / EDL recovery</string>
     <string name="manage_uefi_items">UEFI boot entries</string>
     <string name="manage_uefi_readonly">Read-only in v1 (no UEFI variable runtime on device; uefivarstore 0.5 MiB).</string>
-    <string name="manage_9008">9008 / EDL recovery</string>
-    <string name="manage_slot_android">Android</string>
-    <string name="manage_slot_windows">Windows</string>
     <string name="ntfs_statement">ntfsfix on a dirty volume is a recovery action, not a repair guarantee. Back up first.</string>
 
     <!-- settings -->
@@ -107,6 +121,14 @@
     <string name="pref_screen_on">Keep screen on while flashing</string>
     <string name="pref_theme_mode">Theme</string>
     <string name="pref_dark_style">Dark style</string>
+    <string name="pref_nav_mode">Navigation form</string>
+    <string name="pref_effect_layer">Effect layer</string>
+    <string name="effect_layer_note">Material blur (coui-blur) needs API 33+ runtime shaders; unsupported devices fall back to opaque automatically.</string>
+    <string name="nav_mode_rail">Sidebar</string>
+    <string name="nav_mode_floating">Floating bar</string>
+    <string name="nav_mode_auto">Auto (window-driven)</string>
+    <string name="effect_none">Off (opaque)</string>
+    <string name="effect_coui_blur">coui blur</string>
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -118,35 +140,31 @@
     <string name="about_demo">About demo mode</string>
     <string name="about_demo_text">This shell mocks every dangerous action. No root, no partition access, no network.</string>
     <string name="license_text">couui: Apache-2.0. caihong tools: BSD-2-Clause-Patent. wimlib (v1.1+ engine, not bundled here): GPLv3+ — conveyance plan required before bundling.</string>
-    <string name="version_text">0.1 (coui 2.3.0)</string>
+    <string name="version_text">0.2 (coui 2.3.0)</string>
 
-    <!-- fixture 展示标签 -->
+    <!-- labels -->
     <string name="label_root">Root</string>
-    <string name="label_data_avail">/data available</string>
-    <string name="label_cpu_mem">CPU / memory</string>
-    <string name="label_byname_nodes">by-name nodes</string>
-    <string name="label_total">Total</string>
-    <string name="label_read_channel">Read channel</string>
-    <string name="label_status">Status</string>
+    <string name="label_data_avail">Android system available (/data)</string>
+    <string name="label_model">Model</string>
+    <string name="label_system_version">System version</string>
+    <string name="label_android">Android</string>
+    <string name="label_root_status">Root status</string>
     <string name="label_disk_total">Disk total</string>
     <string name="label_partition_count">Partitions</string>
     <string name="label_tail_free">Free tail space</string>
-    <string name="label_vol_tail_margin">In-volume tail margin</string>
-    <string name="label_current_slot">Current slot</string>
-    <string name="manage_ntfs_done">ntfsfix queued (mock)</string>
-    <string name="slot_done">Default slot switch (mock): </string>
+    <string name="label_gpt_allocated">GPT allocated</string>
+    <string name="label_gpt_free">GPT free</string>
+    <string name="label_esp_partition">ESP partition</string>
+    <string name="label_windows_partition">Windows partition</string>
 
-    <!-- 0.1 探针扩展（root 测试 / GPT 详情 / 镜像连接） -->
-    <string name="tab_status">Status</string>
-    <string name="tab_probe">Probes</string>
-    <string name="tab_ops">Actions</string>
+    <!-- probes -->
     <string name="probe_root_env">Root environment</string>
     <string name="probe_root">Root probe</string>
     <string name="probe_root_test">Request root (su -c id)</string>
     <string name="probe_root_testing">Testing</string>
     <string name="probe_root_hint">The su prompt is the human gate (KernelSU/Magisk system dialog). This screen never auto-executes.</string>
     <string name="probe_root_untested">Untested</string>
-    <string name="probe_root_ok">Root available (su -c id OK)</string>
+    <string name="probe_root_ok">Root available (su -c id ✓)</string>
     <string name="probe_root_denied">Root unavailable</string>
     <string name="probe_root_failed">Root test failed</string>
     <string name="probe_gpt">GPT probe (root-gated)</string>
@@ -158,19 +176,10 @@
     <string name="probe_mirror">Mirror connectivity</string>
     <string name="probe_mirror_custom">Custom https URL</string>
     <string name="probe_mirror_test">Test</string>
+    <string name="probe_mirror_testing">Testing</string>
     <string name="probe_mirror_idle">Not tested</string>
     <string name="probe_mirror_ok">%1$d ms · HTTP %2$d</string>
     <string name="probe_mirror_fail">%1$s</string>
     <string name="probe_mirror_https_only">https URLs only</string>
-    <string name="label_model">Model</string>
-    <string name="label_android">Android</string>
-    <string name="label_abi">ABI</string>
-    <string name="label_root_status">Root status</string>
-    <string name="label_model_truth">Model (truth baseline)</string>
-    <string name="device_model_reading">Build.MODEL reading = ported system property (not truth). Truth baseline = fixture row below.</string>
-    <string name="label_live">LIVE</string>
-    <string name="partition_live_ok">Live /proc/partitions read OK; rows match fixture.</string>
-    <string name="partition_live_fallback">Live read failed; showing fixture (measured sizes).</string>
-    <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>
     <string name="gpt_readback">GPT readback (sgdisk)</string>
 </resources>
