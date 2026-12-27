@@ -104,6 +104,19 @@ name: android-build
 # （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
 # assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
 # 闭环（共十一轮：52048889287→52062424876）。
+ # 修复记录 12（v0.2 批 A 热修轮，2026-12-27，CI 轮 21：52094074677 debug+单测绿/release 审计步红 @8a2fdc2）：
+ # ①真机闪退根因实证（用户报「闪退打不开」）=上游 Glasmio 0.1.7 打包缺陷：scaffold 7 类+ui 21 类字节码
+ # 引用 SfIcon/GlasmioIconResolver（icons 模块类），两 .module 漏列 glasmio-icons 且 AAR 未重定位该类
+ # →消费者首帧 NoClassDefFoundError（壳首帧 AdaptiveNavigationScaffold→GlassBottomBar/Sidebar→SfIcon）。
+ # 修复=D2-B 修正落地：消费本地 stripped glasmio-icons 0.1.7（flash-app/repo/ 同 D4 手法；23 类 0.24MB；
+ # SF Symbols 几何 assets ~70MB sfc+Apple 美术品 res 全剔；pom/module 逐字复制中央；默认
+ # MaterialGlasmioIconResolver 以 material-icons-extended 向量兜底渲染符号名——正合 D2-B 精神，批 B 换
+ # 我方自有向量 resolver）。②体积口径（用户裁定 30MB）：release R8 minify+shrinkResources 全绿
+ # （49 tasks executed 首轮即过——glass consumer proguard.txt 自动合并生效）；ndk abiFilters arm64-v8a
+ # （glass .so 1.36MB→0.39MB；libandroidx.graphics.path.so 同过滤）；debug 件 91.56MB=未优化形态不承诺。
+ # ③轮 21 release 审计步红根因=无 signingConfig 时 AGP 9 assembleRelease 不产出 APK（ls release/ 目录
+ # 不存在，BUILD SUCCESSFUL 49 tasks 实证 R8 过）——修复=release 复用 debug 签名（Glasmio sample demo
+ # 件同范式），审计件可直接装机。轮 22 验证。
  # 修复记录 11（v0.2 批 A 闭环，2026-12-27，CI 轮 15–19：52087657300/52088024896 fail→
  # 52088503255 SUCCESS @26353b7→52089153633 fail（settings 脚本）→52089326702 SUCCESS
  # @e4d41509；12 单测+assembleDebug+artifact caihong-app-shell-debug）：批 A=coui→Glasmio

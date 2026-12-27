@@ -27,6 +27,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // CI 审计件复用 debug 签名（Glasmio sample demo 件同范式）：轮 21 实证
+            // AGP 9 无 signingConfig 时 assembleRelease 不产出 APK（ls release/ 目录
+            // 不存在，BUILD SUCCESSFUL 49 tasks=R8 全过）；签名后件可直接装机作
+            // 体积/功能口径。
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
