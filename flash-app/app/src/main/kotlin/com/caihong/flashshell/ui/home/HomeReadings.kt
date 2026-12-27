@@ -13,6 +13,9 @@ import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.engine.ProbeState
+import com.caihong.flashshell.engine.RootCommand
+import com.caihong.flashshell.engine.RootExec
+import com.caihong.flashshell.engine.RootResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -64,7 +67,7 @@ private fun assembleHomeReading(): HomeReading {
     val allocated = PartitionFixture.TOTAL_BYTES - tailFree
     val byIndex = PartitionFixture.PARTITIONS.associateBy { it.index }
     return HomeReading(
-        model = BuildPropSource.oemModel(),
+        model = rootOemModel() ?: BuildPropSource.oemModel(),
         systemVersion = BuildPropSource.systemVersionId(),
         androidRelease = android.os.Build.VERSION.RELEASE,
         dataAvailBytes = dataStat?.availableBytes,
@@ -81,6 +84,16 @@ private fun assembleHomeReading(): HomeReading {
         channel = channel,
         diag = LivePartitionSource.diagnose(),
     )
+}
+
+/**
+ * OEM 型号码 root 通道补读（真机实证口径）：app 进程属性区 ro.vendor.product.oem
+ * 不可见（run-as getprop 返回空，shell 视角=OPD2404），root shell getprop 是唯一
+ * 权威路径；root 通道失败/空→回落 BuildPropSource 属性反射，再回落 null（UI 如实「—」）。
+ */
+private fun rootOemModel(): String? = when (val r = RootExec.run(RootCommand.GetpropOem)) {
+    is RootResult.Ok -> r.stdout.trim().takeIf { it.isNotBlank() && it != "null" }
+    else -> null
 }
 
 /** 盘总量格式化（首页卡与 donut 中心共用口径）。 */
