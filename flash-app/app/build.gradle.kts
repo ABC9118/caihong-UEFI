@@ -13,13 +13,20 @@ android {
         // D1 裁定：minSdk 29→31（Glasmio 硬下限；root 生态主流 API 31+）。
         minSdk = 31
         targetSdk = 35
+        // 体积口径（用户裁定 30MB）：平板 arm64 单 ABI——glass 原生 .so 四 ABI→一 ABI
+        // （1.36MB→0.39MB）；debug 诊断件同口径。
+        ndk { abiFilters.add("arm64-v8a") }
         versionCode = 2
         versionName = "0.2"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 30MB 口径（用户裁定）：R8 全树剪枝 + 资源收缩。debug 诊断件为未优化
+            // 形态不承诺体积；release 体积实证随 CI assembleRelease 步（size 审计）。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
     compileOptions {
@@ -42,6 +49,15 @@ dependencies {
     // 不再钉 1.11.1（批 1 钉是为对齐 coui 编译基线，coui 已撤）。
     implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7")
     implementation("io.github.neoruaa.glasmio:glasmio-preference:0.1.7")
+    // D2-B 修正（批 A 真机闪退根因）：上游 0.1.7 打包缺陷——scaffold 7 类+ui 21 类
+    // 字节码引用 SfIcon/GlasmioIconResolver（icons 模块类），但两 .module 依赖面漏列
+    // glasmio-icons、AAR 也未重定位该类 → 消费者运行期首帧 NoClassDefFoundError
+    // （壳首帧 AdaptiveNavigationScaffold→GlassBottomBar/Sidebar→SfIcon 命中）。
+    // 处置=消费本地 stripped glasmio-icons（repo/ 首位同坐标本地件）：仅 23 个类
+    // （0.24MB），SF Symbols 几何 assets（70MB 级 sfc）与 Apple 美术品 res 全剔；
+    // 默认 MaterialGlasmioIconResolver 以 material-icons-extended 向量兜底渲染符号名
+    // （上游注释：无需捆绑字体即可解析符号名）——正合 D2-B 精神，批 B 换我方自有向量 resolver。
+    implementation("io.github.neoruaa.glasmio:glasmio-icons:0.1.7")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
 
     implementation("androidx.activity:activity-compose:1.13.1")

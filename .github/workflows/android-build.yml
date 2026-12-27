@@ -197,6 +197,14 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew --no-daemon assembleDebug
 
+      # 批 A 热修补丁（2026-12-27）：release 体积口径审计——R8 全树剪枝+资源收缩+
+      # arm64 单 ABI（用户裁定 30MB 目标）；未签名件仅作 size 审计（装机口径=debug 件）。
+      - name: Assemble release APK (R8 shrink + ABI filter, size audit)
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          ls -la flash-app/app/build/outputs/apk/release/
+          du -m flash-app/app/build/outputs/apk/release/*.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: caihong-app-shell-debug
