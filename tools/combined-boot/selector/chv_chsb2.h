@@ -21,6 +21,8 @@
  * 读者语义（定案 §2.1 / SunUEFI NEXTv1 同形）：读不消费；消费是写者的
  * 独立操作（bootswitch/CaiHongSetDefault/菜单动作条目）。撕裂/半写/
  * 垃圾/CRC 失败一律 NONE。纯 C 无库调用，host 可测（test_main.c）。
+ * 页指针全程 volatile 限定（请求页直读纪律=v11 读者同口径；MMU-off
+ * byte-wise，-mstrict-align）。
  *
  * SPDX 与上游无关，本工程原创（协议语义参照 SunUEFI NEXTv1 BSD 设计自行实现）。
  */
@@ -57,6 +59,6 @@ uint32_t ChvCrc32(const uint8_t *p, uint32_t n);
  * 返回 CHV_PAGE_NONE / CHV_PAGE_V1 / CHV_PAGE_V2。
  * 无写、无分配、无硬件访问（host 可测）。
  */
-unsigned ChvReadRequestPage(const uint8_t *page, ChvPageReq *out);
+unsigned ChvReadRequestPage(volatile const uint8_t *page, ChvPageReq *out);
 
 #endif /* CHV_CHSB2_H */

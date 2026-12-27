@@ -12,6 +12,7 @@
  *     直通）> sunuefi.boot=uefi（强制 UEFI）> 无（NONE，走请求页语义）。
  */
 #include "chv_fdt.h"
+#include <stddef.h>   /* freestanding NULL（CI 独立 TU 编译门 round 1 修复） */
 
 static uint32_t Be32(const uint8_t *p)
 {

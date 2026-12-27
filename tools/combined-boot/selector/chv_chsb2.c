@@ -4,17 +4,20 @@
  *
  * caihong 合体 BOOT 选择器 v7 —— CHSB2 请求页协议读者（GUI 批，2026-12-26）。
  * 规格与许可纪律见 chv_chsb2.h。字节读取全部 byte-wise（MMU-off 对齐纪律，
- * -mstrict-align；SunUEFI 对齐血案 ESR=0x96000021 同类防范）。
+ * -mstrict-align；SunUEFI 对齐血案 ESR=0x96000021 同类防范）；页指针
+ * volatile 限定全程保持（签名链 Rd32/Rd64/ValidV2/ValidV1/读者同口径，
+ * 与 bootselect.c 调用站 v11 volatile cast 对齐——CI 编译门 round 1 修复）。
  */
 #include "chv_chsb2.h"
+#include <stddef.h>   /* freestanding NULL（CI 独立 TU 编译门 round 1 修复） */
 
-static uint32_t Rd32(const uint8_t *p)
+static uint32_t Rd32(volatile const uint8_t *p)
 {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
          ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static uint64_t Rd64(const uint8_t *p)
+static uint64_t Rd64(volatile const uint8_t *p)
 {
   return (uint64_t)Rd32(p) | ((uint64_t)Rd32(p + 4) << 32);
 }
@@ -31,7 +34,7 @@ uint32_t ChvCrc32(const uint8_t *p, uint32_t n)
 }
 
 /* v2 记录有效性：字段界 + CRC（[40,44) 归零）+ reserved 零 + 防回退。 */
-static int ValidV2(const uint8_t *p)
+static int ValidV2(volatile const uint8_t *p)
 {
   if (Rd32(p + 0) != CHV_MAGIC || Rd32(p + 4) != CHV_VER2 ||
       Rd32(p + 8) != CHV_REC_BYTES)
@@ -54,7 +57,7 @@ static int ValidV2(const uint8_t *p)
 }
 
 /* v1 记录（CHSB：magic/target/@4/~target/@8/seq u32/@12，余零）。 */
-static int ValidV1(const uint8_t *p)
+static int ValidV1(volatile const uint8_t *p)
 {
   if (Rd32(p + 0) != CHV_MAGIC)
     return 0;
@@ -66,7 +69,7 @@ static int ValidV1(const uint8_t *p)
   return 1;
 }
 
-unsigned ChvReadRequestPage(const uint8_t *page, ChvPageReq *out)
+unsigned ChvReadRequestPage(volatile const uint8_t *page, ChvPageReq *out)
 {
   if (out != NULL) {
     out->Target = CHV_TARGET_NONE;

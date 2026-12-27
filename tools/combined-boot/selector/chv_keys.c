@@ -7,6 +7,9 @@
  * 调用点从 bootselect.c 内联改为 ChvKeys* API（picker 与逃逸窗共用）。
  */
 #include "chv_keys.h"
+#include <stddef.h>   /* freestanding NULL（CI 独立 TU 编译门 round 1 修复；
+                       * 本件含无条件 mrs asm = 宿主语法门排除件，盲区由文本
+                       * 审查+CI 编译门背书） */
 
 #define ARB_CORE       0x0C400000ULL
 #define ARB_CFG        0x0C42D000ULL
