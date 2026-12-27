@@ -1,17 +1,21 @@
 #!/bin/sh
 # 合体 C 件黄金回归（C 版 vs 主仓 Python packer，默认口径双跑 + 负测试）。
 # 用法: sh run_golden.sh <repo_root> <c_binary>
-#   repo_root = caihong-UEFI 检出根（主仓 combine_caihong_boot.py = v1 口径，
-#               无 --protocol 参数；请求页默认=选择器 v11 读者自洽的三字段 v1 布局）
-#   c_binary  = 已编译的 combine-caihong-boot（原生 x86_64，默认 --protocol chsb1）
-# 对账口径：两端均不传 --protocol（各自默认=同口径 v1/chsb1），显式 --seq $SEQ
+#   repo_root = caihong-UEFI 检出根（主仓 combine_caihong_boot.py = CHSB2 默认
+#               口径（#138 GUI 融合批 apply 后）；请求页默认=选择器 v7-FUSED
+#               协议感知读者同口径的 v2 64B 记录）
+#   c_binary  = 已编译的 combine-caihong-boot（原生 x86_64，默认 --protocol chsb2）
+# 对账口径：两端均不传 --protocol（各自默认=同口径 CHSB2 v2 记录）；显式 --seq $SEQ
 #           保证双轨确定性（C 默认 seq=time() 与 Python 同口径，显式值消除时钟差）。
-# 环境：bash（CI ubuntu-24.04 / Git Bash）。Windows PowerShell 宿主用
+# 环境：bash（CI ubuntu-24.04 / Git Bash）。Windows 宿主用
 #       gen_combined_ctool.py（等价门，自包含可移植）。
 # NET-C3 返工：fixture/双跑产物/负测试临时件全部落系统 temp（mktemp -d + trap），
 #             不在仓内写目录。
 # 批 #147 更新：默认口径对齐选择器 v11 读者（v1/chsb1 三字段）；chsb2 对照件能力
 #             由 gen P3 组（对 #138 staged packer 显式 chsb2）在 apply 前门背书。
+# 批 #150 融合连锁：默认口径 chsb1→chsb2（packer 补丁 03 + 选择器 v7-FUSED 读者
+#             + C 件默认翻转同批原子到位，过渡窗口为零）；v1 对照件能力由
+#             gen P3b（显式 --protocol chsb1 vs 主仓 py apply 前 v1 默认）背书。
 set -e
 REPO="$1"
 C="$2"

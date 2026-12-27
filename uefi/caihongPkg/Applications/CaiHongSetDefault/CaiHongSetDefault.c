@@ -3,7 +3,8 @@
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
-  caihong 默认系统设置薄应用（R3 菜单线，批 #102，2026-12-24）。
+  caihong 默认系统设置薄应用（R3 菜单线，批 #102，2026-12-24；
+  CHSB2 协议升级，GUI 批，2026-12-26）。
 
   定位：FV 驻留 UEFI 应用（UEFI_APPLICATION），经 Boot#### 动作型
   条目（CATEGORY_APP）从 BDS 菜单启动——不在默认自动启动序列。
@@ -23,12 +24,13 @@
        Gate B 合体特征：code1（Image+0x08）为 B/BL 且跳转目标
          落合体布局区 [0x2400000, kernel_size)——原厂 code1 目标
          stext +0x1C3AFC4 落区外，判别原厂/合体；
-       Gate C 页：CHSB magic + target/~target 自洽 → 可写；
-         或全零 + Gate B 通过（合体未初始化页）→ 可写；
+       Gate C 页：CHSB2 v2 记录全检通过 / CHSB v1 兼容记录通过 /
+         全零（+ Gate B 通过，合体未初始化页）→ 可写；
          其他（垃圾/半写/原厂 ramdisk 字节）→ 拒绝该分区；
-       写：magic/target/~target/seq++（bootswitch.ps1 同款），
-         只写 4 KiB（扇区 73608 起），RMW 按 BlockIo 块粒度；
-       校验：回读逐字节比对。
+       写：CHSB2 v2 记录（magic/ver=2/size=64/target/seq++/
+         generation 保留或全零/crc32/reserved 零），只写 4 KiB
+         （扇区 73608 起），RMW 按 BlockIo 块粒度；
+       校验：回读整页逐字节比对。
     4. 收尾：全部找到的分区都写验证通过 → Print + 3s + 暖重置
        （走原厂 ABL 路径，选择器消费新页）；任一拒绝/失败/零写入
        → Print 原因 + 10s + Shutdown（确定态）。
@@ -37,6 +39,14 @@
   经我方全开源栈 CaiHongUfsHc→UfsPassThru→ScsiDisk→BlockIo。
   GPT 解析/门控纪律参照 tools/combined-boot/windows/bootswitch.ps1
   （自研，双证一致），不复制其代码。
+
+  CHSB2 协议（定案 §2.1 R2 升级 = SunUEFI NEXTv1 语义单页形态）：
+  v2 记录 64B = magic 'CHSB'/ver=2/size=64/target/seq u64/
+  generation[16]（FD sha256 前 16 字节；本应用保留现有页 generation，
+  未绑定页写全零）/crc32（[40,44) 归零整记录）/reserved[20] 零。
+  v1 页（magic/target/~target/seq u32）读者兼容映射；任何写者写出
+  即升级 v2。过渡语义：仓库现态 v6 选择器读 v2 页 = 安全回落
+  Android（不变砖；GUI 批 B 读者闭合后正常消费）。
 
   并发注意：本应用不经 DXE 派发（Boot#### 启动），BDS 期运行；
   UFS doorbell write guard（G7）当前未启用——bring-up 需写，
@@ -84,6 +94,116 @@ STATIC UINT64 ChReadU64Le (IN CONST UINT8 *p)
 {
   return (UINT64)p[0] | ((UINT64)p[1] << 8) | ((UINT64)p[2] << 16) | ((UINT64)p[3] << 24) |
          ((UINT64)p[4] << 32) | ((UINT64)p[5] << 40) | ((UINT64)p[6] << 48) | ((UINT64)p[7] << 56);
+}
+
+/**
+  IEEE CRC32（reflected，与 packer/bootswitch/选择器读者同式）。
+**/
+STATIC UINT32 ChCrc32 (IN CONST UINT8 *p, IN UINTN n)
+{
+  UINT32 Crc = 0xFFFFFFFFu;
+  for (UINTN i = 0; i < n; ++i) {
+    Crc ^= p[i];
+    for (UINTN b = 0; b < 8; ++b) {
+      Crc = (Crc >> 1) ^ (0xEDB88320u & (0u - (Crc & 1u)));
+    }
+  }
+  return ~Crc;
+}
+
+/**
+  请求页解析（CHSB2 仲裁 + v1 兼容）。
+  返回 0=NONE（无效/垃圾/全零）/1=v1/2=v2；Seq/Generation 仅有效态填充
+  （v1 generation 全零 = 未绑定）。Target 不输出（写者不消费当前 target）。
+**/
+STATIC UINT8 ChParsePage (
+  IN  CONST UINT8 *Page,
+  OUT UINT64    *Seq,
+  OUT UINT8     Generation[CH_COMBINED_GEN_BYTES]
+  )
+{
+  UINT32 Ver, Size, Tgt, CrcStored, CrcCalc;
+  UINT64 Seq64;
+  BOOLEAN V2Ok;
+
+  *Seq = 0;
+  ZeroMem (Generation, CH_COMBINED_GEN_BYTES);
+
+  if (ChReadU32Le (Page + 0) != CH_COMBINED_REQ_MAGIC) {
+    return 0;
+  }
+
+  /* v2 全检：字段界 + target 界 + reserved 零 + CRC + seq 防回退 */
+  Ver  = ChReadU32Le (Page + 4);
+  Size = ChReadU32Le (Page + 8);
+  Tgt  = ChReadU32Le (Page + 12);
+  Seq64 = ChReadU64Le (Page + 16);
+  V2Ok = (Ver == CH_COMBINED_REQ_VER2) &&
+         (Size == CH_COMBINED_REQ_REC_SIZE) &&
+         (Tgt == CH_COMBINED_TARGET_ANDROID || Tgt == CH_COMBINED_TARGET_UEFI);
+  if (V2Ok) {
+    for (UINTN i = CH_COMBINED_REQ_CRC_OFF + 4; i < CH_COMBINED_REQ_REC_SIZE; ++i) {
+      if (Page[i] != 0) {
+        V2Ok = FALSE;
+        break;
+      }
+    }
+  }
+  if (V2Ok) {
+    UINT8 Rec[CH_COMBINED_REQ_REC_SIZE];
+    CopyMem (Rec, Page, CH_COMBINED_REQ_REC_SIZE);
+    ZeroMem (Rec + CH_COMBINED_REQ_CRC_OFF, 4);
+    CrcStored = ChReadU32Le (Page + CH_COMBINED_REQ_CRC_OFF);
+    CrcCalc = ChCrc32 (Rec, CH_COMBINED_REQ_REC_SIZE);
+    if (CrcCalc != CrcStored) {
+      V2Ok = FALSE;
+    }
+  }
+  if (V2Ok && Seq64 == 0 && Tgt != CH_COMBINED_TARGET_ANDROID) {
+    V2Ok = FALSE;   /* seq=0 仅允许 target=0（防回退） */
+  }
+  if (V2Ok) {
+    *Seq = Seq64;
+    CopyMem (Generation, Page + 24, CH_COMBINED_GEN_BYTES);
+    return 2;
+  }
+
+  /* v1 兼容（magic/target/~target/seq u32） */
+  Tgt = ChReadU32Le (Page + 4);
+  if ((Tgt == CH_COMBINED_TARGET_ANDROID || Tgt == CH_COMBINED_TARGET_UEFI) &&
+      (ChReadU32Le (Page + 8) == (Tgt ^ 0xFFFFFFFFu))) {
+    *Seq = ChReadU32Le (Page + 12);
+    return 1;
+  }
+  return 0;
+}
+
+/**
+  构造 CHSB2 v2 页（64B 记录 + 零填充）。Generation=NULL = 全零（未绑定）。
+**/
+STATIC VOID ChBuildPageV2 (
+  IN  UINT8   Target,
+  IN  UINT64  Seq,
+  IN  CONST UINT8 *Generation,
+  OUT UINT8   Page[CH_COMBINED_REQ_SIZE]
+  )
+{
+  UINT32 V;
+  UINT8  Rec[CH_COMBINED_REQ_REC_SIZE];
+
+  ZeroMem (Page, CH_COMBINED_REQ_SIZE);
+  V = CH_COMBINED_REQ_MAGIC;      CopyMem (Page + 0, &V, 4);
+  V = CH_COMBINED_REQ_VER2;       CopyMem (Page + 4, &V, 4);
+  V = CH_COMBINED_REQ_REC_SIZE;   CopyMem (Page + 8, &V, 4);
+  V = (UINT32)Target;             CopyMem (Page + 12, &V, 4);
+  CopyMem (Page + 16, &Seq, sizeof (Seq));
+  if (Generation != NULL) {
+    CopyMem (Page + 24, Generation, CH_COMBINED_GEN_BYTES);
+  }
+  CopyMem (Rec, Page, CH_COMBINED_REQ_REC_SIZE);
+  ZeroMem (Rec + CH_COMBINED_REQ_CRC_OFF, 4);   /* CRC 域按零计算 */
+  V = ChCrc32 (Rec, CH_COMBINED_REQ_REC_SIZE);
+  CopyMem (Page + CH_COMBINED_REQ_CRC_OFF, &V, 4);
 }
 
 /**
@@ -374,11 +494,13 @@ STATIC EFI_STATUS ChWriteRequestPage (IN CH_BOOT_PART *Part, IN UINT8 Target)
   EFI_BLOCK_IO_PROTOCOL *Blk = NULL;
   UINT8 Page[CH_COMBINED_REQ_SIZE];
   UINT8 Verify[CH_COMBINED_REQ_SIZE];
-  UINT32 Magic, Tgt, Inv, Seq;
   BOOLEAN ValidPage, ZeroPage, Writable;
   UINT8  NewPage[CH_COMBINED_REQ_SIZE];
-  UINT32 NewSeq;
+  UINT64 NewSeq;
   UINT8  Code1[4];
+  UINT8  CurGen[CH_COMBINED_GEN_BYTES];
+  UINT8  Parsed;
+  UINT64 CurSeq;
   INT32  Off;
   UINT64 TargetRel;
   UINT8  Sig[8];
@@ -386,52 +508,54 @@ STATIC EFI_STATUS ChWriteRequestPage (IN CH_BOOT_PART *Part, IN UINT8 Target)
   // Gate D 尺寸
   if ((Part->LastLBA - Part->FirstLBA + 1) * 512 <
       (UINT64)CH_COMBINED_KERNEL_SIZE + CH_COMBINED_REQ_SIZE) {
-    Print (L"CH SetDefault: %s too small for combined image - skipped\n", Part->Name);
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: gate D size fail (slot too small)\n"));
+  Print (L"CH SetDefault: %s too small for combined image - skipped\n", Part->Name);
     return EFI_UNSUPPORTED;
   }
 
   Status = gBS->HandleProtocol (Part->DiskHandle, &gEfiBlockIoProtocolGuid, (VOID **)&Blk);
   if (EFI_ERROR (Status) || Blk->Media == NULL) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: BlockIo handle fail %r\n", Status));
     return Status;
   }
 
   // Gate A：boot image 头 magic
   if (EFI_ERROR (ChReadBytes (Blk, Part->FirstLBA * 512, 8, Sig)) ||
       CompareMem (Sig, CH_COMBINED_BOOT_MAGIC, 8) != 0) {
-    Print (L"CH SetDefault: %s not a boot image (ANDROID! missing) - skipped\n", Part->Name);
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: gate A ANDROID! magic fail\n"));
+  Print (L"CH SetDefault: %s not a boot image (ANDROID! missing) - skipped\n", Part->Name);
     return EFI_UNSUPPORTED;
   }
 
   // Gate B：code1 = B/BL 且目标落合体布局区（原厂 code1 → stext 落区外）
   if (EFI_ERROR (ChReadBytes (Blk, Part->FirstLBA * 512 + CH_COMBINED_KERNEL_DATA_OFF + CH_COMBINED_CODE1_OFF, 4, Code1))) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: gate B code1 read fail\n"));
     return EFI_DEVICE_ERROR;
   }
   {
     UINT32 W = ChReadU32Le (Code1);
     if ((W & 0xFC000000u) != 0x14000000u && (W & 0xFC000000u) != 0x94000000u) {
+      DEBUG ((DEBUG_ERROR, "CHSetDefault: gate B code1 not B/BL (stock?)\n"));
       Print (L"CH SetDefault: %s code1 not B/BL (stock image?) - skipped\n", Part->Name);
       return EFI_UNSUPPORTED;
     }
     Off = (INT32)((W & 0x03FFFFFFu) << 2);   // imm26<<2，符号扩展经 INT32
     TargetRel = (UINT64)((INT64)0x100C + Off);   // PC = code1 地址 + 4
     if (TargetRel < CH_COMBINED_ZONE_BASE || TargetRel >= CH_COMBINED_KERNEL_SIZE) {
+      DEBUG ((DEBUG_ERROR, "CHSetDefault: gate B code1 target 0x%lx outside zone\n", (UINT64)TargetRel));
       Print (L"CH SetDefault: %s code1 target 0x%lx outside combined zone - skipped\n", Part->Name, (UINT64)TargetRel);
       return EFI_UNSUPPORTED;
     }
   }
 
-  // Gate C：请求页现状
+  // Gate C：请求页现状（CHSB2 v2 全检 / v1 兼容 / 全零+合体特征）
   if (EFI_ERROR (ChReadBytes (Blk, Part->FirstLBA * 512 + (UINT64)CH_COMBINED_REQ_LBA * 512,
                               CH_COMBINED_REQ_SIZE, Page))) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: gate C page read fail\n"));
     return EFI_DEVICE_ERROR;
   }
-  Magic = ChReadU32Le (Page + 0);
-  Tgt   = ChReadU32Le (Page + 4);
-  Inv   = ChReadU32Le (Page + 8);
-  Seq   = ChReadU32Le (Page + 12);
-  ValidPage = (Magic == CH_COMBINED_REQ_MAGIC) &&
-              (Tgt == CH_COMBINED_TARGET_ANDROID || Tgt == CH_COMBINED_TARGET_UEFI) &&
-              (Inv == (Tgt ^ 0xFFFFFFFFu));
+  Parsed = ChParsePage (Page, &CurSeq, CurGen);
+  ValidPage = (Parsed != 0);
   {
     UINT8 ZeroProbe[16];
     UINTN zi;
@@ -443,39 +567,39 @@ STATIC EFI_STATUS ChWriteRequestPage (IN CH_BOOT_PART *Part, IN UINT8 Target)
   }
   Writable = ValidPage || ZeroPage;   // ZeroPage + Gate B 通过 = 合体未初始化页
   if (!Writable) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: gate C page invalid/garbage - refused\n"));
     Print (L"CH SetDefault: %s request page invalid/garbage - refused (selector fallback-to-Android semantics preserved)\n", Part->Name);
     return EFI_UNSUPPORTED;
   }
 
-  // 构造新页（seq 递增；无效页 seq=1）
-  ZeroMem (NewPage, sizeof (NewPage));
-  NewSeq = ValidPage ? ((Seq + 1) & CH_COMBINED_SEQ_MASK) : 1u;
-  {
-    UINT32 V;
-    V = CH_COMBINED_REQ_MAGIC; CopyMem (NewPage + 0, &V, 4);
-    V = (UINT32)Target;          CopyMem (NewPage + 4, &V, 4);
-    V = (UINT32)(Target ^ 0xFFFFFFFFu); CopyMem (NewPage + 8, &V, 4);
-    V = NewSeq;                  CopyMem (NewPage + 12, &V, 4);
-  }
+  // 构造新页（CHSB2 v2：seq 递增；无效页 seq=1；generation 保留/未绑定零）
+  NewSeq = ValidPage ? ((CurSeq + 1) & CH_COMBINED_SEQ2_MASK) : 1ull;
+  ChBuildPageV2 (Target, NewSeq, (Parsed == 2) ? CurGen : NULL, NewPage);
 
   // 写（只动 4 KiB）+ 回读校验
   Status = ChWriteBytes (Blk, Part->FirstLBA * 512 + (UINT64)CH_COMBINED_REQ_LBA * 512,
                          CH_COMBINED_REQ_SIZE, NewPage);
   if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: write failed %r\n", Status));
     Print (L"CH SetDefault: %s write failed %r\n", Part->Name, Status);
     return Status;
   }
   if (EFI_ERROR (ChReadBytes (Blk, Part->FirstLBA * 512 + (UINT64)CH_COMBINED_REQ_LBA * 512,
                               CH_COMBINED_REQ_SIZE, Verify))) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: readback read failed\n"));
     Print (L"CH SetDefault: %s readback failed\n", Part->Name);
     return EFI_DEVICE_ERROR;
   }
   if (CompareMem (Verify, NewPage, CH_COMBINED_REQ_SIZE) != 0) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: readback mismatch - NOT confirmed\n"));
     Print (L"CH SetDefault: %s readback mismatch - NOT confirmed\n", Part->Name);
     return EFI_DEVICE_ERROR;
   }
 
-  Print (L"CH SetDefault: %s page written (target=%d seq=%u)\n", Part->Name, (UINTN)Target, NewSeq);
+  DEBUG ((DEBUG_ERROR, "CHSetDefault: page written target=%d seq=%llu proto=%d\n",
+          (UINTN)Target, NewSeq, (UINTN)Parsed));
+  Print (L"CH SetDefault: %s page written (CHSB2 target=%d seq=%llu proto=%d)\n",
+         Part->Name, (UINTN)Target, NewSeq, (UINTN)Parsed);
   return EFI_SUCCESS;
 }
 
@@ -497,16 +621,20 @@ CaiHongSetDefaultEntry (
   UINT8         Target = 0xFF;
 
   (VOID)ImageHandle; (VOID)SystemTable;
+  DEBUG ((DEBUG_ERROR, "CHSetDefault: entry (M4 carrier, BDS context)\n"));
 
   Print (L"CH SetDefault: identifying boot option...\n");
   if (!ChFindOwnBootOption (&Target)) {
-    Print (L"CH SetDefault: boot option or OptionalData invalid - refuse to write\n");
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: identify failed (boot option/OptionalData invalid) - refuse\n"));
+  Print (L"CH SetDefault: boot option or OptionalData invalid - refuse to write\n");
     goto Refuse;
   }
-  Print (L"CH SetDefault: target=%d (CHSB request page, both slots)\n", (UINTN)Target);
+  Print (L"CH SetDefault: target=%d (CHSB2 request page, both slots)\n", (UINTN)Target);
+  DEBUG ((DEBUG_ERROR, "CHSetDefault: identified target=%d\n", (UINTN)Target));
 
   Status = ChLocateBootParts (Parts, &PartCount);
   if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: GPT locate failed %r - refuse\n", Status));
     Print (L"CH SetDefault: no boot_a/boot_b GPT partitions found (%r) - refuse\n", Status);
     goto Refuse;
   }
@@ -518,19 +646,24 @@ CaiHongSetDefaultEntry (
     }
   }
 
+  DEBUG ((DEBUG_ERROR, "CHSetDefault: %d slot(s) found, %d written\n", (UINTN)Found, (UINTN)Ok));
   if (Ok == Found && Found > 0) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: all slots verified, warm reset now\n"));
     Print (L"CH SetDefault: %d slot(s) updated; warm reset (ABL path, selector consumes new page)\n", Ok);
     gBS->Stall (3000000);
     gRT->ResetSystem (EfiResetWarm, EFI_SUCCESS, 0, NULL);
     CpuDeadLoop ();
   }
   if (Ok > 0) {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: partial write %d/%d - shutdown (split-brain guard)\n", (UINTN)Ok, (UINTN)Found));
     Print (L"CH SetDefault: partial write (%d/%d) - shutdown to avoid split-brain\n", Ok, Found);
   } else {
+    DEBUG ((DEBUG_ERROR, "CHSetDefault: no page written - device unchanged\n"));
     Print (L"CH SetDefault: no page written - device unchanged\n");
   }
 
 Refuse:
+  DEBUG ((DEBUG_ERROR, "CHSetDefault: refuse path, shutdown in 10s\n"));
   gBS->Stall (10000000);
   gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL);
   CpuDeadLoop ();

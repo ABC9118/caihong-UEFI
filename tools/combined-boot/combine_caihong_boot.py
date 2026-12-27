@@ -15,7 +15,10 @@
     krel PAGE             原厂 arm64 Image（kernel_size 字节，原样）
     ...                   原厂 AVB vbmeta blob + 157 MiB 零填充 + 末尾 64B AVBf
 
-    PAGE+span+0x00000     请求页（4 KiB）：u32 magic / u32 target / u32 ~target / u32 seq
+    PAGE+span+0x00000     请求页（4 KiB）：CHSB2 v2 记录 64B
+                          （magic 'CHSB'/ver=2/size=64/target/seq u64/
+                           generation[16]=FD sha256 前 16 字节/crc32/reserved 零），
+                          余零；--protocol chsb1 可产 v1 差异对照件
     PAGE+span+0x10000     选择器槽（64 KiB，M2 的外部选择器；M1b 留零）
     PAGE+span+0x20000     Mu BootShim（112 B，位置无关，头里带 FD_BASE/FD_SIZE）
     PAGE+span+0x20000+shim 我们的 SILICIUM_UEFI.fd（4 MiB，原始非压缩）
@@ -28,6 +31,13 @@
     append   M1 仅追加载荷 + 放大 kernel_size，code1 不跳 → Android 行为零改变
     uefi     M1b code1 直接跳 BootShim → 恒定进 UEFI（免电脑验证 FD 位置可用性）
     request  M2  code1 跳外部选择器（--selector），选择器读请求页决定 Android/UEFI
+
+CHSB2 请求页协议（GUI 批 2026-12-26；定案 §2.1 R2 升级 = SunUEFI NEXTv1
+语义单页形态）：v2 记录 64B + 双写者纪律（packer 构建期写 generation=
+FD sha256[:16]/seq=1；bootswitch.ps1 与 CaiHongSetDefault 为 on-device
+写者，保留 generation、seq++）。v1 兼容：仓库现态 v6 选择器读 v2 页的
+[4]=2 落到非法 target → 安全回落 Android（不变砖；过渡语义已在
+GUI 批 staging README 披露，推荐 A+B 合批应用）。
 
 指令编码：本文件只使用已用真机 Mu BootShim 逐位对齐验证过的编码
 （B / B.cond / MOVZ / SUBS / BR / LDP / STP）。ADR、LDR-literal 的域位置
@@ -44,11 +54,16 @@ import os
 import struct
 import sys
 import time
+import zlib
 
 PAGE = 4096
 FOOTER_BYTES = 64
 SEL_SLOT = 0x10000          # 请求页槽 / 选择器槽 / 载荷区 各占的步长
 REQ_MAGIC = 0x43485342      # 'CHSB'
+REQ_VER2 = 2
+REQ_REC_SIZE = 64
+REQ_CRC_OFF = 40
+GEN_BYTES = 16
 TARGET_ANDROID = 0
 TARGET_UEFI = 1
 FD_BASE = 0xA7100000
@@ -58,6 +73,10 @@ EXPECTED_SHA = "e4890b8e56832c75a9a6f8d583c8dbb3d120464a9e725aa4bd15afc412ee0ee9
 
 def sha(b):
     return hashlib.sha256(b).hexdigest()
+
+
+def crc32(buf):
+    return zlib.crc32(buf) & 0xFFFFFFFF
 
 
 def load_image(path):
@@ -237,32 +256,82 @@ def load_shim(path, fd):
     return s
 
 
-def request_page(target, seq=0):
-    """请求页 4 KiB：magic/target/~target/seq，其余零。
+def request_page(target, seq=1, generation=None, protocol="chsb2"):
+    """请求页 4 KiB。
+
+    protocol="chsb2"（默认）：64B v2 记录 = magic/ver=2/size=64/target/
+      seq u64/generation[16]（FD sha256 前 16 字节；None=全零未绑定）/
+      crc32（[40,44) 归零整记录）/reserved 零，余页零。
+    protocol="chsb1"：v1 差异对照件（magic/target/~target/seq u32，余零），
+      仅用于过渡语义 CI 验证（v6 选择器对 v2 页的安全回落由其覆盖）。
 
     target=0（或 magic 不符 / 全零 / 垃圾）→ Android；
-    target=1 且 magic 正确 → UEFI。垃圾值一律退回 Android，保证安全默认。
+    target=1 且记录有效 → UEFI。垃圾值一律退回 Android，保证安全默认。
     """
     p = bytearray(PAGE)
-    struct.pack_into("<III", p, 0, REQ_MAGIC, target, target ^ 0xFFFFFFFF)
-    struct.pack_into("<I", p, 12, seq)
+    if protocol == "chsb2":
+        gen = bytes(generation) if generation else bytes(GEN_BYTES)
+        assert len(gen) == GEN_BYTES
+        rec = bytearray(REQ_REC_SIZE)
+        struct.pack_into("<III", rec, 0, REQ_MAGIC, REQ_VER2, REQ_REC_SIZE)
+        struct.pack_into("<I", rec, 12, target)
+        struct.pack_into("<Q", rec, 16, seq)
+        rec[24:24 + GEN_BYTES] = gen
+        struct.pack_into("<I", rec, REQ_CRC_OFF, crc32(rec))
+        p[0:REQ_REC_SIZE] = rec
+    elif protocol == "chsb1":
+        struct.pack_into("<III", p, 0, REQ_MAGIC, target, target ^ 0xFFFFFFFF)
+        struct.pack_into("<I", p, 12, seq & 0x7FFFFFFF)
+    else:
+        raise SystemExit("未知协议 %s" % protocol)
     return p
 
 
+def parse_request_page(page, expect_protocol=None):
+    """packer 自检用：解析自己刚写的页（镜像仲裁迷你版，断言用）。"""
+    magic = struct.unpack_from("<I", page, 0)[0]
+    if magic != REQ_MAGIC:
+        return None
+    ver = struct.unpack_from("<I", page, 4)[0]
+    if ver == REQ_VER2:
+        size = struct.unpack_from("<I", page, 8)[0]
+        target = struct.unpack_from("<I", page, 12)[0]
+        seq = struct.unpack_from("<Q", page, 16)[0]
+        gen = bytes(page[24:24 + GEN_BYTES])
+        crc = struct.unpack_from("<I", page, REQ_CRC_OFF)[0]
+        if size != REQ_REC_SIZE or target not in (TARGET_ANDROID, TARGET_UEFI):
+            return None
+        if any(page[REQ_CRC_OFF + 4:REQ_REC_SIZE]):
+            return None
+        rec = bytearray(page[0:REQ_REC_SIZE])
+        rec[REQ_CRC_OFF:REQ_CRC_OFF + 4] = b"\x00\x00\x00\x00"
+        if crc32(rec) != crc:
+            return None
+        if seq == 0 and target != TARGET_ANDROID:
+            return None
+        return {"protocol": "chsb2", "target": target, "seq": seq, "generation": gen}
+    # v1
+    target = struct.unpack_from("<I", page, 4)[0]
+    inv = struct.unpack_from("<I", page, 8)[0]
+    if target in (TARGET_ANDROID, TARGET_UEFI) and inv == (target ^ 0xFFFFFFFF):
+        return {"protocol": "chsb1", "target": target,
+                "seq": struct.unpack_from("<I", page, 12)[0], "generation": None}
+    return None
+
+
 def combine(stock, fd, mode, shim=None, selector=None, target=TARGET_ANDROID,
-            seq=None):
+            seq=None, protocol="chsb2"):
     original = bytearray(stock.blob)
     o = stock.offsets()
     out = bytearray(stock.blob)
 
-    # 1) 请求页
+    # 1) 请求页（CHSB2：packer 写者 = generation 绑定 FD sha256[:16]，seq=1 起）
+    generation = bytes.fromhex(sha(bytes(fd)))[:GEN_BYTES] if protocol == "chsb2" else None
+    eff_seq = seq if seq is not None else 1
     out[o["req_file"]:o["req_file"] + PAGE] = request_page(
         target if mode == "request" else TARGET_ANDROID,
-        seq if seq is not None else int(time.time()))
+        eff_seq, generation, protocol)
     req_bytes = bytes(out[o["req_file"]:o["req_file"] + PAGE])
-    if mode != "request":
-        # append/uefi 模式不需要按键读，但请求页仍写成 Android 默认（全零 + 合法记录）
-        pass
 
     # 2) 选择器槽（M1/M1b 留零，M2 放外部选择器）
     out[o["sel_file"]:o["sel_file"] + SEL_SLOT] = bytes(SEL_SLOT)
@@ -311,7 +380,7 @@ def combine(stock, fd, mode, shim=None, selector=None, target=TARGET_ANDROID,
     if mode in ("uefi", "request"):
         chk[4:8] = ref[4:8]
     if bytes(chk) != bytes(ref):
-        bad = next(i for i in range(len(chk)) if chk[i] != ref[i])
+        bad = next(i for i, x in enumerate(chk) if x != ref[i])
         raise SystemExit("自检失败：原厂内核字节被改动（段内偏移 0x%X）" % bad)
     # 除 header 前 12 字节区、code1、载荷区外，其余必须等于原样
     if bytes(out[12:PAGE]) != bytes(original[12:PAGE]):
@@ -327,8 +396,19 @@ def combine(stock, fd, mode, shim=None, selector=None, target=TARGET_ANDROID,
             raise SystemExit("自检失败：BootShim 字节不一致")
     if bytes(out[fd_file:fd_file + len(fd)]) != bytes(fd):
         raise SystemExit("自检失败：FD 字节不一致")
-    if mode != "request" and any(req_bytes[16:]):
-        raise SystemExit("自检失败：请求页非 Android 默认")
+    # 请求页自检：记录字段回读 + CRC + 非记录区零（v1/v2 协议感知）
+    rec_len = REQ_REC_SIZE if protocol == "chsb2" else 16
+    parsed = parse_request_page(req_bytes)
+    if parsed is None:
+        raise SystemExit("自检失败：请求页记录仲裁失败（packer 自身写出）")
+    if mode != "request":
+        if parsed["target"] != TARGET_ANDROID:
+            raise SystemExit("自检失败：非 request 模式请求页非 Android 默认")
+    else:
+        if parsed["target"] != target:
+            raise SystemExit("自检失败：请求页 target 与 --default 不符")
+    if any(req_bytes[rec_len:]):
+        raise SystemExit("自检失败：请求页记录区外非零")
     if bytes(out[-FOOTER_BYTES:]) != bytes(original[-FOOTER_BYTES:]):
         raise SystemExit("自检失败：AVB footer 变化")
 
@@ -352,7 +432,10 @@ def combine(stock, fd, mode, shim=None, selector=None, target=TARGET_ANDROID,
         "selector_sha256": sha(bytes(selector)) if selector else None,
         "request_page_file": o["req_file"],
         "request_page_sector": o["req_file"] // 512,
+        "request_protocol": protocol,
         "request_target": target if mode == "request" else None,
+        "request_seq": eff_seq,
+        "request_generation": generation.hex() if generation else None,
         "selector_file": o["sel_file"],
         "selector_load_krel": o["sel_krel"],
         "shim_file": o["shim_file"],
@@ -375,7 +458,10 @@ def main():
     ap.add_argument("--shim", help="Mu BootShim 二进制")
     ap.add_argument("--selector", help="外部选择器二进制（request 模式必需）")
     ap.add_argument("--default", choices=["android", "uefi"], default="android")
-    ap.add_argument("--seq", type=int, default=None)
+    ap.add_argument("--seq", type=int, default=None,
+                    help="请求页 seq（默认 1；新镜像生命周期起点的防回退基数）")
+    ap.add_argument("--protocol", choices=["chsb2", "chsb1"], default="chsb2",
+                    help="请求页协议（默认 CHSB2；chsb1仅供过渡语义差异对照）")
     ap.add_argument("--out", help="输出镜像")
     ap.add_argument("--expect-sha256", default=EXPECTED_SHA,
                     help="原厂镜像 sha256（空串跳过）")
@@ -437,7 +523,7 @@ def main():
     target = TARGET_UEFI if a.default == "uefi" else TARGET_ANDROID
 
     out, info = combine(stock, fd, a.mode, shim=shim, selector=selector,
-                        target=target, seq=a.seq)
+                        target=target, seq=a.seq, protocol=a.protocol)
     if not a.out:
         raise SystemExit("该模式需要 --out")
     open(a.out, "wb").write(out)
@@ -460,7 +546,8 @@ def main():
     info["out_sha256"] = sha(rb)
 
     print("== 合体完成 ==")
-    for k in ("mode", "request_target", "new_kernel_size", "request_page_sector",
+    for k in ("mode", "request_protocol", "request_target", "request_seq",
+              "request_generation", "new_kernel_size", "request_page_sector",
               "selector_load_krel", "shim_file", "fd_file", "out_size", "out_sha256"):
         v = info[k]
         print("  %-20s %s%s" % (k, v, " (0x%X)" % v if isinstance(v, int) and v > 4096 else ""))

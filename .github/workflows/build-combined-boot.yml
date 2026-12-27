@@ -139,7 +139,7 @@ jobs:
           echo "SHIM_KREL=$SHIM_KREL" >> "$GITHUB_ENV"
           echo "ANDROID_STEXT=$ANDROID_STEXT" >> "$GITHUB_ENV"
 
-      - name: Build request-page selector
+      - name: Build request-page selector (v7-FUSED graphics)
         run: |
           make -C tools/combined-boot/selector \
                OUT="${RUNNER_TEMP}/selout" \
@@ -156,9 +156,19 @@ jobs:
           make -C tools/combined-boot/selector \
                OUT="${RUNNER_TEMP}/selout_probe" SEL_KEYS=0 SEL_PROBE=1 \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
-                SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
+                 SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
+      - name: Build no-graphics regression selector (v6-behavior parity)
+        run: |
+          make -C tools/combined-boot/selector \
+               OUT="${RUNNER_TEMP}/selout_nograph" SEL_GRAPHICS=0 \
+               REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
+               SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
 
-      - name: Golden regression C vs Python (real vendor件, default v1/chsb1)
+      - name: Selector host logic tests (CHSB2 arbiter / FDT gate / picker tokens)
+        run: |
+          make -C tools/combined-boot/selector host-test
+
+      - name: Golden regression C vs Python (real vendor件, default chsb2 双跑)
         run: |
           set -e
           SEQ=12345
@@ -184,9 +194,10 @@ jobs:
           SEQ=12345
           SEL="${RUNNER_TEMP}/selout/selector.bin"
           ls -l "$SEL"
-          # C 轨七变体（批 #148：Python 产物轨退役——run 52082191376 双轨七变体
+          # C 轨八变体（批 #148：Python 产物轨退役——run 52082191376 双轨七变体
           # 逐字节 IDENTICAL + 真件黄金回归三模式一致=等价实证闭合；Python 工具
-          # combine_caihong_boot.py 保留作黄金回归对照/legacy，不产产物轨）
+          # combine_caihong_boot.py 保留作黄金回归对照/legacy，不产产物轨。
+          # 批 #150 GUI 融合：+nographics 第 8 变体=SEL_GRAPHICS=0 v6 键行为回归件）
           tools/combined-boot/c/combine-caihong-boot append \
             --stock work/boot_b_stock.img --fd "$FD" \
             --seq $SEQ \
@@ -222,6 +233,13 @@ jobs:
             --selector "${RUNNER_TEMP}/selout_probe/selector.bin" --default uefi --seq $SEQ \
             --out out/caihong-combined-probwrite.img \
             --json-out out/caihong-combined-probwrite.json
+          # 无图形回归件（GUI 融合批 #150）：SEL_GRAPHICS=0 = v6 对称翻转键行为；
+          # 设备窗口判据 = 图形件与无图形件双路径真机各 3 次（fb 失败回落）。
+          tools/combined-boot/c/combine-caihong-boot request \
+            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
+            --selector "${RUNNER_TEMP}/selout_nograph/selector.bin" --default uefi --seq $SEQ \
+            --out out/caihong-combined-default-uefi-nographics.img \
+            --json-out out/caihong-combined-default-uefi-nographics.json
           ls -l out/
           (cd out && sha256sum *.img > combined-boot.sha256 && cat combined-boot.sha256)
 
@@ -233,7 +251,8 @@ jobs:
             echo "- 原厂基线 sha256：\`$(sha256sum work/boot_b_stock.img | cut -d' ' -f1)\`"
             echo "- UEFI 来源：build-uefi run \`$UEFI_RUN_ID\`"
             echo "- default_system 输入：\`${{ github.event.inputs.default_system }}\`（仅记录；android/uefi 两变体均产出）"
-            echo "- 请求页：boot 分区文件偏移 \`0x23F1000\`（扇区 \`73608\`，4 KiB）"
+            echo "- 请求页：boot 分区文件偏移 \`0x23F1000\`（扇区 \`73608\`，4 KiB）；协议 **CHSB2**（v2 记录 64B：magic/ver/size/target/seq u64/generation[16]=FD sha256 前 16 字节/crc32/reserved 零；v1 页读者兼容映射）"
+            echo "- 选择器 v7-FUSED：CHSB2 协议感知读者 + FDT 门控（bootmonitor.bootmode=recovery/poweroff_cg 直通原厂 > sunuefi.boot=uefi 强制 > 页默认）+ 图形 picker（splash_region 逐字证明后；3 秒；音量上=Android/音量下=UEFI/电源确认；导航重置倒计时；boot-only 不写页）+ fb 证明缺失/SEL_GRAPHICS=0 = v6 对称翻转键行为；逃逸窗 = v11 hand-asm 形态（naked 单一同构块，块内零 bl）"
             echo ""
             echo '| 变体 | code1 行为 | 用途 |'
             echo '|---|---|---|'
@@ -241,10 +260,12 @@ jobs:
             echo '| uefi-always | 直跳 BootShim | 验证 FD 从合体位置能起来 |'
             echo '| default-android | 跳选择器 | 默认 Android；开机 3 秒内按住音量下/电源 = 本次 UEFI→Windows（翻转，不持久） |'
             echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows；开机 3 秒内按住音量下/电源 = 本次回 Android（翻转，不持久） |'
-            echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题 |'
+            echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题；两者都崩 => 在选择器之外 |'
             echo '| default-android-nokeys | 跳选择器（无按键代码） | N1 二分件：nokeys+默认 Android；能进=keys 保护窗收尾嫌疑，仍挂=STEXT 目标口径嫌疑 |'
             echo '| probwrite | 跳选择器（仅多一条 str） | 写探针：进 Windows => 可写、v3 死于 VBAR；900E => 本阶段 store 即死，选择器转无栈 asm |'
+            echo '| default-uefi-nographics | 跳选择器（SEL_GRAPHICS=0） | v6 键行为回归件：图形 fb 失败回落判据 + picker 构建差异隔离；刷此件 = 纯键翻转窗真机 |'
             echo "- 合体 C 件（批 #148）：默认产物轨=C 件（批 #147 双轨七变体逐字节 IDENTICAL 实证闭合后 Python 产物轨退役）；Python 工具保留作黄金回归对照（legacy）"
+            echo "- GUI 融合批 #150：选择器 v7 模块化（chv_* 模块族）× v9-v11 形态修复线融合（hand-asm 逃逸窗/cc clobber/keys 变量化/x4-x7 清零）；请求页协议默认 CHSB2（packer/C 件/bootswitch/SetDefault/菜单应用全链路同批原子切换，过渡窗口为零）"
             echo ""
             echo "一次性刷写（需电脑）：\`fastboot flash boot_b caihong-combined-<变体>.img\`"
             echo ""

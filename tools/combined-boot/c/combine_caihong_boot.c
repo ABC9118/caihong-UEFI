@@ -2,12 +2,14 @@
  * combine_caihong_boot.c — caihong 合体 BOOT 组装/校验器（C 移植版，CI 与安卓 App 同源）
  *
  * 与 tools/combined-boot/combine_caihong_boot.py 同算法、同守卫（逐函数对照移植）。
- * 请求页写者口径 = v1 默认（与选择器 v11 读者 + 主仓 Python packer 三方自洽）：
- *   16B 记录 = magic 'CHSB'/target@4/~target@8/seq u32(掩码)@12，余页零。
- *   --protocol chsb2 产 CHSB2 v2 对照/前瞻件（64B 记录 magic/ver=2/size=64/
- *   target@12/seq u64@16/generation[16]=FD sha256 前 16 字节@24/
- *   crc32([40,44) 归零整记录)@40/reserved 零@44——#138 staged packer 同口径；
- *   待选择器读者升级 + #138 packer apply 后切默认）。
+ * 请求页写者口径 = CHSB2 默认（融合批 #150：与选择器 v7-FUSED 协议感知读者 +
+ *   主仓 Python packer（#138 GUI 批 apply）+ bootswitch/SetDefault 全链路
+ *   同口径原子切换，无过渡窗口）：
+ *   64B 记录 = magic 'CHSB'/ver=2@4/size=64@8/target@12/seq u64@16/
+ *   generation[16]=FD sha256 前 16 字节@24/crc32([40,44) 归零整记录)@40/
+ *   reserved 零@44，余页零。
+ *   --protocol chsb1 产 v1 对照件（16B 三字段 magic/target@4/~target@8/
+ *   seq u32(掩码)@12，余页零；选择器 v1 兼容映射接受）。
  * 一份源码两用：
  *   - CI：x86_64 原生编译，与 Python 版做黄金回归双跑对账（fixture 与真件两级）；
  *   - 安卓 App：aarch64-linux-android 静态交叉编译，经 Release 资产分发，App 内
@@ -83,14 +85,15 @@
 
 #define SHIM_MIN_BYTES  0x70u             /* BootShim 最小尺寸（头校验需求） */
 
-/* CHSB2 v2 请求页记录（--protocol chsb2 对照/前瞻件；对照 #138 staged
- * packer request_page chsb2 分支。v1 默认记录=16B 三字段，见
- * request_page_chsb1——与选择器 v11 读者 r[1]/r[2] 仲裁自洽） */
+/* CHSB2 v2 请求页记录（默认写者；对照 #138 GUI 批 packer request_page
+ * chsb2 分支，融合批 #150 起与选择器 v7-FUSED 读者同口径默认）。
+ * v1 对照记录=16B 三字段，见 request_page_chsb1（--protocol chsb1；
+ * 选择器 v1 兼容映射接受） */
 #define REQ_VER2        2u
 #define REQ_REC_SIZE    64u
 #define REQ_CRC_OFF     40u
 #define GEN_BYTES       16u
-/* 协议枚举（--protocol chsb2|chsb1，默认 chsb1=与选择器 v11 读者一致） */
+/* 协议枚举（--protocol chsb2|chsb1，默认 chsb2=与选择器 v7-FUSED 协议感知读者一致） */
 #define PROTOCOL_CHSB2  2
 #define PROTOCOL_CHSB1  1
 
@@ -574,9 +577,10 @@ static void shim_validate(const uint8_t *s, size_t len)
 }
 
 /* ------------------------------------------------------------------ */
-/* 请求页构造（v1 默认写者=与选择器 v11 读者三字段自洽；chsb2=v2 对照件） */
-/* （待选择器读者升级 + #138 packer apply 后切默认）。                   */
-/* 口径对照 #138 staged packer request_page()：                         */
+/* 请求页构造（CHSB2 v2 默认写者=与选择器 v7-FUSED 读者同口径；v1=对照件） */
+/* （融合批 #150：#138 GUI 批 packer 默认 chsb2 + 选择器协议感知读者同批  */
+/*  原子到位，切默认无过渡窗口）。                                       */
+/* 口径对照 #138 GUI 批 packer request_page()：                          */
 /*   chsb1：v1 形态 magic/target@4/~target@8/seq u32(掩码)@12，余零。    */
 /*   chsb2：64B 记录 magic/ver=2/size=64/target@12/seq u64@16/          */
 /*          generation[16]@24/crc32([40,44) 归零整记录)@40/reserved 零   */
@@ -728,9 +732,10 @@ static uint8_t *combine(const stock_boot_t *s, const uint8_t *fd, size_t fd_len,
     out = xmalloc((size_t)s->size);
     memcpy(out, s->blob, (size_t)s->size);
 
-    /* 1) 请求页（v1 默认写者：与选择器 v11 读者三字段自洽；
-     *    chsb2=v2 对照件：generation 绑定 FD sha256 前 16 字节、seq=1 起
-     *    防回退基数——口径与 #138 staged packer combine() 默认一致） */
+    /* 1) 请求页（CHSB2 v2 默认写者：与选择器 v7-FUSED 读者同口径；
+     *    generation 绑定 FD sha256 前 16 字节、seq=1 起防回退基数——
+     *    口径与 #138 GUI 批 packer combine() 默认一致；v1=--protocol chsb1
+     *    对照件） */
     sha256_hex(fd, fd_len, fd_hex);
     if (protocol == PROTOCOL_CHSB2)
         hex16_to_bytes(fd_hex, generation);
@@ -1051,8 +1056,9 @@ static void json_out(const char *path, const combine_info_t *i)
         fprintf(f, "  \"request_target\": null,\n");
     else
         fprintf(f, "  \"request_target\": %d,\n", i->request_target);
-    /* v2 增补三键仅 chsb2 输出（chsb1 默认口径下 json 键集与主仓 Python
-     * v1 packer 完全一致，黄金回归 json_cmp 直接对账无需豁免） */
+    /* v2 增补三键仅 chsb2 输出（融合批 #150 起默认口径=chsb2，两端键集一致；
+     * --protocol chsb1 对照件键集=主仓 Python packer --protocol chsb1 口径，
+     * 黄金回归 json_cmp 直接对账无需豁免） */
     if (strcmp(i->request_protocol, "chsb2") == 0) {
         fprintf(f, "  \"request_protocol\": \"%s\",\n", i->request_protocol);
         fprintf(f, "  \"request_seq\": %" PRIu64 ",\n", i->request_seq);
@@ -1094,9 +1100,10 @@ static void usage(void)
         "       [--seq N] [--protocol chsb2|chsb1] --out <file|node> "
         "[--expect-sha256 <sha|->] [--json-out <file>] [--force]\n"
         "模式: verify | append | uefi | request（语义与 Python 版逐字一致）\n"
-        "请求页: --protocol 默认 chsb1（v1 记录 magic/target@4/~target@8/seq@12，\n"
-        "      与选择器 v11 读者三方自洽）；chsb2=CHSB2 v2 对照/前瞻件（64B 记录，\n"
-        "      generation 绑定 FD sha256[:16]，待选择器读者升级后切默认）。\n"
+        "请求页: --protocol 默认 chsb2（CHSB2 v2 64B 记录 magic/ver@4/size@8/\n"
+        "      target@12/seq u64@16/generation@24/crc32@40，与选择器 v7-FUSED\n"
+        "      协议感知读者 + Python packer 默认三方自洽）；chsb1=v1 对照件\n"
+        "      （16B 三字段，v1 兼容读者映射）。\n"
         "节点: --stock/--out 支持块设备节点；节点输入默认跳过 sha 基线钉死\n"
         "      （现读现修口径；显式 --expect-sha256 则校验）；节点输出强制 --force。\n");
     exit(2);
@@ -1123,8 +1130,8 @@ int main(int argc, char **argv)
 {
     const char *mode_s = NULL, *stock_p = NULL, *fd_p = NULL, *shim_p = NULL;
     const char *selector_p = NULL, *out_p = NULL, *expect_p = EXPECTED_SHA;
-    const char *json_p = NULL, *default_s = "android", *protocol_s = "chsb1";
-    int force = 0, mode = -1, has_seq = 0, has_expect = 0, protocol = PROTOCOL_CHSB1;
+    const char *json_p = NULL, *default_s = "android", *protocol_s = "chsb2";
+    int force = 0, mode = -1, has_seq = 0, has_expect = 0, protocol = PROTOCOL_CHSB2;
     uint64_t seq = 0;             /* 默认口径与主仓 Python packer 对齐（time()）；
                                     * 显式 --seq 覆盖；chsb2 防回退基数由调用方显式给 */
     uint32_t target = TARGET_ANDROID;
