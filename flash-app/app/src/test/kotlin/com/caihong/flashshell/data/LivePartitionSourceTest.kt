@@ -1,0 +1,34 @@
+package com.caihong.flashshell.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** 分区 live 二级通道（/sys/block/sda）解析纯函数测试。 */
+class LivePartitionSourceTest {
+    @Test
+    fun parse_sysfs_maps_sectors_x_512() {
+        val rows = LivePartitionSource.parseSysfsSda(
+            listOf("sda1", "sda17"),
+            { n -> if (n == "sda1") "2048" else "39059455" },
+        )
+        assertEquals(2, rows.size)
+        assertEquals("sda1", rows[0].name)
+        assertEquals(2048L * 512L, rows[0].sizeBytes)
+        assertEquals("sda17", rows[1].name)
+        assertEquals(39059455L * 512L, rows[1].sizeBytes)
+    }
+
+    @Test
+    fun parse_sysfs_filters_non_sda_children() {
+        val rows = LivePartitionSource.parseSysfsSda(listOf("sda", "sda1", "dm-0", "loop0")) { "100" }
+        assertEquals(listOf("sda1"), rows.map { it.name })
+    }
+
+    @Test
+    fun parse_sysfs_skips_unreadable_size() {
+        val rows = LivePartitionSource.parseSysfsSda(listOf("sda1", "sda2")) { n ->
+            if (n == "sda1") "abc" else null
+        }
+        assertEquals(emptyList<LivePartitionSource.ProcRow>(), rows)
+    }
+}

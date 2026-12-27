@@ -11,8 +11,8 @@ import java.util.concurrent.TimeUnit
  * · 本文件是全工程**唯一**进程执行点（ProcessBuilder 仅此处出现）；
  * · 命令白名单 sealed：仅 [SuId]（`su -c id`，root 授权测试）与
  *   [SgdiskPrint]（`sgdisk --print`，GPT 只读解析）——白名单外命令编译期不可达；
- * · 人闸：仅由屏幕按钮 onClick 触发（KernelSU/Magisk 系统授权框=第二次人闸），
- *   启动/compose 期零执行；
+ * · 调用点：管理模式探针页按钮 onClick + 冷启动入口闸（RootGate，用户 2026-12-27 裁定
+ *   「拿到 Root 才能进入 App」）；KernelSU/Magisk 系统授权框始终是人闸（首次允许后记住）；
  * · 只读：白名单命令均为读探针，无写/刷/重启/挂载语义；
  * · 超时 10s + 输出全量排空（防进程挂死）；无 su/授权拒绝=降级结果，不抛异常上屏。
  */

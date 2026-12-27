@@ -8,11 +8,17 @@
   · 状态保存靠 rememberSaveable/ViewModel，不靠 configChanges（旋转重建后界面状态不丢）。
   · targetSdk 36 规划：立项即排期（Play 2026-08 时间线 + edge-to-edge 强制）。
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 0.1 起唯一权限：镜像站连接测试（GET 取响应码即 disconnect，非下载器）。
-         其余零权限口径不变（root 探针走运行时 su 授权框，无 manifest 权限声明）。 -->
+         其余零权限口径不变（root 探针走运行时 su 授权框，无 manifest 权限声明；分区探针零权限）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- coui-blur aar 声明 minSdk 33（AGSL RuntimeShader 硬下限），工程 minSdk 29 口径不变：
+         overrideLibrary 放行合并；运行时模糊路径全经 isRuntimeShaderSupported() 门控，
+         API<33 设备模糊路径类不触发（coui 原生不透明回落）。 -->
+    <uses-sdk tools:overrideLibrary="io.github.suqi8.coui.kmp.blur" />
 
     <application
         android:allowBackup="false"

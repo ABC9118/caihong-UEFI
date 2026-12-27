@@ -11,8 +11,8 @@ android {
         applicationId = "com.caihong.flashshell"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     buildTypes {
@@ -37,6 +37,14 @@ dependencies {
     implementation("io.github.suqi8.coui.kmp:coui-ui-android:2.3.0")
     implementation("io.github.suqi8.coui.kmp:coui-preference-android:2.3.0")
     implementation("io.github.suqi8.coui.kmp:coui-icons-android:2.3.0")
+    // coui-blur 2.3.0（凝光模糊管线：rememberLayerBackdrop/layerBackdrop/TopAppBarGlow/
+    // couiViewBlur/couiMaterialBlur；v0.2 顶栏模糊+材质效果层）。aar minSdk 33（AGSL
+    // RuntimeShader 硬下限）——工程 minSdk 29 口径不变：manifest tools:overrideLibrary
+    // 放行合并，运行时全部路径经 isRuntimeShaderSupported() 门控（API<33/无 shader
+    // 设备走 coui 原生不透明回落）。传递面：coui-shader 2.3.0（能力探测所在）+
+    // kotlin-stdlib 2.4.10 + JB foundation 1.11.1 runtime（随 configurations.all
+    // 口径 2′ 组级排除剪枝，宿主 androidx foundation 1.11.1 同线补位，同 coui-ui 先例）。
+    implementation("io.github.suqi8.coui.kmp:coui-blur-android:2.3.0")
 
     implementation("androidx.activity:activity-compose:1.13.1")
     // material3 1.4.0：源码 import androidx.compose.material3（SnackbarHostState/

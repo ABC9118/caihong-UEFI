@@ -17,6 +17,12 @@ object LivePartitionSource {
 
     data class ProcRow(val name: String, val sizeBytes: Long)
 
+    /** 分区数据源：一级 /proc/partitions → 二级 /sys/block/sda → fixture 回落。 */
+    enum class PartitionSource { Proc, Sysfs, Fixture }
+
+    /** live 读诊断（fail 上屏用，如实计数不编造）。 */
+    data class LiveDiagnostic(val procRows: Int, val sysfsRows: Int, val byNameOk: Boolean)
+
     /** /proc/partitions 解析（major minor #blocks name；#blocks×1024=字节）。 */
     fun procPartitions(): List<ProcRow> {
         val rows = mutableListOf<ProcRow>()
@@ -35,6 +41,34 @@ object LivePartitionSource {
     /** sda 分区行（sda1..sda17；含盘行 sda 与 dm/loop 行剔除）。 */
     fun sdaPartitions(): List<ProcRow> =
         procPartitions().filter { Regex("^sd\\d+$").matches(it.name) }
+
+    /** 二级通道：/sys/block/sda/sdaN/size 枚举（世界可读，零权限零 root；size=512B 扇区数）。 */
+    fun sysfsSdaPartitions(): List<ProcRow> = parseSysfsSda(
+        entries = runCatching { File("/sys/block/sda").listFiles { d -> d.isDirectory } }
+            .getOrNull()?.map { it.name }.orEmpty(),
+        sizeText = { name ->
+            runCatching { File("/sys/block/sda/$name/size").readText().trim() }.getOrNull()
+        },
+    )
+
+    /** 纯函数：sysfs 子目录枚举 → 分区行（^sd\d+$ 过滤；size 数字 × 512；坏值跳过）。 */
+    fun parseSysfsSda(entries: List<String>, sizeText: (String) -> String?): List<ProcRow> =
+        entries.filter { Regex("^sd\\d+$").matches(it) }.mapNotNull { name ->
+            sizeText(name)?.toLongOrNull()?.let { ProcRow(name, it * 512L) }
+        }
+
+    /** 分区数据源判定（≥13 行=宽松门，防 OEM 行缺失误判；fixture 回落不编造）。 */
+    fun sdaPartitionsWithFallback(): Pair<List<ProcRow>, PartitionSource> {
+        val proc = sdaPartitions()
+        if (proc.size >= 13) return proc to PartitionSource.Proc
+        val sysfs = sysfsSdaPartitions()
+        if (sysfs.size >= 13) return sysfs to PartitionSource.Sysfs
+        return emptyList() to PartitionSource.Fixture
+    }
+
+    /** live 读失败诊断（三行上屏：proc 行数/sysfs 行数/by-name 在位）。 */
+    fun diagnose(): LiveDiagnostic =
+        LiveDiagnostic(procRows = sdaPartitions().size, sysfsRows = sysfsSdaPartitions().size, byNameOk = byNameMap() != null)
 
     /** by-name 枚举（无 root 可能失败→null=降级标注）。 */
     fun byNameMap(): Map<String, String>? = runCatching {
