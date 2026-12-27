@@ -3,9 +3,13 @@
 
 用法: python3 json_cmp.py <py.json> <c.json>
 退出码 0=全字段一致；1=有差异（打印 DIFF 行）。
+豁免：out（输出路径/文件名——双跑 py-*/c-* 命名差异=调用口径非语义差异，
+      与 gen_combined_ctool.py P3/P3b 对账口径一致）。
 """
 import json
 import sys
+
+EXEMPT = {"out"}
 
 
 def flat(d, prefix=""):
@@ -27,6 +31,8 @@ def main(a_path, b_path):
     keys = sorted(set(fa) | set(fb))
     bad = []
     for k in keys:
+        if k in EXEMPT:
+            continue
         va, vb = fa.get(k, "<MISSING>"), fb.get(k, "<MISSING>")
         if va != vb:
             bad.append((k, va, vb))
