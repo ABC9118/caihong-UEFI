@@ -104,6 +104,18 @@ name: android-build
 # （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
 # assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
 # 闭环（共十一轮：52048889287→52062424876）。
+ # 修复记录 11（v0.2 批 A 闭环，2026-12-27，CI 轮 15–19：52087657300/52088024896 fail→
+ # 52088503255 SUCCESS @26353b7→52089153633 fail（settings 脚本）→52089326702 SUCCESS
+ # @e4d41509；12 单测+assembleDebug+artifact caihong-app-shell-debug）：批 A=coui→Glasmio
+ # 迁移基线升代+自适应空壳+D4 剥离。轮 15=LocalGlassColors import 路径（符号在 core
+ # GlassTokens.kt 非 glass 包根，sample wildcard core.* 掩盖）；轮 16=ShellApp 漏 fillMaxWidth
+ # import+GlasmioActivityIndicator 0.1.7 AAR 无此类（发布面滞后源码 main；ProgressView 仅
+ # determinate→GateChecking material3 CircularProgressIndicator 过渡，风险 R10 入蓝图）；
+ # 轮 18=D4 本地 repo settings 脚本编译错（rootProject.file() settings 委托不可用→
+ # rootDir.resolve("repo")）。D4=flash-app/repo/ 本地 maven 托管 stripped glasmio-ui
+ # 0.1.7（tapback webp×6 剔除=Apple 美术品未引用面，aar 4.46→2.26MB；pom/module 逐字
+ # 复制中央；同坐标本地优先；icons AAR 不消费=D2-B）。真机回归门=flash-app/README.md
+ # 批 A 装机清单 7 项。
  # 修复记录 10（v0.2 批 A，2026-12-27，coui→Glasmio 迁移基线升代批）：批 1 coui 壳
  # 真机翻车（滑动失效/错位/控件显示错误）后用户裁定弃 coui 全家桶改拆 Glasmio
  # 0.1.7（iOS 27 Liquid Glass 独立复刻，Apache-2.0，Maven Central suffix-less 坐标）。

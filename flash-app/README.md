@@ -1,101 +1,76 @@
-# caihong-flash-app 0.2（v0.2 返工批 1：设计基座 + 壳级重做 + root 入口闸）
+# caihong-flash-app 0.2（v0.2 批 A：Glasmio 迁移基线 + 自适应空壳 + D4 剥离）
 
-> 安卓端 Windows 刷写 App 的 **v0.2 第一批**（用户 2026-12-27 裁定蓝图批 0+1 合并交付=第一个可装机增量）：
-> 设计基座（效果层接缝/材质模糊提供者/动效基座）+ 壳级重做（coui 凝光模糊顶栏/三态导航/root 冷启动闸）
-> + 五屏接线 + 读数口径修正 + live 读失败根因修复。**视觉重做（首页饼图双栏/分区页三区域/向导新流程）= 批 2–4**。
+> 安卓端 Windows 刷写 App 的 **v0.2 方向修正批 A**（用户 2026-12-27 裁定：批 1 coui 壳真机翻车——滑动失效/错位/控件显示错误——后弃 coui 全家桶、弃 skill 指导，改拆 Glasmio 0.1.7 示例 APP 的平板布局）：
+> 工具链升代对齐 Glasmio 编译基线 + coui 全撤 + Glasmio 自适应导航空壳（五目的地占位）+ D4 Apple 美术品剥离。**五屏内容迁移=批 B–E**；批 1 历史口径见 PROJECT-STATE #147 与蓝图 §0（日志忠实，不改写）。
 
-## v0.2 批 1 闭环记录（2026-12-27，CI 轮 1–3）
+## v0.2 批 A 闭环记录（2026-12-27，CI 轮 15–19）
 
-- **交付**：本地三提交链 `af0e44f`（基础件）→ `2583281`（壳+五屏+字符串）→ `72785ce`（轮 1 六编译错修）→ `ebfd149`（轮 2 live 根因修）；
-  CI 轮 3 **run 52079734364 SUCCESS**（12 单测 + assembleDebug + artifact `caihong-app-shell-debug` 上传）。
-- **轮 1 六编译错**（全修）：emptyList infix-to 推断（显式 `emptyList<ProcRow>()`）/ StaggerItem content 须
-  `AnimatedVisibilityScope` receiver / 首页 tailBytes Int×Int→Long（`.toLong()`）/ 设置 pane 深层 lambda 调
-  `@Composable groupTitles()`（hoist 到 Column 直接内容级）/ RootGate sealed-when else 分支读 `message`
-  （改 Denied/Failed 穷尽分支）/ 误删 `manage_ntfs_done` 字符串（恢复）。
-- **轮 2 两测试挂 = live 读失败真根因实证**（无需真机日志，代码+测试定案）：分区名 regex `^sd\d+$`
-  对真实名 `sda1`（sd+盘字母+分区号）**零匹配** → `sdaPartitions()` 恒空 → ≥13 行阈值门静默吞掉 →
-  一直 fixture 回落 = 用户报「分区表分页显示 live 读失败」。修=三通道共用 `SDA_NAME_RE = ^sd[a-z]\d+$`
-  （proc/sysfs/by-name）+ 形态守卫测试 + 二级通道 `/sys/block/sda` 枚举 + 失败诊断计数上屏。
-- **读数口径修正**（用户裁定）：型号=`ro.vendor.product.oem`（原厂值，BuildPropSource 世界可读通道，零权限零 root）；
-  系统版本=`ro.build.display.id`（此前误读 Android 版本）；/data 可用=StatFs live（标签=安卓系统可用）；
-  GPT 数字=sgdisk 通道（读回前 fixture 如实标注）。删 ABI/CPU/内存/by-name 节点/读取通道/Windows fixture 行/首页按钮 tiles。
-- **安全面变更（用户裁定）**：冷启动自动 `su -c id` 入口闸（RootGate）——未授权=引导页+重试按钮，主界面不可达；
-  KernelSU/Magisk 系统授权框始终是人闸（首次允许后记住）。RootExec 白名单/只读/超时纪律不变，调用点增 RootGate。
+- **交付**：本地提交链 `122318b`（构建基线升代）→ `86f761c`（Glasmio 壳+五屏占位+coui UI 层删除）→ `2d003b2`（轮 16 修）→ `26353b7`（轮 17 修）→ `13f8fee`（D4 剥离）→ `e4d4150`（轮 19 修）；
+  CI 轮 17 **run 52088503255 SUCCESS** @26353b7 + 轮 19 **run 52089326702 SUCCESS** @e4d41509（12 单测 + assembleDebug + artifact `caihong-app-shell-debug` 上传）。
+- **轮 15 fail**（run 52087657300）：`LocalGlassColors` import 路径错——符号在 glasmio-**core** 的 GlassTokens.kt（compositionLocalOf），非 glass 包根；Glasmio sample 用 `core.*` wildcard import 掩盖了该路径差异。
+- **轮 16 fail**（run 52088024896）：①ShellApp 漏 `fillMaxWidth` import；②`GlasmioActivityIndicator` unresolved——**0.1.7 ui AAR（499 类）无 ActivityIndicator 类**（源码 main 领先发布面）且 `GlasmioProgressView` 仅 determinate。处置=GateChecking 过渡用 material3 CircularProgressIndicator（蓝图风险 R10；上游发布原生指示器后切换）。
+- **轮 18 fail**（run 52089153633）：D4 本地 repo 声明在 settings 脚本编译期失败——`rootProject.file()` 在 settings.gradle.kts 不可用（settings 委托无 rootProject 绑定）→ `rootDir.resolve("repo")`。
+- **D4 剥离落地**（vendored repackage）：`flash-app/repo/` 本地 maven 托管 stripped glasmio-ui 0.1.7——删 `res/drawable-nodpi-v4/glasmio_tapback_*.webp`×6（Apple 条款美术品，组件未引用；aar 4.46MB→2.26MB）；pom/module 逐字复制 Maven Central 原件（传递面不变，仅 aar 二进制少 6 个未引用资源）；settings 本地 repo 首位声明（同坐标本地优先）。glasmio-icons AAR 整体不消费（D2-B 自有向量路线），其 listening png×4+adaptive_audio 暴露面随不消费消除。
 
-## 定位与风险面分类（v0.2 批 1 口径）
+## 定位与风险面分类（v0.2 批 A 口径）
 
-- **UI 壳 + 设计基座**：零写操作面（同 v1 裁定）。
-- **只读探针**：root（冷启动闸 + 管理模式手动探针）/ 分区表 live（一级 /proc/partitions → 二级
-  /sys/block/sda → fixture 回落 + 诊断上屏）/ GPT 详情（root 门控 sgdisk --print）/ 镜像连接（GitHub 端点预设）。
-- **效果层**：coui 材质模糊（coui-blur 2.3.0，API 33+ AGSL；31–32 库内 RenderEffectCompat；29–30/无 shader
-  设备=coui 原生不透明回落）；设置页可整体开关（液态玻璃库后续按 EffectLayer 接缝接入，不动五屏）。
+- **UI 壳**：Glasmio 0.1.7 自适应导航（零写操作面同 v1 裁定）。玻璃=Glasmio 自研 shader 管线（glasmio-glass 原生 `.so`；API 31/32 降级玻璃，AGSL 折射需 API 33+；本机 API 36 全特效）。
+- **只读探针**：root（冷启动闸+管理手动探针）/ 分区表 live（proc→sysfs→fixture 三级回落+诊断上屏）/ GPT 详情（root 门控 sgdisk）/ 镜像连接——引擎与数据层零动（批 1 存活，含 `SDA_NAME_RE` live 根因修复）。
+- **写操作面**：仍零（向导 Noop mock 随批 D 事务模型落地；GPT 写入+自动备份+安全点中断=批 D）。
 - **权限**：Manifest 唯一权限 INTERNET 不变；root 探针走运行时 su 授权框（无 manifest 权限声明）。
 
 ## 构建
 
-- **一切构建走 GitHub Actions**（仓库纪律：禁止本地/VM 构建产出）。CI=`.github/workflows/android-build.yml`
-  （ubuntu-24.04；JDK 17；单测+assembleDebug；artifact `caihong-app-shell-debug` 14d）。
-- 工具链口径同 0.1（AGP 9.3.3 内建 Kotlin 2.4.10 / Gradle 9.5.0 / compileSdk 37 / Compose 1.11.1 /
-  material3 1.4.0 / coui 2.3.0 三坐标 + **coui-blur-android 2.3.0 新增**）。
-- **coui-blur minSdk 33 > 工程 29 的处理**：manifest `tools:overrideLibrary="io.github.suqi8.coui.kmp.blur"`
-  放行合并；运行时全部模糊路径经 `isRuntimeShaderSupported()` 门控（API<33 设备模糊路径类不触发=零崩溃面）；
-  传递面 coui-shader 2.3.0（能力探测所在）随 coui-blur POM 自动带入。
+- **一切构建走 GitHub Actions**（仓库纪律：禁止本地/VM 构建产出）。CI=`.github/workflows/android-build.yml`（ubuntu-24.04；**JDK 21**；单测+assembleDebug；artifact `caihong-app-shell-debug` 14d）。
+- 工具链口径（批 A 升代对齐 Glasmio 0.1.7 编译基线）：AGP 9.4.1 / KGP 2.4.21 / Gradle wrapper 9.6.0 / compileSdk 37.1（`release(37){minorApiLevel=1}` DSL）/ minSdk **31**（D1）/ targetSdk 35 / compose 随 **compose-bom 2026.09.00** 仲裁（1.11.1 钉解除；其 `.module` endorseStrictVersions）/ foundation 1.12.1 / material3 1.4.0（宿主文本件基线保留）。
+- 依赖：`io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7` + `glasmio-preference:0.1.7`（suffix-less 中央坐标；ui/core/glass 传递）+ 本地 repo stripped glasmio-ui（D4）。传递面监控：miuix-navigation3-ui 0.9.3 + miuix-ui 0.9.3（scaffold 传递，R3）、sh.calvin.reorderable 3.1.0（ui runtime）、navigation3-runtime 1.2.0、navigationevent-compose 1.1.2。
 - 版本口径：versionName **0.2** / versionCode 2。
 
 ## 目录
 
 ```
 flash-app/
-├── app/src/main/AndroidManifest.xml        # 唯一权限 INTERNET；coui-blur overrideLibrary
+├── repo/io/github/neoruaa/glasmio/glasmio-ui/0.1.7/   # D4 stripped 件（tapback×6 已剔；pom/module 逐字复制中央）
+├── app/src/main/AndroidManifest.xml        # 唯一权限 INTERNET；coui overrideLibrary 已撤
 ├── app/src/main/res/values[-zh]/strings.xml
 ├── app/src/main/kotlin/com/caihong/flashshell/
 │   ├── MainActivity.kt
-│   ├── ui/ShellApp.kt                      # 壳：效果层注入+页记录+三态导航+RootGate 包裹
-│   ├── ui/shell/RootGate.kt                # root 冷启动闸（引导页+重试）
-│   ├── ui/shell/ShellTopBar.kt             # coui 凝光模糊顶栏（TopAppBarGlow，glow 非空抑 divider）
-│   ├── ui/designsystem/                    # v0.2 设计基座
-│   │   ├── EffectLayer.kt                  # 效果层枚举+LocalEffectLayer/LocalPageBackdrop+pageRecorder
-│   │   ├── BlurProviders.kt                # coui 材质模糊三提供者（view/popup/panel）+注入点
-│   │   └── MotionKit.kt                    # 动效基座（StaggerItem 入场级联）
-│   ├── ui/home/HomeScreen.kt               # 口径修正+状态卡迁入+级联入场（视觉重做=批 2）
-│   ├── ui/partition/PartitionScreen.kt     # 二级通道回落链+诊断上屏（三区域重做=批 3）
-│   ├── ui/partition/PartitionLineView.kt   # 自绘线图 Canvas（批 3 升级全表形态）
-│   ├── ui/flash/FlashWizardScreen.kt       # 壳接线（新流程=批 4）
-│   ├── ui/manage/ManageScreen.kt           # SegmentButton 双 tab+安卓/Windows 分组（GPT 备份引导/镜像延迟测试）
-│   ├── ui/manage/RootProbePanel.kt         # root 环境+授权测试
-│   ├── ui/manage/GptProbePanel.kt          # sgdisk --print 解析（root 门控）
-│   ├── ui/manage/MirrorProbePanel.kt       # GitHub 端点+自定义 https 连接测试
-│   ├── ui/settings/SettingsScreen.kt       # 白块修+导航形态/效果层双偏好
+│   ├── ui/ShellApp.kt                      # 壳：GlasmioTheme+AdaptiveNavigationScaffold 全自适应+RootGate 包裹
+│   ├── ui/shell/RootGate.kt                # root 冷启动闸（探针逻辑逐字保留；Glasmio UI）
+│   ├── ui/shell/PlaceholderScreen.kt       # 批 A 占位页体（PageBody+60 行滑动回归载体）
+│   ├── ui/home/HomeScreen.kt               # 占位（批 B：双栏+donut 交互化+读数单源）
+│   ├── ui/partition/PartitionScreen.kt     # 占位（批 C：三区域+header search+swipe actions+split view 自实现）
+│   ├── ui/flash/FlashWizardScreen.kt       # 占位（批 D：七步事务流+GPT 方案编辑器）
+│   ├── ui/manage/ManageScreen.kt           # 占位（批 E：分段过滤+分组操作+下载管理入口）
+│   ├── ui/settings/SettingsScreen.kt       # 占位（批 E：glasmio-preference 直映+玻璃偏好两性）
+│   ├── ui/designsystem/MotionKit.kt        # 动效基座（StaggerItem 入场级联，纯 androidx animation，保留）
 │   ├── data/PartitionFixture.kt            # 17 分区 fixture（脱敏）
 │   ├── data/PartitionMath.kt               # 预算/对齐/GB 纯函数
 │   ├── data/LivePartitionSource.kt         # proc→sysfs→fixture 三级+SDA_NAME_RE 形态守卫+诊断
 │   ├── data/BuildPropSource.kt             # build.prop 只读通道（display.id/oem 属性）
-│   └── engine/
-│       ├── DeviceEngine.kt                 # 刷写事件流接口+Noop（v1.1+ 演进点）
-│       ├── RootExec.kt                     # 唯一进程执行点（白名单只读；调用点含 RootGate）
-│       ├── RootProbe.kt                    # root 探针组件（IO 调度，闸与探针页共用）
-│       ├── ProbeState.kt                   # 探针共享状态
-│       └── MirrorProbe.kt                  # https 连接测试
+│   └── engine/                             # RootExec/RootProbe/ProbeState/MirrorProbe/DeviceEngine（零动）
 └── app/src/test/kotlin/.../data/           # PartitionMath 5 + BuildProp 3 + LivePartition 4 = 12 用例
 ```
 
+批 1 删除面（glasmio 迁移）：ui/designsystem/{EffectLayer,BlurProviders}.kt（Glasmio 原生玻璃替代）、ui/shell/ShellTopBar.kt（GlasmioNavigationScaffold header 替代，批 B 接）、ui/manage/{RootProbe,GptProbe,MirrorProbe}Panel.kt（批 E 按 Glasmio 重做，探针逻辑 engine 层存活）、ui/partition/PartitionLineView.kt（coui 色板引用，批 C 按 Glasmio 色板重建）。
+
 ## 测试
 
-`./gradlew testDebugUnitTest`——12 用例（PartitionMath 5 / BuildPropSource 3 / LivePartitionSource 4
-含分区名形态守卫）；CI 同跑。
+`./gradlew testDebugUnitTest`——12 用例（PartitionMath 5 / BuildPropSource 3 / LivePartitionSource 4 含分区名形态守卫）；CI 同跑（数据层零动，批 A 全绿）。
 
-## 真机验证点（批 1 用户装机清单）
+## 真机验证点（批 A 装机清单）
 
-1. 冷启动 root 闸：su 授权框→进入主界面；拒绝→引导页+重试（主界面不可达）。
-2. 顶栏：coui 凝光模糊（API 36 本机应渲染）、无分界 divider、顶部信息不再裁切。
-3. 导航三态：设置→界面→导航形态（侧栏/悬浮底栏/自动）；悬浮底栏=56dp 胶囊坐系统栏上 8dp+底部渐隐 scrim。
-4. 管理模式：SegmentButton（探针/操作）、安卓操作/Windows 操作分组、无默认启动槽、状态卡在首页。
-5. 设置：左白块消失；导航形态/效果层双偏好可切（效果层关=全不透明）。
-6. 首页：型号=oem 属性原厂值、系统版本=display.id、/data=StatFs live、GPT 行 fixture 标注。
-7. 分区表：live /proc/partitions 17 行（regex 根因修后）；失败时二级通道+诊断计数上屏。
+1. 冷启动 root 闸：su 授权框→进入壳；拒绝→引导页（玻璃卡+证据行+重试按钮），主界面不可达。
+2. 自适应导航：宽屏 TopTabs+可折叠侧栏（280–400dp 弹簧，UIKit 口径）；窄屏 BottomBar；**短横屏（高<600dp）Horizontal bottom bar+状态栏隐藏**（平板横屏刷机场景原生支持）。
+3. 侧栏五目的地切换；侧栏展开状态持久化+旋转存活；导航项列宽变化时保持挂载。
+4. **占位页 60 行列表滑动+iOS 回弹 fling**（批 1 滑动故障对照面——回归 FIRST）。
+5. 玻璃渲染观感：页背景 groupedBackground、侧栏/底栏玻璃材质、连续圆角（占位期侧栏文字行为过渡形态）。
+6. 深色跟随系统；系统排版（D3）。
+7. 依赖面：APK 体积与 miuix/reorderable 传递件存在性确认（R3 监控项）。
 
 ## 许可
 
 - 本工程：BSD-2-Clause-Patent（同仓 LICENSE）。
-- 第三方：coui Apache-2.0（NOTICE 列）；Compose/AndroidX/Kotlin Apache-2.0。
-- 0.2 不捆绑任何引擎；v1.1+ 引擎捆绑（wimlib GPLv3+ 等）传达义务随该批裁定。
+- 第三方：**Glasmio 0.1.7 Apache-2.0**（NEORUAA；自研 shader 管线复刻 iOS 27 材质，不执行 Apple Metal 二进制）；coui 2.3.0 已全撤；Compose/AndroidX/Kotlin/navigation3/miuix/reorderable Apache-2.0。
+- **D4 披露**：glasmio-ui 原件含 Apple 条款 tapback 美术品 webp×6——本工程消费本地 stripped 件（已剔除，组件未引用）；glasmio-icons（SF Symbols 几何+listening 美术品）整体不消费（D2-B 自有向量路线，批 B 图标落地）。
+- 0.2 不捆绑引擎；v1.1+ wimlib GPLv3+ 传达义务随引擎批裁定。
