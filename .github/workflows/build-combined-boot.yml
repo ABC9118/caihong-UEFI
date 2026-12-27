@@ -151,19 +151,6 @@ jobs:
                OUT="${RUNNER_TEMP}/selout_probe" SEL_KEYS=0 SEL_PROBE=1 \
                REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
                SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
-      - name: Build keys-nowin diagnostic selector (N3)
-        run: |
-          make -C tools/combined-boot/selector \
-               OUT="${RUNNER_TEMP}/selout_keys_nowin" SEL_KEYS=1 SEL_WINDOW=0 \
-               REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
-               SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
-      - name: Build keys-novbar-nowin diagnostic selector (N3)
-        run: |
-          make -C tools/combined-boot/selector \
-               OUT="${RUNNER_TEMP}/selout_keys_novbar" SEL_KEYS=1 SEL_WINDOW=0 SEL_NOVBAR=1 \
-               REQ_KREL="$REQ_KREL" SEL_KREL="$SEL_KREL" \
-               SHIM_KREL="$SHIM_KREL" ANDROID_STEXT="$ANDROID_STEXT"
-
       - name: Assemble variants
         run: |
           set -e
@@ -204,21 +191,6 @@ jobs:
             --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default android \
             --out out/caihong-combined-default-android-nokeys.img \
             --json-out out/caihong-combined-default-android-nokeys.json
-          # N3 诊断件（批 #142）：keys 件 + 窗体摘除（SEL_WINDOW=0）。
-          #   能进安卓 => 逃逸窗 SPMI 轮询毒化 stext 跳转态（领先假设）；
-          #   仍挂   => 毒物在 arm/disarm/restore 链或 fallthrough 组合。
-          python3 tools/combined-boot/combine_caihong_boot.py request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "${RUNNER_TEMP}/selout_keys_nowin/selector.bin" --default android \
-            --out out/caihong-combined-default-android-keys-nowin.img \
-            --json-out out/caihong-combined-default-android-keys-nowin.json
-          # N3 二阶：再摘 VBAR 武装/解除（SEL_NOVBAR=1；保留 SP 槽+私有栈+清零+restore）。
-          #   nowin 能进而此件挂 => VBAR 劫持链；两件都挂 => SP 槽/私有栈/restore 链。
-          python3 tools/combined-boot/combine_caihong_boot.py request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "${RUNNER_TEMP}/selout_keys_novbar/selector.bin" --default android \
-            --out out/caihong-combined-default-android-keys-novbar.img \
-            --json-out out/caihong-combined-default-android-keys-novbar.json
           # 写探针件：与 23a727e 可用 nokeys 唯一差异 = 一条 str 到槽内零区。
           # 进 Windows => 本阶段可写，v3 死于 VBAR 劫持；900E => store 即死。
           python3 tools/combined-boot/combine_caihong_boot.py request \
@@ -247,8 +219,6 @@ jobs:
             echo '| default-uefi | 跳选择器 | 默认进 UEFI→Windows；开机 3 秒内按住音量下/电源 = 本次回 Android（翻转，不持久） |'
             echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题 |'
             echo '| default-android-nokeys | 跳选择器（无按键代码） | N1 二分件：nokeys+默认 Android；能进=keys 保护窗收尾嫌疑，仍挂=STEXT 目标口径嫌疑 |'
-            echo '| default-android-keys-nowin | 跳选择器（keys 件无窗体） | N3 一阶：摘 SPMI 逃逸窗；能进=窗体 SPMI 轮询毒化跳转态，仍挂=arm/disarm/restore 链 |'
-            echo '| default-android-keys-novbar | 跳选择器（keys 件无窗体无 VBAR） | N3 二阶：再摘 VBAR 武装；nowin 能进而此件挂=VBAR 劫持链，两件都挂=SP 槽/私有栈/restore 链 |'
             echo '| probwrite | 跳选择器（仅多一条 str） | 写探针：进 Windows => 可写、v3 死于 VBAR；900E => 本阶段 store 即死，选择器转无栈 asm |'
             echo ""
             echo "一次性刷写（需电脑）：\`fastboot flash boot_b caihong-combined-<变体>.img\`"
