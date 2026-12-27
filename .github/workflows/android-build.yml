@@ -30,6 +30,12 @@ name: android-build
 # 2.2.10，kotlin-android 插件移除）/ Gradle wrapper 9.5.0 / compileSdk 37 /
 # Compose 全线 1.11.1（对齐 coui POM 传递 foundation 1.11.1）/
 # activity-compose 1.13.1 / SDK 步 platforms;android-37 + build-tools;36.0.0。
+# 修复记录 3（CI 第三轮 run 52052779434 抓）：platforms;android-37 包 ID 不
+# 存在——从 API 37 起 Google 只发布 major.minor 形态 ID（android-37.0/37.1…），
+# 裸 major ID 在 stable/canary 全渠道不可见（YAPT issue #548 与 VirtualClubs
+# PR #54 双实证；compileSdk=37 整数由 AGP 自动解析到 minor platform，只装
+# android-37.0 即可）。SDK 步包 ID 改 platforms;android-37.0
+# （build-tools;36.0.0 与 cmdline-tools 11076708 钉不变——第二轮已实证可装包）。
 # ============================================================================
 on:
   push:
@@ -76,7 +82,7 @@ jobs:
           unzip -q /tmp/cmdtools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
           mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Unit tests (PartitionMath 纯函数)
         run: ./gradlew --no-daemon testDebugUnitTest
