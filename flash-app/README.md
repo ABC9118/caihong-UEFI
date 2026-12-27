@@ -59,10 +59,22 @@
   路径）；**JB↔androidx 跨系运行时替换**（coui 编译基线 JB foundation 1.11.1 vs
   运行时 androidx foundation 1.11.1，同版本号同包名同 API）=CI 编译期背书+
    真机窗口运行时验证点（0.1 为壳+探针，UI 运行时验证随真机窗口）；coui
-   experimental→pin+回归 fixture。第七轮（run 52057167630）：口径 2 全组
-   exclude 误剪 window-size 内核 1.4.0 致连锁误报；POM 全链实证收敛口径 2′
-   （组级精确排除+window-size 内核显式钉+material3 1.4.0 签名线对齐 coui
-   编译基线）——第八轮验证中。
+   experimental→pin+回归 fixture。第七至十一轮（run 52057167630→
+   52062424876）CI 闭环：⑦口径 2 全组 exclude 误剪 window-size 内核
+   1.4.0 致连锁误报→POM 全链实证收敛口径 2′（组级精确排除+window-size
+   内核显式钉+material3 1.4.0 签名线对齐 coui 编译基线）⑧依赖面全通后剩
+   staging 源码对 coui 2.3.0 API 形态假设错误七类（SnackbarHostState 双
+   类型分裂/PreferenceCategory 错包 import×4/漏 import×2/NavigationBar
+   items 形态/Checkbox checked 形态/TextButton 尾随 lambda/extended 图标
+   扩展属性 receiver）——用户裁定 A 由执行对话直接修仓库源码（9 文件；
+   coui 官方源签名/example demo/aar 类清单/编译器候选声明全链背书；
+   staging 与 gen 脚本不动，返工结论另回分对话）⑨ShellApp/HomeScreen
+   重写时误删 extended 图标 import（COUIIcons.X 扩展属性形态依赖
+   import）恢复⑩@Composable context 违规三类全修（stringResource 入
+   onClick/launch lambda×7 处模板预提+闭包捕获；remember 包
+   COUIScrollBehavior/rememberTopAppBarState 双 @Composable 工厂改参数位
+   内联构造；remember 包 @Composable segColor 改直接 map）⑪第十一轮全绿：
+   单测 5/5+assembleDebug+artifact caihong-app-shell-debug 上传。
 
 ## 目录
 

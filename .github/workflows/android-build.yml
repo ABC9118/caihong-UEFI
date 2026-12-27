@@ -91,6 +91,19 @@ name: android-build
 # NavigationBar 改 content-lambda 形态；Checkbox 改 state/onClick；
 # TextButton 具名 onClick；图标改 COUIIcons.X 形态；FlashWizard 补两 import。
 # staging 与 gen 脚本不动（返工结论另回分对话）。
+# 修复记录 8（CI 第十一轮 run 52062424876 闭环 SUCCESS）：第十轮源码返工后
+# 剩余 @Composable context 违规三类全修——①stringResource 在非 Composable
+# lambda 内调用（TextButton onClick 1 处+协程 launch 回调 7 处）：模板文案
+# 预提 @Composable 作用域+闭包捕获（FlashWizardScreen about_demo_text/
+# MirrorProbePanel×3/RootProbePanel×3/GptProbePanel parse_fail）②remember{
+# COUIScrollBehavior(rememberTopAppBarState())} 非法（coui basic/TopAppBar.kt
+# 源实证两工厂均 @Composable 且 COUIScrollBehavior 内部自带 remember
+# (state,...)）：去 remember 变量改 TopAppBar scrollBehavior 参数位内联构造
+# （调研文档 UI-DESIGN-TABLET 记载形态+PartitionScreen/FlashWizardScreen
+# 同形态未报错实证）③PartitionScreen remember(allRows){...segColor()}
+# （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
+# assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
+# 闭环（共十一轮：52048889287→52062424876）。
 # ============================================================================
 on:
   push:
