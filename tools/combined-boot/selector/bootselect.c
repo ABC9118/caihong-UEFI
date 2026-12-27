@@ -37,6 +37,14 @@
  *         =MMIO 读总线 stall → 定屏零枚举）；
  *       SEL_NOVBAR=1 摘 VBAR 武装/解除（保留 SP 槽写+私有栈+清零+
  *         restore_sp_and_jump），二阶分离 VBAR 劫持链。
+ *   M2-v10 (2026-12-27)：guard 结构修复（预工作批 #145；真机四例矩阵驱动）。
+ *     v9 真机：常态双方向正常（N1 修复保持=hand-asm 窗体无毒），但按住
+ *     翻转双方向失效——根因=v9「对称双 guard」把跳转写死在支路内（uefi
+ *     支路窗后硬跳 shim、android 支路硬跳 stext），keys_escape_window()
+ *     的翻转结果 to_uefi=0/1 从未被消费（v5/v8 正确结构=guard 内只
+ *     arm→窗→disarm，跳转在 guard 外统一按 to_uefi 分叉）。v10 = v9 窗体
+ *     hand-asm 块逐字保留 + guard 回归 v8 单 guard + to_uefi=!to_uefi +
+ *     统一分叉；x4-x7 清零/N3 退役/不变量全继承。
  *   M2-v9 (2026-12-27)：形态回归修复（预工作批 #144；H1/H2/H3 经验
  *     bracket 驱动）。#143 ⑫-㉓ 定案：E2（v5 件今日翻转进安卓✓）vs
  *     E1/H1（v8 件/v8+v5FD 件翻转挂）vs H2（v8 件+v5 选择器件翻转✓）vs
@@ -570,8 +578,9 @@ void selector_main(void)
 			inv == (target ^ 0xFFFFFFFFu));
 
 #if SEL_KEYS
-	{	/* keys 件到此分叉：v9 对称双 guard——两条支路各自 arm→窗→disarm
-		 * 后原子收尾（形态回归 v5 的 guard 内窗体结构，双向同形）。
+	{	/* keys 件到此分叉：单 guard + 统一分叉（v10 结构回归 v8 已实证形态：
+		 * guard 内只 arm→窗→disarm，跳转在 guard 外统一按 to_uefi 分叉
+		 * 消费翻转结果——v9 双 guard 硬跳缺陷与修复见版本史 M2-v10）。
 		 * tbl 必须用【符号差】：本镜像链接地址=0 且运行时被整体搬移，
 		 * (uintptr_t)chv_vectors 经 adr 取到的是已重定位的运行时全地址
 		 * (L+0x2400800)，再叠加 base 即双重基数 → ldr 垃圾地址 → v4 件
@@ -583,13 +592,13 @@ void selector_main(void)
 		 * 或电源 ≥150ms = 本次翻转到另一边（不重刷请求页、不持久化）。
 		 * 页无效/全零/垃圾的安全基线不变（起跳 to_uefi=0），逃逸键 =
 		 * 用户显式意图，翻转照常生效。
-		 * v9：双 guard 同形编译（uefi 支路 = v5 已实证形态；android 支路
-		 * 同形）——android-default 按住翻转恢复（v6 需求语义不变）。 */
+		 * v10：单 guard（双态常开窗体一次调用）+ to_uefi=!to_uefi 翻转
+		 * + guard 外统一分叉（回归 v8 实证结构）。 */
+		arm_protection(tbl, x0, base + SHIM_KREL);
+		if (keys_escape_window())
+			to_uefi = !to_uefi;   /* 本次翻转；不重刷、不持久化 */
+		disarm_protection(tbl);
 		if (to_uefi) {
-			arm_protection(tbl, x0, base + SHIM_KREL);
-			if (keys_escape_window())
-				to_uefi = 0;   /* 本次回 Android（不重刷、不持久化） */
-			disarm_protection(tbl);
 			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
 		}
@@ -601,10 +610,6 @@ void selector_main(void)
 		 * 污染面，当年真机可用不矛盾）；x4 未清=代码级实锤缺陷（接手人
 		 * 补充文件嫌疑②）。清零在 mov x0 之后执行，%0 即便被分入 x4-x7
 		 * 也是先读后清，顺序安全。 */
-		arm_protection(tbl, x0, base + SHIM_KREL);
-		if (keys_escape_window())
-			to_uefi = 1;   /* 本次翻转到 UEFI→Windows（不重刷、不持久化） */
-		disarm_protection(tbl);
 		__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr\n"
 				 "mov x4, xzr\nmov x5, xzr\nmov x6, xzr\nmov x7, xzr"
 				 :: "r"(x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
