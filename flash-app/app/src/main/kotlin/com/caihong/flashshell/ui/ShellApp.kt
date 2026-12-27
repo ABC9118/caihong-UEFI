@@ -34,9 +34,9 @@ import com.caihong.flashshell.ui.shell.RootGate
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.glasmioTypography
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
-import io.github.neoruaa.glasmio.glass.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState

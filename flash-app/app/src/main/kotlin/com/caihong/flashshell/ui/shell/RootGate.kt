@@ -30,7 +30,7 @@ import com.caihong.flashshell.engine.ProbeState
 import com.caihong.flashshell.engine.RootProbe
 import com.caihong.flashshell.engine.RootResult
 import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.glass.LocalGlassColors
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import kotlinx.coroutines.launch
