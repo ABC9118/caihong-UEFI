@@ -37,16 +37,20 @@
   （properties 钉 services.gradle.org 官方渠道）；单测+assembleDebug；
   artifact `caihong-app-shell-debug` 14d）。
 - 本地仅允许 Android Studio 同步/编译用于 UI 开发验证（不产出发布物）。
-- 版本口径：versionName **0.1** / versionCode 1；工具链=AGP 9.3.3（内建
-  Kotlin 2.2.10，kotlin-android 插件已移除）/ Gradle 9.5.0（wrapper 入库钉）/
-  compose 编译器插件 2.2.10 / Compose 全线 1.11.1 / activity-compose 1.13.1 /
-  coui 2.3.0（`-android` 坐标）；minSdk 29 / compileSdk 37 / targetSdk 35
-  （target 36 排期=拍板项④另行）。
-- 已知边界（2026-12-27 CI 首跑实证对齐）：coui 2.3.0 AAR metadata
+- 版本口径：versionName **0.1** / versionCode 1；工具链=AGP 9.3.3（内建 Kotlin
+  机制保留，kotlin-android 插件已移除；编译器经根 buildscript classpath pin
+  KGP 2.4.10 override 内建下限 2.2.10——对齐 coui 2.3.0 aar 的 Kotlin 2.4.10
+  编译基线，CI run 52054257105 实证内建 2.2.10 读 coui/stdb 2.4.10 metadata
+  hard fail）/ Gradle 9.5.0（wrapper 入库钉）/ compose 编译器插件 2.4.10 /
+  Compose 全线 1.11.1 / activity-compose 1.13.1 / coui 2.3.0（`-android` 坐标）；
+  minSdk 29 / compileSdk 37（platform 包 ID 形态 android-37.0，API 37 起 Google
+  不发裸 major ID）/ targetSdk 35（target 36 排期=拍板项④另行）。
+- 已知边界（2026-12-27 CI 四轮实证闭环）：coui 2.3.0 AAR metadata
   minCompileSdk=37（全版本线 1.0.0→2.3.0 实证）→ 工具链升代 AGP 9.3.3 /
   compileSdk 37 / Compose 1.11.1（coui POM 传递 foundation 1.11.1 同线）；
-  coui experimental→pin+回归 fixture；内建 Kotlin 2.2.10 与 coui 传递
-  kotlin-stdlib 2.4.10 的 metadata 读兼容=首跑验证点。
+  KGP/compose 插件 2.4.10 经 buildscript classpath pin（AGP 9 官方 override
+  路径）；coui experimental→pin+回归 fixture；内建 Kotlin 与 coui 传递
+  kotlin-stdlib 2.4.10 的 metadata 兼容性=已实证必须编译器 >= 2.4.10。
 
 ## 目录
 

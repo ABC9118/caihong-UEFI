@@ -36,6 +36,14 @@ name: android-build
 # PR #54 双实证；compileSdk=37 整数由 AGP 自动解析到 minor platform，只装
 # android-37.0 即可）。SDK 步包 ID 改 platforms;android-37.0
 # （build-tools;36.0.0 与 cmdline-tools 11076708 钉不变——第二轮已实证可装包）。
+# 修复记录 4（CI 第四轮 run 52054257105 抓）：:app:compileDebugKotlin FAILED——
+# coui 2.3.0 aar 与传递 kotlin-stdlib 2.4.10 的 Kotlin metadata 版本高于 AGP
+# 9.3.3 内建编译器下限 2.2.10（"compiled with an incompatible version of
+# Kotlin" hard fail，连锁 Unresolved reference 全 coui 符号）。修复=AGP 9 官方
+# override 路径：根 buildscript classpath pin kotlin-gradle-plugin:2.4.10
+# （AGP 9 文档：更新 KGP 须经顶层 buildscript classpath 声明）+ compose 编译
+# 器插件同线升 2.4.10（KGP/compose 同版本发布纪律；2.4.10 marker 存在性
+# Maven Central 实证）。消费方编译器 >= coui 编译基线 2.4.10 即读 metadata。
 # ============================================================================
 on:
   push:
@@ -62,6 +70,8 @@ jobs:
     defaults:
       run:
         working-directory: flash-app
+    env:
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@v4
 
