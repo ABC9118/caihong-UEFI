@@ -8,31 +8,31 @@ class HomeMathTest {
         PartitionRow(index, name, size, code, byName, null)
 
     @Test
-    fun typeGroup esp by code and byName() {
+    fun typeGroup_esp_by_code_and_byName() {
         assertEquals(HomeMath.PartitionTypeGroup.Esp, HomeMath.typeGroup("esp", "esp", "EF00"))
         assertEquals(HomeMath.PartitionTypeGroup.Esp, HomeMath.typeGroup("sda15（未核）", "sda15", "EF00"))
     }
 
     @Test
-    fun typeGroup windows family() {
+    fun typeGroup_windows_family() {
         assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("windows", "windows", "0700"))
         assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("msr", "msr", "FFFF"))
         assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("x", "x", "0700"))
     }
 
     @Test
-    fun typeGroup android family() {
+    fun typeGroup_android_family() {
         assertEquals(HomeMath.PartitionTypeGroup.Android, HomeMath.typeGroup("super", "super", "FFFF"))
         assertEquals(HomeMath.PartitionTypeGroup.Android, HomeMath.typeGroup("userdata", "userdata", "A03A"))
     }
 
     @Test
-    fun typeGroup unverified oem falls to Other() {
+    fun typeGroup_unverified_oem_falls_to_Other() {
         assertEquals(HomeMath.PartitionTypeGroup.Other, HomeMath.typeGroup("oem01（名称未核）", "oem01", "—"))
     }
 
     @Test
-    fun donutSegments aggregates four groups() {
+    fun donutSegments_aggregates_four_groups() {
         val rows = listOf(
             row(14, "esp", 1 * PartitionMath.GiB, "EF00", "esp"),
             row(16, "msr", 16 * PartitionMath.MiB, "FFFF", "msr"),
@@ -50,7 +50,7 @@ class HomeMathTest {
     }
 
     @Test
-    fun alignLiveSizes replaces by index with name guard() {
+    fun alignLiveSizes_replaces_by_index_with_name_guard() {
         val fixture = listOf(row(1, "oem01", 8 * PartitionMath.MiB, "—"), row(14, "esp", 1 * PartitionMath.GiB, "EF00", "esp"))
         val live = listOf(
             LivePartitionSource.ProcRow("sda1", 16 * PartitionMath.MiB),
@@ -62,7 +62,7 @@ class HomeMathTest {
     }
 
     @Test
-    fun alignLiveSizes falls back under 13 rows() {
+    fun alignLiveSizes_falls_back_under_13_rows() {
         val fixture = listOf(row(1, "oem01", 8 * PartitionMath.MiB, "—"))
         val live = listOf(LivePartitionSource.ProcRow("sda1", 16 * PartitionMath.MiB))
         val aligned = HomeMath.alignLiveSizes(fixture, live)
@@ -70,7 +70,7 @@ class HomeMathTest {
     }
 
     @Test
-    fun fraction guards zero total() {
+    fun fraction_guards_zero_total() {
         assertEquals(0f, HomeMath.fraction(5, 0))
         assertEquals(1f, HomeMath.fraction(5, 5))
     }
