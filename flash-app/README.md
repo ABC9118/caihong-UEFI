@@ -42,15 +42,22 @@
   KGP 2.4.10 override 内建下限 2.2.10——对齐 coui 2.3.0 aar 的 Kotlin 2.4.10
   编译基线，CI run 52054257105 实证内建 2.2.10 读 coui/stdb 2.4.10 metadata
   hard fail）/ Gradle 9.5.0（wrapper 入库钉）/ compose 编译器插件 2.4.10 /
-  Compose 全线 1.11.1 / activity-compose 1.13.1 / coui 2.3.0（`-android` 坐标）；
-  minSdk 29 / compileSdk 37（platform 包 ID 形态 android-37.0，API 37 起 Google
-  不发裸 major ID）/ targetSdk 35（target 36 排期=拍板项④另行）。
-- 已知边界（2026-12-27 CI 四轮实证闭环）：coui 2.3.0 AAR metadata
+  Compose 全线 1.11.1（androidx 系；coui 传递的 JB 系 foundation/window-size-class
+  已 exclude 全组——同包名同类 duplicate D8 必挂，宿主 androidx 同版本线补位）/
+  material3 1.4.0（源码 import androidx.compose.material3，coui 文档「宿主自备
+  Material3」；选 1.4.0=其 compose 依赖线 1.8/1.9 低于工程钉 1.11.1，仲裁向上
+  无漂移，1.5.0 会拉 1.12.0 不取）/ activity-compose 1.13.1 / coui 2.3.0
+  （`-android` 坐标）；minSdk 29 / compileSdk 37（platform 包 ID 形态
+  android-37.0，API 37 起 Google 不发裸 major ID）/ targetSdk 35（target 36
+  排期=拍板项④另行）。
+- 已知边界（2026-12-27 CI 六轮实证闭环）：coui 2.3.0 AAR metadata
   minCompileSdk=37（全版本线 1.0.0→2.3.0 实证）→ 工具链升代 AGP 9.3.3 /
   compileSdk 37 / Compose 1.11.1（coui POM 传递 foundation 1.11.1 同线）；
   KGP/compose 插件 2.4.10 经 buildscript classpath pin（AGP 9 官方 override
-  路径）；coui experimental→pin+回归 fixture；内建 Kotlin 与 coui 传递
-  kotlin-stdlib 2.4.10 的 metadata 兼容性=已实证必须编译器 >= 2.4.10。
+  路径）；**JB↔androidx 跨系运行时替换**（coui 编译基线 JB foundation 1.11.1 vs
+  运行时 androidx foundation 1.11.1，同版本号同包名同 API）=CI 编译期背书+
+  真机窗口运行时验证点（0.1 为壳+探针，UI 运行时验证随真机窗口）；coui
+  experimental→pin+回归 fixture。
 
 ## 目录
 
