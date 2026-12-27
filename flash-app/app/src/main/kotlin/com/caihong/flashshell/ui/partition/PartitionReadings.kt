@@ -73,8 +73,8 @@ fun assemblePartitionReading(): PartitionReading {
         segments = PartitionGroups.lineSegments(
             rows = aligned,
             gpt = gpt,
-            diskTotalSectors = PartitionFixture.DISK_TOTAL_SECTORS,
-            tailFreeSectors = PartitionFixture.DISK_FREE_TAIL_SECTORS,
+            diskTotalSectors = PartitionFixture.DISK_TOTAL_SECTORS.toLong(),
+            tailFreeSectors = PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong(),
         ),
         channel = channel,
         diag = LivePartitionSource.diagnose(),

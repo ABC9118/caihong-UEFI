@@ -38,7 +38,7 @@ object PartitionGroups {
         gpt: LivePartitionSource.GptSummary?,
         diskTotalSectors: Long,
         tailFreeSectors: Long,
-        firstUsable: Long = PartitionFixture.FIRST_USABLE_SECTOR,
+        firstUsable: Long = PartitionFixture.FIRST_USABLE_SECTOR.toLong(),
     ): List<LineSegment> {
         if (diskTotalSectors <= firstUsable || rows.isEmpty()) return emptyList()
         val tail = tailFreeSectors.coerceAtLeast(0L)
