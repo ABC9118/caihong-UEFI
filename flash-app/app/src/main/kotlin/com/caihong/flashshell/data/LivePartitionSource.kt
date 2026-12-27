@@ -20,8 +20,16 @@ object LivePartitionSource {
     /** 分区数据源：一级 /proc/partitions → 二级 /sys/block/sda → fixture 回落。 */
     enum class PartitionSource { Proc, Sysfs, Fixture }
 
-    /** live 读诊断（fail 上屏用，如实计数不编造）。 */
+    /** live 读失败诊断（fail 上屏用，如实计数不编造）。 */
     data class LiveDiagnostic(val procRows: Int, val sysfsRows: Int, val byNameOk: Boolean)
+
+    /**
+     * sda 分区名形态（sd + 盘字母 + 分区号 = sda1；实测名写死守卫）。
+     * CI 批 1 轮 2 测试实证：旧 ^sd\d+$ 对 sda1 零匹配（缺盘字母位）= sdaPartitions 恒空 =
+     * 0.1「live 读失败」真根因（≥13 行阈值门静默吞掉，一直 fixture 回落不报错）。
+     * 三通道（proc/sysfs/by-name）共用此常量，形态假设不再漂移。
+     */
+    val SDA_NAME_RE = Regex("^sd[a-z]\\d+$")
 
     /** /proc/partitions 解析（major minor #blocks name；#blocks×1024=字节）。 */
     fun procPartitions(): List<ProcRow> {
@@ -40,7 +48,7 @@ object LivePartitionSource {
 
     /** sda 分区行（sda1..sda17；含盘行 sda 与 dm/loop 行剔除）。 */
     fun sdaPartitions(): List<ProcRow> =
-        procPartitions().filter { Regex("^sd\\d+$").matches(it.name) }
+        procPartitions().filter { SDA_NAME_RE.matches(it.name) }
 
     /** 二级通道：/sys/block/sda/sdaN/size 枚举（世界可读，零权限零 root；size=512B 扇区数）。 */
     fun sysfsSdaPartitions(): List<ProcRow> = parseSysfsSda(
@@ -51,9 +59,9 @@ object LivePartitionSource {
         },
     )
 
-    /** 纯函数：sysfs 子目录枚举 → 分区行（^sd\d+$ 过滤；size 数字 × 512；坏值跳过）。 */
+    /** 纯函数：sysfs 枚举 → 分区行（SDA_NAME_RE 过滤；size 数字 × 512；坏值跳过）。 */
     fun parseSysfsSda(entries: List<String>, sizeText: (String) -> String?): List<ProcRow> =
-        entries.filter { Regex("^sd\\d+$").matches(it) }.mapNotNull { name ->
+        entries.filter { SDA_NAME_RE.matches(it) }.mapNotNull { name ->
             sizeText(name)?.toLongOrNull()?.let { ProcRow(name, it * 512L) }
         }
 
@@ -70,12 +78,12 @@ object LivePartitionSource {
     fun diagnose(): LiveDiagnostic =
         LiveDiagnostic(procRows = sdaPartitions().size, sysfsRows = sysfsSdaPartitions().size, byNameOk = byNameMap() != null)
 
-    /** by-name 枚举（无 root 可能失败→null=降级标注）。 */
+    /** by-name 枚举（无 root 可能失败→null=降级标注；目标名形态 sdaN，同 SDA_NAME_RE）。 */
     fun byNameMap(): Map<String, String>? = runCatching {
         File("/dev/block/by-name").listFiles()
             ?.filter { it.isDirectory.not() }
             ?.associate { it.name to (it.canonicalFile.name.takeIf { n -> n != it.name } ?: it.name) }
-            ?.filterValues { Regex("^sd\\d+$").matches(it) }
+            ?.filterValues { SDA_NAME_RE.matches(it) }
     }.getOrNull()
 
     data class GptEntry(

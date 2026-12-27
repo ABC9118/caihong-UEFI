@@ -1,10 +1,22 @@
 package com.caihong.flashshell.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 分区 live 二级通道（/sys/block/sda）解析纯函数测试。 */
+/** 分区 live 二级通道（/sys/block/sda）解析纯函数测试 + 分区名形态守卫。 */
 class LivePartitionSourceTest {
+    @Test
+    fun sda_name_regex_requires_disk_letter() {
+        val re = LivePartitionSource.SDA_NAME_RE
+        assertTrue(re.matches("sda1"))
+        assertTrue(re.matches("sda17"))
+        assertFalse(re.matches("sda")) // 盘行（不含分区号）
+        assertFalse(re.matches("sd1")) // 缺盘字母位=旧 regex 形态（CI 轮 2 实证零匹配根因）
+        assertFalse(re.matches("dm-0"))
+        assertFalse(re.matches("loop0"))
+    }
     @Test
     fun parse_sysfs_maps_sectors_x_512() {
         val rows = LivePartitionSource.parseSysfsSda(
