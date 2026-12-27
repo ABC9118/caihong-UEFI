@@ -13,7 +13,7 @@ android {
         // 每 run 临时 keystore=签名跨 run 不稳，SukiSU 按签名授权随卸装重装失效
         // （用户每重装需重新授权 root 的根因）。固定入库后签名稳定，授权一次长期
         // 有效。debug 密钥无发布意义，公开仓入库属开源惯例。
-        create("debug") {
+        getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
