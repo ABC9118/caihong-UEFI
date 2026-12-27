@@ -104,6 +104,21 @@ name: android-build
 # （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
 # assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
 # 闭环（共十一轮：52048889287→52062424876）。
+# 修复记录 9（v0.2 批 1，2026-12-27，CI 轮 12–14：52077694530 fail→52078983272 fail→
+# 52079734364 SUCCESS @ebfd149；12 单测+assembleDebug+artifact caihong-app-shell-debug）：
+# v0.2 返工批 1=设计基座（designsystem：EffectLayer 效果层接缝+LocalPageBackdrop 页记录/
+# BlurProviders coui 材质模糊三提供者/MotionKit StaggerItem）+RootProbe 组件+BuildPropSource
+# （ro.build.display.id / ro.vendor.product.oem 世界可读通道）+coui-blur-android:2.3.0 新依赖
+# （aar minSdk33>工程29→manifest tools:overrideLibrary 放行，运行时 isRuntimeShaderSupported
+# 全路径门控，API<33 模糊路径类不触发）+RootGate 冷启动 root 闸（用户裁定）+ShellTopBar 凝光
+# 模糊（TopAppBarGlow，glow 非空自动抑 divider）+三态导航（Rail/FloatingNavigationBar/Auto，
+# 设置可切）+五屏 nestedScroll/pageRecorder 接线+管理模式 SegmentButton 重分组+设置白块修
+# （SidePaneLayout 壳铺 backgroundWithCard+pane 改 Card+CardListGroup+ArrowPreference）。
+# 轮 1 六编译错（emptyList infix 推断/AnimatedVisibilityScope receiver/Int-Long/深层 lambda
+# Composable 上下文/sealed-when 穷尽/误删字符串）。轮 2 两测试挂=live 读失败真根因实证：
+# 分区名 regex ^sd\d+$ 对 sda1 零匹配（缺盘字母位）→sdaPartitions 恒空→≥13 行阈值门静默
+# 吞掉→恒 fixture 回落；修=SDA_NAME_RE=^sd[a-z]\d+$ 三通道共用（proc/sysfs/by-name）+
+# 形态守卫测试+二级通道 /sys/block/sda 枚举+失败诊断计数上屏。
 # ============================================================================
 on:
   push:
