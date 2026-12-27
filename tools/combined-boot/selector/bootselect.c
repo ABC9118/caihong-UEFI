@@ -30,7 +30,12 @@
  *     变量化（keys 先存局部变量=数据依赖，不跨 asm 标志链）；④x4-x7
  *     清零（v7 N1 修复原子，GUI 线从 v6 迁移缺失——android 收尾+nokeys
  *     路径双补足）；⑤单 guard+统一分叉（GUI 线继承 v6 正确结构，v9 双
- *     guard 硬跳缺陷从未引入本线）。
+ *     guard 硬跳缺陷从未引入本线）；⑥AAPCS 形参契约（真机挂死根治：
+ *     selector_main(dtb_x0, self_x1) 以形参承接入口桩已置的 x0=DTB/x1=self，
+ *     删除裸读物理寄存器的输出 asm——裸读未声明输入，可被后续调用的实参
+ *     装配调度抢跑，self/DTB 双捕获垃圾 → base/tbl 全垃圾 → 分叉 br 垃圾
+ *     地址 fault 停第一屏；bin 反asm实证，v11 monolith 无早期调用侥幸
+ *     未爆，模块化读者调用引爆该潜伏 UB）。
  *   M2-v7 (GUI 批，2026-12-26)：图形 picker + FDT 门控 + CHSB2 读者。
  *     模块提取（chv_keys/chv_fdt/chv_chsb2/chv_picker/chv_font，v6 配方
  *     逐字迁移零行为变更）；新增门控优先级：bootmonitor.bootmode=
@@ -311,13 +316,18 @@ static inline void restore_sp_and_jump(uintptr_t tbl, uintptr_t target)
 }
 #endif /* SEL_KEYS */
 
-void selector_main(void)
+/* AAPCS 形参契约（融合批 #150 真机挂死修复，CI 轮 5）：入口桩三形态
+ * （keys/nokeys/probe）b selector_main 前均已置 x0=ABL 交接 DTB、x1=self，
+ * 恰为 AAPCS 前两个实参寄存器。原实现以输出 asm 裸读物理寄存器 x1/x0
+ * 承接 self/DTB——裸读未声明为输入，寄存器分配器不知其被读，读者实参
+ * 装配（add x1, sp, #0x20）被调度到 asm 之前执行，self/DTB 双捕获成
+ * 垃圾 → base/tbl 全垃圾 → arm 武装 VBAR 到垃圾地址 → 窗体后分叉 br
+ * 垃圾地址 fault → 停第一屏（bin 反asm实证：mov x21, x1 位于 add x1,
+ * sp, #0x20 之后）。改走形参：值由调用约定承载，prologue 必先存后毁，
+ * 构造性免疫调度器抢跑。 */
+void selector_main(uint64_t dtb_x0, uintptr_t self_x1)
 {
-	uintptr_t self;
-	__asm__ volatile("mov %0, x1" : "=r"(self));
-	uintptr_t base = self - SEL_KREL;          /* kernel 段运行时基址 */
-	uint64_t x0;
-	__asm__ volatile("mov %0, x0" : "=r"(x0)); /* ABL 交接信息（=DTB），原样带给 shim/stext */
+	uintptr_t base = self_x1 - SEL_KREL;       /* kernel 段运行时基址 */
 
 	/* 1) CHSB2 请求页仲裁（v2 记录；v1 兼容；无效→NONE→Android 基线）。 */
 	ChvPageReq req;
@@ -331,7 +341,7 @@ void selector_main(void)
 	int passthrough = 0, force = 0, fb_ok = 0;
 #if SEL_FDTGATE
 	{
-		ChvFdtResult fr = ChvFdtWalk((const uint8_t *)(uintptr_t)x0,
+		ChvFdtResult fr = ChvFdtWalk((const uint8_t *)(uintptr_t)dtb_x0,
 		                             CHV_FDT_MAX);
 		if (fr.Gate == CHV_GATE_STOCK) {
 			to_uefi = 0;               /* recovery/充电：直通原厂内核，根治边界 */
@@ -366,7 +376,7 @@ void selector_main(void)
 		 * = v11 hand-asm 形态（chv_keys.c ChvKeysEscapeWindow，naked 单一同
 		 * 构块，块内零 bl，形态确定性免疫编译器漂移）。 */
 		uint32_t keys = 0;
-		arm_protection(tbl, x0, base + SHIM_KREL);
+		arm_protection(tbl, dtb_x0, base + SHIM_KREL);
 		if (!passthrough && !force) {
 #if SEL_GRAPHICS
 			if (fb_ok) {
@@ -392,7 +402,7 @@ void selector_main(void)
 		if (keys)
 			to_uefi = !to_uefi;   /* 本次翻转；不重刷、不持久化（变量化消费=数据依赖） */
 		if (to_uefi) {
-			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
+			__asm__ volatile("mov x0, %0" :: "r"(dtb_x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
 		}
 		/* 进安卓：x0 必须【原样保留 ABL 交来的 DTB 地址】（arm64 boot 协议）；
@@ -403,13 +413,13 @@ void selector_main(void)
 		 * 也是先读后清，顺序安全。 */
 		__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr\n"
 				 "mov x4, xzr\nmov x5, xzr\nmov x6, xzr\nmov x7, xzr"
-				 :: "r"(x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
+				 :: "r"(dtb_x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
 		restore_sp_and_jump(tbl, base + ANDROID_STEXT);
 	}
 #endif
 
 	if (to_uefi) {
-		__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
+		__asm__ volatile("mov x0, %0" :: "r"(dtb_x0) : "x0");
 		jump(base + SHIM_KREL);
 	}
 
@@ -418,7 +428,7 @@ void selector_main(void)
 	 * 协议健壮性一致；v7 N1 修复原子补足）。 */
 	__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr\n"
 			 "mov x4, xzr\nmov x5, xzr\nmov x6, xzr\nmov x7, xzr"
-			 :: "r"(x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
+			 :: "r"(dtb_x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
 	jump(base + ANDROID_STEXT);
 
 	for (;;)

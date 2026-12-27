@@ -141,6 +141,17 @@ def main():
           "uint32_t keys = 0;" in bs and "if (keys)" in bs)
     check("bootselect-fused-x47-clear（x4-x7 清零双路径）",
           bs.count("mov x4, xzr") == 2 and bs.count("mov x7, xzr") == 2)
+    # 7) 真机挂死修复（融合批 #150 CI 轮 5 根因）：selector_main 改走 AAPCS
+    #    形参契约——入口桩已置 x0=ABL 交接 DTB、x1=self，恰为前两个实参寄存
+    #    器；原裸读物理寄存器的输出 asm（未声明输入）曾被读者实参装配调度
+    #    抢跑，self/DTB 双捕获垃圾 → 分叉 br 垃圾地址 fault 停第一屏（bin
+    #    反asm实证）。形参由调用约定承载，prologue 先存后毁，构造性可靠。
+    check("bootselect-aapcs-params（selector_main 形参契约）",
+          "void selector_main(uint64_t dtb_x0, uintptr_t self_x1)" in bs)
+    check("bootselect-no-bare-reg-read（无裸读物理寄存器 asm）",
+          '"mov %0, x1"' not in bs and '"mov %0, x0"' not in bs)
+    check("bootselect-dtb-param-flow（dtb_x0 流向 4 个分叉/arm asm 实参）",
+          bs.count('"r"(dtb_x0)') == 4)
     kc = (SEL / "chv_keys.c").read_text(encoding="utf-8")
     check("chv-keys-naked-window（hand-asm naked 窗体）",
           "__attribute__((naked, noinline)) uint32_t ChvKeysEscapeWindow(void)" in kc)
