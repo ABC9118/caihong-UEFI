@@ -254,7 +254,7 @@ __attribute__((naked, noinline)) static uint32_t keys_escape_window(void)
 	"mov w9, #0xffff\n"
 	"b .Lw9_pon_done\n"
 	".Lw9_pon_found:\n"
-	"uxtw w9, w13\n"
+	"mov w9, w13\n"
 	".Lw9_pon_done:\n"
 	"uxtw x19, w9\n"
 	"cmp w9, #0xffff\n"
@@ -292,15 +292,15 @@ __attribute__((naked, noinline)) static uint32_t keys_escape_window(void)
 	"mov w9, #0xffff\n"
 	"b .Lw9_gpio_done\n"
 	".Lw9_gpio_found:\n"
-	"uxtw w9, w13\n"
+	"mov w9, w13\n"
 	".Lw9_gpio_done:\n"
 	"uxtw x20, w9\n"
 	"cmp w9, #0xffff\n"
 	"b.eq .Lw9_ret0\n"
 	/* ---- observer 通道基：x21=ch_pon, x22=ch_gpio ---- */
 	"movz x9, #0xc44, lsl #16\n"             /* ARB_OBS */
-	"add x21, x9, x19, uxtw #5\n"            /* +0x20*apid */
-	"add x22, x9, x20, uxtw #5\n"
+	"add x21, x9, x19, lsl #5\n"            /* +0x20*apid */
+	"add x22, x9, x20, lsl #5\n"
 	/* ---- 死线：CNTFRQ 合法(1..2^28-1) 则 deadline=CNTVCT+freq*3，否则 0 ---- */
 	"mrs x27, cntfrq_el0\n"
 	"cmp x27, #1\n"
