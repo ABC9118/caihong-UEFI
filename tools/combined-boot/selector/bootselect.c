@@ -17,6 +17,15 @@
  *     【音量下】或【电源】≥150ms = 本次翻转到另一边（不重刷请求页、
  *     不持久化）。默认 Android 态按住 = 本次 UEFI→Windows（用户需求）；
  *     默认 UEFI 态按住 = 本次回 Android（#87③ 实证语义保留）。
+ *   M2-v7 (2026-12-26)：N1 修复（预工作批 #141；R1 裁定 N1+N2 同批）。
+ *     Android 支路 x4-x7 清零（x4 未清=代码级实锤缺陷：arm64 boot 协议
+ *     x1-x7 应全 0；keys 件 C 帧/SPMI 轮询污染面大）。收尾复核（嫌疑①）
+ *     审计结论：disarm(VBAR/DAIF)→restore_sp_and_jump(SP)→跳前零指令零
+ *     访存链设计正确；异常兜底 abort_go 恢复五元组后跳 shim=可用行为；
+ *     运行时定性由 default-android-nokeys 变体（N2）真机二分。
+ *     ANDROID_STEXT 口径复核：krel 一致（CI 动态注入 layout.json
+ *     stext_krel；Makefile 默认=我方原厂镜像实测 0x1C3AFC4，换镜像必须
+ *     verify 重取）。
  *   M2-v4.2 (6ac8e2a)：default-android 卡 ABL 橙色警告屏、default-uefi 900E，
  *     反汇编逐条定案两桩（v5 全修）：
  *       A) CurrentEL 分派整体高一档（读值=EL<<2，代码把 #4 当 EL2 用）
@@ -75,7 +84,13 @@
 #define SHIM_KREL    0x2410000UL    /* BootShim 在 kernel 段内的偏移 */
 #endif
 #ifndef ANDROID_STEXT
-#define ANDROID_STEXT 0x1C3AFC4UL   /* 原厂 Image code1 的原始目标 */
+/* 原厂 Image code1 的原始目标（krel 口径：相对 kernel 段基址、不含 PAGE，
+ * 与 SEL_KREL/SHIM_KREL/REQ_KREL 同口径——接手人 N1 第 3 问的复核结论）。
+ * CI 由 layout.json stext_krel 动态注入（combine verify 从原厂 code1 的
+ * B 指令反解）；此默认值=我方原厂镜像实测 0x1C3AFC4，仅手动构建回退，
+ * 换原厂镜像必须重新取值，否则跳飞=定屏。两机取值差异（我方 0x1C3AFC4 /
+ * 接手人 0x1C2C7BC）=原厂镜像不同，非口径错误。 */
+#define ANDROID_STEXT 0x1C3AFC4UL
 #endif
 #ifndef SEL_KEYS
 #define SEL_KEYS 1                  /* 0 = 诊断件：旧 76B nokeys 语义复刻 */
@@ -424,11 +439,16 @@ void selector_main(void)
 			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
 		}
-		/* 进安卓：x0 必须【原样保留 ABL 交来的 DTB 地址】（arm64 boot 协议）；
-		 * v4.2 清零 x0 → 内核找不到 DTB 早死，屏停在 ABL 橙色警告（实测）。 */
-		__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
-				 :: "r"(x0) : "x0", "x1", "x2", "x3");
-		restore_sp_and_jump(tbl, base + ANDROID_STEXT);
+	/* 进安卓：x0 必须【原样保留 ABL 交来的 DTB 地址】（arm64 boot 协议）；
+	 * v4.2 清零 x0 → 内核找不到 DTB 早死，屏停在 ABL 橙色警告（实测）。
+	 * v7（N1 修复，批 #141）：x4-x7 同样清零——arm64 boot 协议 x1-x7 应
+	 * 全 0；keys 件 C 帧/SPMI 轮询会污染 x4-x7（nokeys 76B 件无此污染面，
+	 * 当年真机可用不矛盾）；x4 未清=代码级实锤缺陷（接手人补充文件嫌疑②）。
+	 * 清零在 mov x0 之后执行，%0 即便被分入 x4-x7 也是先读后清，顺序安全。 */
+	__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr\n"
+			 "mov x4, xzr\nmov x5, xzr\nmov x6, xzr\nmov x7, xzr"
+			 :: "r"(x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
+	restore_sp_and_jump(tbl, base + ANDROID_STEXT);
 	}
 #endif
 
@@ -437,9 +457,11 @@ void selector_main(void)
 		jump(base + SHIM_KREL);
 	}
 
-	/* 进原厂内核：x0 = ABL 交棒的原 DTB 指针（协议要求），x1-x3 = 0。 */
-	__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr"
-			 :: "r"(x0) : "x0", "x1", "x2", "x3");
+	/* 进原厂内核：x0 = ABL 交棒的原 DTB 指针（协议要求），x1-x7 = 0
+	 * （v7：N1 修复，与 keys 支路同口径清零 x4-x7，协议健壮性一致）。 */
+	__asm__ volatile("mov x0, %0\nmov x1, xzr\nmov x2, xzr\nmov x3, xzr\n"
+			 "mov x4, xzr\nmov x5, xzr\nmov x6, xzr\nmov x7, xzr"
+			 :: "r"(x0) : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7");
 	jump(base + ANDROID_STEXT);
 
 	for (;;)
