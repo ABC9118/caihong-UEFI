@@ -379,17 +379,17 @@ STATIC VOID ChBmUtf16ToAscii (OUT CHAR8 *Dst, IN UINTN DstSize, IN CONST CHAR16 
 
 /* ---------------- 图形渲染 ---------------- */
 
-#define CH_BM_RGB_WHITE   0xFFFFFFu
-#define CH_BM_RGB_TITLE   0x565B63u
-#define CH_BM_RGB_MUTE    0x656B75u
+#define CH_BM_RGB_BG      0x000000u
+#define CH_BM_RGB_TITLE   0xF2F4F8u
+#define CH_BM_RGB_MUTE    0xC7CCD6u
 #define CH_BM_RGB_EDGE    0x4273E2u
-#define CH_BM_RGB_FILL    0xEEF4FFu
-#define CH_BM_RGB_FILL_N  0xF8F9FBu
-#define CH_BM_RGB_EDGE_N  0xE7EAF0u
-#define CH_BM_RGB_TEXT    0x383D46u
-#define CH_BM_RGB_ACTION  0xB06000u
+#define CH_BM_RGB_FILL    0x14213Du
+#define CH_BM_RGB_FILL_N  0x101216u
+#define CH_BM_RGB_EDGE_N  0x2A2F3Au
+#define CH_BM_RGB_TEXT    0xE8ECF2u
+#define CH_BM_RGB_ACTION  0xE8913Au
 #define CH_BM_RGB_ERR     0xE94B3Cu
-#define CH_BM_RGB_BAR_BG  0xE9EDF3u
+#define CH_BM_RGB_BAR_BG  0x1A1E26u
 
 STATIC VOID ChBmCheckpoint (IN CH_GFX_CANVAS *C, IN UINT32 Rgb)
 {
@@ -421,7 +421,7 @@ STATIC VOID ChBmRender (
   UINT32 Seconds;
   CHAR8  Label[128];
 
-  ChGfxFill (C, 0, 0, W, H, CH_BM_RGB_WHITE);
+  ChGfxFill (C, 0, 0, W, H, CH_BM_RGB_BG);
   ChGfxBrand (C);
   ChGfxTextCenter (C, H * 42u / 100u, H / 120u + 1u, CH_BM_RGB_TITLE, "SELECT STARTUP");
   ChGfxTextCenter (C, H * 47u / 100u, H / 200u + 2u, CH_BM_RGB_MUTE, InfoLine);

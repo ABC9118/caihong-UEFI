@@ -122,10 +122,10 @@ STATIC EDKII_PLATFORM_BOOT_MANAGER_PROTOCOL mChPlatformBootManagerProtocol = {
   BDS splash 渲染原语（内联自包含，与菜单应用 ChBootMenuGfx 同形双证）。
   颜色 = 0xRRGGBB；全部 ASCII（用户裁定 GUI 不需要中文）。
 **/
-#define CH_SPL_RGB_WHITE   0xFFFFFFu
-#define CH_SPL_RGB_TEXT    0x383D46u
-#define CH_SPL_RGB_MUTE    0x656B75u
-#define CH_SPL_RGB_HINT    0x848A94u
+#define CH_SPL_RGB_BG      0x000000u
+#define CH_SPL_RGB_TEXT    0xF2F4F8u
+#define CH_SPL_RGB_MUTE    0xC7CCD6u
+#define CH_SPL_RGB_HINT    0x9AA1ADu
 
 STATIC CONST UINT32 mChSplashPalette[6] = {
   0xE94B3Cu, 0xF08A24u, 0xF5C518u, 0x3FA34Du, 0x2B7DE9u, 0x7B4FD8u
@@ -200,7 +200,7 @@ STATIC VOID ChSplashText (
 }
 
 /**
-  品牌带：白底 + 彩虹弧（6 段同心上半圆弧，外红→内紫）+ CAIHONG 字标 +
+  品牌带：黑底 + 彩虹弧（6 段同心上半圆弧，外红→内紫）+ CAIHONG 字标 +
   副标 + 菜单键提示行。与 pre-kernel picker / CaiHongBootMenu 同形自制。
   任何失败 = 静默返回（BDS 继续；stock logo 已在下方画过）。
 **/
@@ -228,7 +228,7 @@ STATIC VOID ChSplashDraw (VOID)
   H = Gop->Mode->Info->VerticalResolution;
   if (W < 480 || H < 320 || W > 8192 || H > 8192) return;
 
-  ChSplashFill (Gop, CH_SPL_RGB_WHITE, 0, 0, W, H);
+  ChSplashFill (Gop, CH_SPL_RGB_BG, 0, 0, W, H);
 
   Short = (W < H) ? W : H;
   Cx = W / 2u;

@@ -19,8 +19,8 @@
 #include "../../Include/ChBootMenuFont.h"
 #include "ChBootMenuGfx.h"
 
-#define CH_GFX_RGB_TEXT   0x383D46u
-#define CH_GFX_RGB_MUTE   0x656B75u
+#define CH_GFX_RGB_TEXT   0xF2F4F8u
+#define CH_GFX_RGB_MUTE   0xC7CCD6u
 
 STATIC VOID ChGfxPixelFromRgb (OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Dst, IN UINT32 Rgb)
 {
