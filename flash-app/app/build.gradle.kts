@@ -8,6 +8,19 @@ android {
     // Glasmio 0.1.7 编译基线=compileSdk 37.1（其 sample 同款 DSL）。
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
+    signingConfigs {
+        // 持久 debug 签名（入库 app/debug.keystore，标准 debug 口径）：CI runner
+        // 每 run 临时 keystore=签名跨 run 不稳，SukiSU 按签名授权随卸装重装失效
+        // （用户每重装需重新授权 root 的根因）。固定入库后签名稳定，授权一次长期
+        // 有效。debug 密钥无发布意义，公开仓入库属开源惯例。
+        create("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.caihong.flashshell"
         // D1 裁定：minSdk 29→31（Glasmio 硬下限；root 生态主流 API 31+）。
