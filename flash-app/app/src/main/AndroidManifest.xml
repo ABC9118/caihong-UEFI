@@ -1,24 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  v1 纯壳：刻意零权限声明（无 INTERNET/存储/root 需求）——零风险面口径见 BOOT-REPAIR §5.1。
+  v0.2 批 A（coui→Glasmio 迁移）：coui-blur 的 tools:overrideLibrary 随 coui
+  全撤拆除（Glasmio 玻璃管线自研，无 minSdk 33 aar 合并冲突；工程 minSdk=31
+  与 Glasmio 基线一致）。
   平板适配（调研文档 §1.2）：
   · 不声明 screenOrientation 锁定——Android 16(API 36)+ sw≥600dp 设备系统忽略方向锁；
     本 App 设计为「方向无关 + 窗口尺寸类驱动」，旋转/分屏/自由窗口均正常工作。
+    （批 D 起：下载/刷写执行期方向锁定另走运行时窗口标志，非 manifest。）
   · resizeableActivity 默认 true（分屏/自由窗口），不关闭。
   · 状态保存靠 rememberSaveable/ViewModel，不靠 configChanges（旋转重建后界面状态不丢）。
   · targetSdk 36 规划：立项即排期（Play 2026-08 时间线 + edge-to-edge 强制）。
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- 0.1 起唯一权限：镜像站连接测试（GET 取响应码即 disconnect，非下载器）。
-         其余零权限口径不变（root 探针走运行时 su 授权框，无 manifest 权限声明；分区探针零权限）。 -->
+         其余零权限口径不变（root 探针走运行时 su 授权框，无 manifest 权限声明；
+         分区探针零权限）。批 D 起下载长事务拟加 FOREGROUND_SERVICE（数据面，
+         另行裁定）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- coui-blur aar 声明 minSdk 33（AGSL RuntimeShader 硬下限），工程 minSdk 29 口径不变：
-         overrideLibrary 放行合并；运行时模糊路径全经 isRuntimeShaderSupported() 门控，
-         API<33 设备模糊路径类不触发（coui 原生不透明回落）。 -->
-    <uses-sdk tools:overrideLibrary="io.github.suqi8.coui.kmp.blur" />
 
     <application
         android:allowBackup="false"
