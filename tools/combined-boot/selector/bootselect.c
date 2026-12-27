@@ -370,7 +370,7 @@ void selector_main(uint64_t dtb_x0, uintptr_t self_x1)
 		 * (L+0x2400800)，再叠加 base 即双重基数 → ldr 垃圾地址 → v4 件
 		 * 双 target 900E 的真凶（9f04cc9 反汇编实证）。
 		 * chv_vectors - &_start 是纯链接期常数，运行时不变量。 */
-		uintptr_t tbl = self + ((uintptr_t)chv_vectors - (uintptr_t)&_start);
+		uintptr_t tbl = self_x1 + ((uintptr_t)chv_vectors - (uintptr_t)&_start);
 		/* 融合批 #150：翻转消费变量化（keys 先存局部变量=数据依赖，不跨
 		 * arm/disarm 内联 asm 标志链——v11 cc 修复的同源双保险）；逃逸窗
 		 * = v11 hand-asm 形态（chv_keys.c ChvKeysEscapeWindow，naked 单一同
