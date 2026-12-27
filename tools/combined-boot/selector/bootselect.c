@@ -343,6 +343,13 @@ void selector_main(void)
 		fb_ok = (fr.Proofs & CHV_PROOF_FB) != 0u;   /* splash_region 逐字证明 */
 	}
 #endif
+#if !SEL_KEYS
+	/* nokeys 诊断件（SEL_KEYS=0）：FDT 路由输出（to_uefi 直赋）照常生效；
+	 * passthrough/force/fb_ok 三中间量仅服务 keys 件消费者（picker/键窗
+	 * 守卫），随 keys 件摘除而 void 化（防 -Wunused-but-set-variable/-Werror；
+	 * CI round 2 nokeys 构建门实证）。 */
+	(void)passthrough; (void)force; (void)fb_ok;
+#endif
 
 #if SEL_KEYS
 	{	/* keys 件到此分叉：所有支路都经 restore_sp_and_jump 原子收尾。

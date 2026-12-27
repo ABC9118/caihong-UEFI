@@ -158,6 +158,12 @@
     <string name="label_gpt_free">GPT free</string>
     <string name="label_esp_partition">ESP partition</string>
     <string name="label_windows_partition">Windows partition</string>
+    <string name="home_loading">Reading…</string>
+    <string name="home_refresh">Refresh readings</string>
+    <string name="home_gpt_basis_note">GPT allocated basis</string>
+    <string name="home_gpt_allocated_pct">GPT allocated</string>
+    <string name="home_selected_of_total">of disk</string>
+    <string name="home_diag_note">Channel %1$s · proc %2$d rows · sysfs %3$d rows · by-name %4$s · sizes live-aligned to fixture geometry (labeled as such)</string>
 
     <!-- probes -->
     <string name="probe_root_env">Root environment</string>

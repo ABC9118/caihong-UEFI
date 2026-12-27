@@ -1,0 +1,88 @@
+package com.caihong.flashshell.ui.home
+
+import android.os.StatFs
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.caihong.flashshell.data.BuildPropSource
+import com.caihong.flashshell.data.HomeMath
+import com.caihong.flashshell.data.LivePartitionSource
+import com.caihong.flashshell.data.PartitionFixture
+import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.engine.ProbeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 首页读数单源组装（批 B：读数单源化裁定——五屏同口径消费面批 C/D/E 接同一组装函数）。
+ *
+ * 口径（延续批 1 裁定）：
+ * · 型号=ro.vendor.product.oem（原厂值，世界可读通道）；系统版本=ro.build.display.id；
+ * · /data=StatFs live（零权限）；Android 版本=Build.VERSION.RELEASE；
+ * · GPT 数字=fixture 几何+live proc/sysfs 尺寸按分区序号对齐替换（名称/类型码沿用
+ *   fixture 如实标注——live 通道无类型信息）；
+ * · ESP/Windows「已用」=GPT 已分配=分区大小（空 ESP；NTFS 卷内直读=批 D 引擎面）；
+ * · root 状态=ProbeState.rootOk（RootGate 探针共享态）。
+ */
+data class HomeReading(
+    val model: String?,
+    val systemVersion: String?,
+    val androidRelease: String,
+    val dataAvailBytes: Long?,
+    val dataTotalBytes: Long?,
+    val rootOk: Boolean,
+    val diskTotalBytes: Long,
+    val gptAllocatedBytes: Long,
+    val gptFreeBytes: Long,
+    val partitionCount: Int,
+    val tailFreeBytes: Long,
+    val segments: List<HomeMath.DonutSegment>,
+    val espBytes: Long,
+    val windowsBytes: Long,
+    val channel: LivePartitionSource.PartitionSource,
+    val diag: LivePartitionSource.LiveDiagnostic,
+)
+
+/** 首页读数（refreshKey 递增触发重读；组装期=null=加载态）。 */
+@Composable
+fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
+    var reading by remember(refreshKey) { mutableStateOf<HomeReading?>(null) }
+    LaunchedEffect(refreshKey) {
+        reading = withContext(Dispatchers.IO) { assembleHomeReading() }
+    }
+    return reading
+}
+
+private fun assembleHomeReading(): HomeReading {
+    val props = BuildPropSource.read()
+    val dataStat = runCatching { StatFs("/data") }.getOrNull()
+    val (liveRows, channel) = LivePartitionSource.sdaPartitionsWithFallback()
+    val aligned = HomeMath.alignLiveSizes(PartitionFixture.PARTITIONS, liveRows)
+    val tailFree = PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong() * PartitionFixture.SECTOR_BYTES
+    val allocated = PartitionFixture.TOTAL_BYTES - tailFree
+    val byIndex = PartitionFixture.PARTITIONS.associateBy { it.index }
+    return HomeReading(
+        model = props[BuildPropSource.KEY_OEM_MODEL],
+        systemVersion = props[BuildPropSource.KEY_SYSTEM_VERSION],
+        androidRelease = android.os.Build.VERSION.RELEASE,
+        dataAvailBytes = dataStat?.availableBytes,
+        dataTotalBytes = dataStat?.totalBytes,
+        rootOk = ProbeState.rootOk,
+        diskTotalBytes = PartitionFixture.TOTAL_BYTES,
+        gptAllocatedBytes = allocated,
+        gptFreeBytes = tailFree,
+        partitionCount = aligned.size,
+        tailFreeBytes = tailFree,
+        segments = HomeMath.donutSegments(aligned),
+        espBytes = byIndex[14]?.sizeBytes ?: 0L,
+        windowsBytes = byIndex[16]?.sizeBytes ?: 0L,
+        channel = channel,
+        diag = LivePartitionSource.diagnose(),
+    )
+}
+
+/** 盘总量格式化（首页卡与 donut 中心共用口径）。 */
+fun formatDisk(bytes: Long): String = PartitionMath.formatGiB(bytes)

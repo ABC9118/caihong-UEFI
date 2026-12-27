@@ -20,16 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.data.HomeMath
@@ -40,7 +37,7 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 
 /**
- * 分区类型色板（iOS 系统色族，色盲可辨；深色模式同色——Glasmio 色板语义外自定常量）。
+ * 分区类型色板（iOS 系统色族，色盲可辨；深色模式同色）。
  * 批 B 口径；批 E 视觉精修可随 GlasmioTheme 色板再对齐。
  */
 internal object PartitionPalette {
@@ -60,10 +57,10 @@ internal fun groupColor(group: HomeMath.PartitionTypeGroup): Color = when (group
 /**
  * 分区 donut（自绘 Canvas；Glasmio 无图表件）。
  *
- * 交互（用户 2026-12-27 接受的设计语言对齐第 1 条）：点按环段高亮+中心切换该段详情，
- * 点按环外/空白清除选中回落 GPT 总口径；环下紧凑图例（色块+组名+大小+占比）。
- * 数字排版=等宽字体（FontFamily.Monospace 防跳动）。段间留 2.5° 间隙（iOS ring 语言）。
- * 变形动画（GPT 方案预览数据变更逐段过渡）=批 C；本版本入场由 StaggerItem 级联覆盖。
+ * 交互（用户 2026-12-27 接受的设计语言对齐第 1 条）：点按环段高亮（选中段全alpha，
+ * 其余 0.42）+中心切换该段详情，点按环外清除选中回落 GPT 总口径；环下紧凑图例
+ * （色块+组名+大小+占比）。数字=等宽字体（防跳动）。段间 2.5° 间隙（iOS ring 语言）。
+ * 变形动画（GPT 方案预览数据变更逐段过渡）=批 C；入场由 StaggerItem 级联覆盖。
  *
  * @param segments 四组聚合段（HomeMath.donutSegments 口径；bytes>0）
  * @param centerContent 中心内容回调（selected=null 时调用方给 GPT 总口径视图）
@@ -85,10 +82,10 @@ fun DonutView(
             Canvas(Modifier.fillMaxSize()) {
                 var startAngle = -90f
                 val gap = if (segments.size > 1) 2.5f else 0f
-                segments.forEach { seg ->
+                segments.forEachIndexed { i, seg ->
                     val sweep = seg.bytes.toFloat() / total * 360f
                     drawArc(
-                        color = groupColor(seg.group),
+                        color = groupColor(seg.group).copy(alpha = if (i == selectedIndex) 1f else 0.42f),
                         startAngle = startAngle + gap / 2f,
                         sweepAngle = (sweep - gap).coerceAtLeast(0f),
                         useCenter = false,
@@ -102,18 +99,23 @@ fun DonutView(
                 Modifier.matchParentSize()
                     .pointerInput(segments, total) {
                         detectTapGestures { offset ->
-                            val c = size / 2f
-                            val radius = hypot(offset.x - c.width, offset.y - c.height)
+                            val centerX = size.width / 2f
+                            val centerY = size.height / 2f
+                            val radius = hypot(offset.x - centerX, offset.y - centerY)
                             val ringR = ringDiameter.toPx() / 2f
-                            val stroke = ringStroke.toPx()
-                            val hit: Int? = if (radius in ringR - stroke / 2f - 8f..ringR + stroke / 2f + 8f) {
-                                var angle = Math.toDegrees(atan2(offset.y - c.height, offset.x - c.width)).toFloat()
-                                angle = (angle + 90f + 360f) % 360f
-                                var acc = 0f
+                            val strokePx = ringStroke.toPx()
+                            val onRing = radius >= ringR - strokePx / 2f - 10f &&
+                                radius <= ringR + strokePx / 2f + 10f
+                            val hit: Int? = if (onRing) {
+                                var angle = Math.toDegrees(
+                                    atan2((offset.y - centerY).toDouble(), (offset.x - centerX).toDouble()),
+                                )
+                                angle = (angle + 90.0 + 360.0) % 360.0
+                                var acc = 0.0
                                 var found: Int? = null
                                 segments.forEachIndexed { i, seg ->
-                                    val sweep = seg.bytes.toFloat() / total * 360f
-                                    if (found == null && angle in acc until acc + sweep) found = i
+                                    val sweep = seg.bytes.toDouble() / total * 360.0
+                                    if (found == null && angle >= acc && angle < acc + sweep) found = i
                                     acc += sweep
                                 }
                                 found
@@ -123,6 +125,7 @@ fun DonutView(
                             selectedIndex = hit
                         }
                     }
+            )
             // 中心内容（未选中=调用方总口径；选中=该段详情）
             Box(Modifier.align(Alignment.Center)) {
                 centerContent(segments.getOrNull(selectedIndex ?: -1))
@@ -154,28 +157,28 @@ private fun LegendRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
     ) {
-        Box(
-            Modifier.size(10.dp).padding(1.dp),
-            // 色块=连续圆角胶囊（Glasmio 连续形状语言）
-        ) {
+        Box(Modifier.size(10.dp).padding(1.dp)) {
             Canvas(Modifier.fillMaxSize()) {
-                drawRoundRect(color, cornerRadius = Size(5f, 5f))
+                drawRoundRect(color = color, cornerRadius = CornerRadius(5f, 5f))
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(label, color = contentColor, style = io.github.neoruaa.glasmio.core.GlasmioTheme.typography.bodyLarge)
+        Text(label, color = contentColor, style = GlasmioThemeTypographyBody)
         Spacer(Modifier.weight(1f))
         Text(
-            PartitionMath.formatGiB(bytes),
+            text = PartitionMath.formatGiB(bytes),
             color = contentColor,
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.typography.bodyLarge,
+            style = GlasmioThemeTypographyBody,
             fontFamily = FontFamily.Monospace,
         )
         Text(
-            " ${(fraction * 100).toInt()}%",
+            text = " ${(fraction * 100).toInt()}%",
             color = contentColor.copy(alpha = 0.6f),
-            style = io.github.neoruaa.glasmio.core.GlasmioTheme.typography.bodyLarge,
+            style = GlasmioThemeTypographyBody,
             fontFamily = FontFamily.Monospace,
         )
     }
 }
+
+private val GlasmioThemeTypographyBody
+    @Composable get() = io.github.neoruaa.glasmio.core.GlasmioTheme.typography.bodyLarge

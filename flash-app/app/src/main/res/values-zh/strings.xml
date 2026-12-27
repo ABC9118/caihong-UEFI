@@ -158,6 +158,12 @@
     <string name="label_gpt_free">GPT 空闲</string>
     <string name="label_esp_partition">ESP 分区</string>
     <string name="label_windows_partition">Windows 分区</string>
+    <string name="home_loading">正在读数…</string>
+    <string name="home_refresh">刷新读数</string>
+    <string name="home_gpt_basis_note">GPT 已分配口径</string>
+    <string name="home_gpt_allocated_pct">GPT 已分配</string>
+    <string name="home_selected_of_total">占盘</string>
+    <string name="home_diag_note">通道 %1$s · proc %2$d 行 · sysfs %3$d 行 · by-name %4$s · 尺寸 live 对齐 fixture 几何（如实标注）</string>
 
     <!-- probes -->
     <string name="probe_root_env">Root 环境</string>
