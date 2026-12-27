@@ -302,7 +302,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Android SDK/NDK (aarch64 clang for App bundle)
-        uses: android-actions/setup-android@v1
+        uses: android-actions/setup-android@v4
         with:
           ndk-version: 26.1.10909125
 
