@@ -42,8 +42,10 @@
   KGP 2.4.10 override 内建下限 2.2.10——对齐 coui 2.3.0 aar 的 Kotlin 2.4.10
   编译基线，CI run 52054257105 实证内建 2.2.10 读 coui/stdb 2.4.10 metadata
   hard fail）/ Gradle 9.5.0（wrapper 入库钉）/ compose 编译器插件 2.4.10 /
-  Compose 全线 1.11.1（androidx 系；coui 传递的 JB 系 foundation/window-size-class
-  已 exclude 全组——同包名同类 duplicate D8 必挂，宿主 androidx 同版本线补位）/
+  Compose 全线 1.11.1（androidx 系；coui 传递的 JB 基础线 foundation/runtime/ui
+  经 configurations.all 组级 exclude 精确递归排除——同包名同类 duplicate D8
+  必挂；material3-window-size-class 1.4.0 内核宿主显式钉单份补位，JB 1.9.0
+  包装件随基础线排除；navigationevent/materialKolor 功能传递保留）/
   material3 1.4.0（源码 import androidx.compose.material3，coui 文档「宿主自备
   Material3」；选 1.4.0=其 compose 依赖线 1.8/1.9 低于工程钉 1.11.1，仲裁向上
   无漂移，1.5.0 会拉 1.12.0 不取）/ activity-compose 1.13.1 / coui 2.3.0
@@ -56,8 +58,11 @@
   KGP/compose 插件 2.4.10 经 buildscript classpath pin（AGP 9 官方 override
   路径）；**JB↔androidx 跨系运行时替换**（coui 编译基线 JB foundation 1.11.1 vs
   运行时 androidx foundation 1.11.1，同版本号同包名同 API）=CI 编译期背书+
-  真机窗口运行时验证点（0.1 为壳+探针，UI 运行时验证随真机窗口）；coui
-  experimental→pin+回归 fixture。
+   真机窗口运行时验证点（0.1 为壳+探针，UI 运行时验证随真机窗口）；coui
+   experimental→pin+回归 fixture。第七轮（run 52057167630）：口径 2 全组
+   exclude 误剪 window-size 内核 1.4.0 致连锁误报；POM 全链实证收敛口径 2′
+   （组级精确排除+window-size 内核显式钉+material3 1.4.0 签名线对齐 coui
+   编译基线）——第八轮验证中。
 
 ## 目录
 

@@ -56,6 +56,23 @@ name: android-build
 # 源码不消费其 API）②补 androidx.compose.material3:material3:1.4.0（其 compose
 # 依赖线 1.8/1.9 低于工程钉 1.11.1，仲裁向上无漂移；1.5.0 会拉 compose 1.12.0
 # 全线，不取）③补 runtime/runtime-saveable 1.11.1 显式钉（仲裁透明）。
+# 修复记录 6（CI 第七轮 run 52057167630 抓）：KGP 2.4.10 生效后新形态=
+# material3 符号已解析，但 SnackbarHostState Argument type mismatch +
+# PreferenceCategory/LineSeg unresolved + @Composable 退化错。POM 全链实证
+# （maven central + google maven）：①coui 编译基线=JB Multiplatform 1.11.1
+# 全家（其官方 libs.versions.toml 逐字）②JB material3 1.9.0 的 runtime 内核
+# =androidx material3 1.4.0（JB 件=KMP 包装坐标）③coui 编译期 SnackbarHostState
+# 签名线=1.4.0（JB window-size 1.9.0→内核 androidx window-size 1.4.0→
+# material3 1.4.0 [compile] 传递链）④material3 1.4.0 自身传递 foundation
+# 1.8.1/ui 1.8.2/runtime 1.9.0。根因=口径 2 的 exclude(org.jetbrains.compose)
+# 全组一刀切把 JB window-size-class 1.9.0 连同其 androidx 1.4.0 内核一起剪掉
+# →coui 组件类的 window-size 引用缺失→连锁误报。修复=口径 2′：排除面精确化
+# 为 JB 基础线组（foundation/runtime/ui+animation/material/material3 保险组）
+# configurations.all 级递归排除（不漏 coui-core/icons 二级传递）；androidx
+# window-size-class 1.4.0 内核宿主显式钉单份补位；coui 三坐标免 exclude
+# （navigationevent/materialKolor/kotlin-stdlib 2.4.10 功能传递保留）。
+# 运行时 ui/runtime 仲裁 1.11.2（navigationevent 传递，与 coui 编译期
+# classpath 形态一致）。
 # ============================================================================
 on:
   push:
