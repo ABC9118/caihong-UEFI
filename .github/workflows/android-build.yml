@@ -73,6 +73,24 @@ name: android-build
 # （navigationevent/materialKolor/kotlin-stdlib 2.4.10 功能传递保留）。
 # 运行时 ui/runtime 仲裁 1.11.2（navigationevent 传递，与 coui 编译期
 # classpath 形态一致）。
+# 修复记录 7（CI 第八轮 run 52059194305 抓）：依赖图全通后剩余=源码级 coui
+# 2.3.0 API 形态假设错误（官方源签名/example demo/aar 类清单/编译器候选声明
+# 全链实证）：①SnackbarHostState 双类型分裂（ShellApp 用 coui basic 自有类，
+# 各屏参数 import androidx.material3 类→双向 Argument type mismatch；coui
+# basic.SnackbarHostState 类文件 aar 实证）②PreferenceCategory 四文件 import
+# 错包（basic→应 preference；preference 包 PreferenceCategoryKt 实证）
+# ③FlashWizard 漏 import PartitionLineView/LineSeg（自造连锁 unresolved）
+# ④NavigationBar items/selected/onClick 形态不存在（源签名=content lambda
+# +NavigationBarItem 循环）⑤Checkbox 无 checked/onCheckedChange（源签名=
+# state: ToggleableState+onClick）⑥TextButton 无 content 尾随参数（签名
+# text/onClick/modifier…；尾随 lambda 落位失败连锁报 Indication?）
+# ⑦HomeScreen 裸用 extended 图标（真实形态=COUIIcons 对象扩展属性
+# val COUIIcons.VerticalSplit: ImageVector——编译器候选声明原文实证）。
+# 修复=源码返工批（用户裁定 A）：全工程 SnackbarHostState 统一 coui basic
+# 自有类型；错包 import 修正（ManageScreen 重复坏 import 行删除）；
+# NavigationBar 改 content-lambda 形态；Checkbox 改 state/onClick；
+# TextButton 具名 onClick；图标改 COUIIcons.X 形态；FlashWizard 补两 import。
+# staging 与 gen 脚本不动（返工结论另回分对话）。
 # ============================================================================
 on:
   push:

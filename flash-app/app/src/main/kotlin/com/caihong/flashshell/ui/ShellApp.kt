@@ -28,7 +28,6 @@ import com.caihong.flashshell.ui.settings.SettingsScreen
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.NavigationBar
 import io.github.suqi8.coui.kmp.basic.NavigationBarItem
-import io.github.suqi8.coui.kmp.basic.NavigationItem
 import io.github.suqi8.coui.kmp.basic.NavigationRail
 import io.github.suqi8.coui.kmp.basic.NavigationRailItem
 import io.github.suqi8.coui.kmp.basic.NavigationRailDisplayMode
@@ -38,11 +37,6 @@ import io.github.suqi8.coui.kmp.basic.SnackbarHost
 import io.github.suqi8.coui.kmp.basic.SnackbarHostState
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.FileDownloads
-import io.github.suqi8.coui.kmp.icon.extended.Home
-import io.github.suqi8.coui.kmp.icon.extended.Layers
-import io.github.suqi8.coui.kmp.icon.extended.Settings
-import io.github.suqi8.coui.kmp.icon.extended.VerticalSplit
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.theme.ColorSchemeMode
 import io.github.suqi8.coui.kmp.theme.DarkStyle
@@ -128,11 +122,16 @@ fun ShellApp() {
             } else {
                 Scaffold(
                     bottomBar = {
-                        NavigationBar(
-                            items = Screen.entries.map { NavigationItem(it.label(), it.icon) },
-                            selected = route.ordinal,
-                            onClick = { index -> route = Screen.entries[index] },
-                        )
+                        NavigationBar {
+                            Screen.entries.forEachIndexed { index, screen ->
+                                NavigationBarItem(
+                                    selected = route.ordinal == index,
+                                    onClick = { route = Screen.entries[index] },
+                                    icon = screen.icon,
+                                    label = screen.label(),
+                                )
+                            }
+                        }
                     },
                 ) { padding ->
                     Box(Modifier.padding(padding)) { content() }

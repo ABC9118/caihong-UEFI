@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,10 +32,7 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopTips
 import io.github.suqi8.coui.kmp.basic.rememberTopAppBarState
-import io.github.suqi8.coui.kmp.icon.extended.FileDownloads
-import io.github.suqi8.coui.kmp.icon.extended.Layers
-import io.github.suqi8.coui.kmp.icon.extended.Settings
-import io.github.suqi8.coui.kmp.icon.extended.VerticalSplit
+import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -48,7 +44,7 @@ fun HomeScreen(
     settings: com.caihong.flashshell.ui.ShellSettings,
     onNavigate: (Screen) -> Unit,
     onDemo: (String) -> Unit,
-    snackbarHostState: SnackbarHostState,
+    snackbarHostState: io.github.suqi8.coui.kmp.basic.SnackbarHostState,
 ) {
     val wide = isWideWindow()
     val scrollBehavior = remember { COUIScrollBehavior(rememberTopAppBarState()) }
@@ -106,6 +102,7 @@ fun HomeScreen(
                     }
                 }
             }
+
             item {
                 // 型号口径（探测报告 §1.1 终裁）：Build.MODEL 读数=用户自做移植系统
                 // 属性，非硬件真值；真值=口径页写死行（上）。UI 如实双行展示。
@@ -133,10 +130,10 @@ fun HomeScreen(
                     childHeight = 96.dp,
                     modifier = Modifier.padding(bottom = 16.dp),
                 ) {
-                    entryTile(stringResource(R.string.home_entry_partitions), VerticalSplit, onNavigate, Screen.Partition)
-                    entryTile(stringResource(R.string.home_entry_flash), FileDownloads, onNavigate, Screen.Flash)
-                    entryTile(stringResource(R.string.home_entry_manage), Layers, onNavigate, Screen.Manage)
-                    entryTile(stringResource(R.string.home_entry_settings), Settings, onNavigate, Screen.Settings)
+                    entryTile(stringResource(R.string.home_entry_partitions), COUIIcons.VerticalSplit, onNavigate, Screen.Partition)
+                    entryTile(stringResource(R.string.home_entry_flash), COUIIcons.FileDownloads, onNavigate, Screen.Flash)
+                    entryTile(stringResource(R.string.home_entry_manage), COUIIcons.Layers, onNavigate, Screen.Manage)
+                    entryTile(stringResource(R.string.home_entry_settings), COUIIcons.Settings, onNavigate, Screen.Settings)
                 }
             }
         }

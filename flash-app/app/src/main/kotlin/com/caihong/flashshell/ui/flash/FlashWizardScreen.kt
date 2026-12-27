@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.SnackbarHostState
+import io.github.suqi8.coui.kmp.basic.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +36,9 @@ import com.caihong.flashshell.engine.FlashEvent
 import com.caihong.flashshell.engine.NoopDeviceEngine
 import com.caihong.flashshell.ui.ShellSettings
 import com.caihong.flashshell.ui.isWideWindow
+import androidx.compose.ui.state.ToggleableState
+import com.caihong.flashshell.ui.partition.LineSeg
+import com.caihong.flashshell.ui.partition.PartitionLineView
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
@@ -246,8 +249,8 @@ fun FlashWizardScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
-                            checked = backupChecked,
-                            onCheckedChange = { backupChecked = it },
+                            state = ToggleableState(backupChecked),
+                            onClick = { backupChecked = !backupChecked },
                         )
                         Text(stringResource(R.string.confirm_backup))
                     }
