@@ -60,8 +60,12 @@ fun RootGate(content: @Composable () -> Unit) {
                     ProbeState.rootEvidence = r.stdout
                     passed = true
                 }
-                else -> {
-                    evidence = r.message ?: r.toString()
+                is RootResult.Denied -> {
+                    evidence = r.message
+                    denied = true
+                }
+                is RootResult.Failed -> {
+                    evidence = r.message
                     denied = true
                 }
             }

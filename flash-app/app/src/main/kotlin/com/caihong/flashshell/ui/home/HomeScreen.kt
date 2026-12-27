@@ -64,7 +64,7 @@ fun HomeScreen(
     val model = props[BuildPropSource.KEY_OEM_MODEL]
     val systemVersion = props[BuildPropSource.KEY_SYSTEM_VERSION]
     val dataAvail = rememberDataAvail()
-    val tailBytes = remember { PartitionFixture.DISK_FREE_TAIL_SECTORS * PartitionFixture.SECTOR_BYTES }
+    val tailBytes = remember { PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong() * PartitionFixture.SECTOR_BYTES }
     val gptAllocated = remember { PartitionMath.formatGiB(PartitionFixture.TOTAL_BYTES - tailBytes) }
     val gptFree = remember { PartitionMath.formatGiB(tailBytes) }
     val diskTotal = remember { PartitionMath.formatGiB(PartitionFixture.TOTAL_BYTES) }

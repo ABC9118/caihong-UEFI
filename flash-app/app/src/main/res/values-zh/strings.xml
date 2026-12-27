@@ -105,6 +105,7 @@
     <string name="manage_mirror_test_btn">测试</string>
     <string name="mirror_results_count">已测 %1$d 个端点</string>
     <string name="manage_ntfs_fix">修复 NTFS（ntfsfix）</string>
+    <string name="manage_ntfs_done">ntfsfix 已排队（mock）</string>
     <string name="manage_9008">9008 / EDL 恢复</string>
     <string name="manage_uefi_items">UEFI 启动项</string>
     <string name="manage_uefi_readonly">v1 只读显示（设备端无 UEFI 变量运行时，uefivarstore 0.5 MiB）。</string>

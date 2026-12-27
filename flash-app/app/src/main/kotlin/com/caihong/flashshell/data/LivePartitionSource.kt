@@ -63,7 +63,7 @@ object LivePartitionSource {
         if (proc.size >= 13) return proc to PartitionSource.Proc
         val sysfs = sysfsSdaPartitions()
         if (sysfs.size >= 13) return sysfs to PartitionSource.Sysfs
-        return emptyList() to PartitionSource.Fixture
+        return emptyList<ProcRow>() to PartitionSource.Fixture
     }
 
     /** live 读失败诊断（三行上屏：proc 行数/sysfs 行数/by-name 在位）。 */

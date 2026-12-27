@@ -104,9 +104,12 @@ fun SettingsScreen(
             coverStyle = !split,
             pane = {
                 Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+                    // groupTitles()=@Composable：须在 Column 直接内容级调用（CardListGroup 内深层
+                    // lambda 组合上下文跟踪不稳定——CI 批 1 第 1 轮实证）；titles 普通列表内层消费。
+                    val titles = groupTitles()
                     Card(Modifier.padding(horizontal = 12.dp)) {
                         CardListGroup {
-                            groupTitles().forEachIndexed { i, label ->
+                            titles.forEachIndexed { i, label ->
                                 item(key = "g$i") {
                                     ArrowPreference(
                                         title = label,
