@@ -8,26 +8,26 @@
  *   - FlushFrame = CTR 行长 dc cvac 全屏 + dsb（进任何内核/UEFI 前的硬性要求，
  *     MMU-off 恒等映射下 CPU 写 = PoC 类）；
  *   - 消抖 = 50Hz 采样 2 次稳定（v6 SPMI 配方同族）；初始快照键不选不确认；
- *   - 首帧整屏铺白避开按钮区（SunUEFI boot-time 工程纪律：首帧绘制不覆盖
- *     按钮内界，控件区由按钮绘制负责）——本实现首帧整屏铺白后立即画按钮，
- *     等价覆盖；倒计时 1Hz 全行重绘（行更新 380KiB 级，代价可忽略）；
+   *   - 首帧整屏铺黑避开按钮区（SunUEFI boot-time 工程纪律：首帧绘制不覆盖
+   *     按钮内界，控件区由按钮绘制负责）——本实现首帧整屏铺黑后立即画按钮，
+   *     等价覆盖；倒计时 1Hz 全行重绘（行更新 380KiB 级，代价可忽略）；
  *   - 无库调用（freestanding），无 64 位非对齐加载（结构体传递避免）。
  */
 #include "chv_picker.h"
 #include "chv_keys.h"
 #include "chv_font.h"
 
-#define WHITE      0xFFFFFFu
-#define TITLE_RGB  0x565B63u
-#define MUTE_RGB   0x656B75u
-#define HINT2_RGB  0x848A94u
+#define BLACK      0x000000u
+#define TITLE_RGB  0xF2F4F8u
+#define MUTE_RGB   0xC7CCD6u
+#define HINT2_RGB  0x9AA1ADu
 #define EDGE_SEL   0x4273E2u
-#define FILL_SEL   0xEEF4FFu
-#define FILL_NORM  0xF8F9FBu
-#define EDGE_NORM  0xE7EAF0u
-#define TEXT_SEL   0x2254B5u
-#define TEXT_NORM  0x383D46u
-#define BAR_BG     0xE9EDF3u
+#define FILL_SEL   0x14213Du
+#define FILL_NORM  0x101216u
+#define EDGE_NORM  0x2A2F3Au
+#define TEXT_SEL   0x8FB4FFu
+#define TEXT_NORM  0xE8ECF2u
+#define BAR_BG     0x1A1E26u
 
 #define BTN_X     650u
 #define BTN_W     1700u
@@ -134,8 +134,8 @@ static void DrawBrand(void)
            (uint32_t)(2 * dx + 1), 1u, palette[i]);
     }
   }
-  TextCenter(700u, 16u, 0x383D46u, "CAIHONG");
-  TextCenter(850u, 6u, 0x656B75u, "COMBINED BOOT SELECTOR");
+  TextCenter(700u, 16u, TITLE_RGB, "CAIHONG");
+  TextCenter(850u, 6u, MUTE_RGB, "COMBINED BOOT SELECTOR");
 }
 
 static void DrawButtons(unsigned selected)
@@ -164,7 +164,7 @@ static void DrawButtons(unsigned selected)
 /* 倒计时行：前缀+数字+后缀整行重绘（1Hz）+ 进度条（1700px/3s）。 */
 static void DrawCountdownRow(unsigned seconds)
 {
-  Fill(650u, 1640u, 1700u, 56u, WHITE);
+  Fill(650u, 1640u, 1700u, 56u, BLACK);
   const char *pre = "AUTO START IN ";
   const char *post = " SECONDS";
   unsigned scale = 8u;
@@ -183,7 +183,7 @@ static void DrawCountdownRow(unsigned seconds)
 
 static void DrawHints(int haveKeys)
 {
-  Fill(0u, 1790u, CHV_PICK_FB_WIDTH, 150u, WHITE);
+  Fill(0u, 1790u, CHV_PICK_FB_WIDTH, 150u, BLACK);
   if (haveKeys) {
     TextCenter(1810u, 6u, MUTE_RGB,
                "VOLUME UP ANDROID     VOLUME DOWN UEFI");
@@ -208,7 +208,7 @@ unsigned ChvPickerChoose(unsigned DefaultTarget, int KeysAllowed, uint64_t Freq)
 
   unsigned selected = DefaultTarget, shown = 3;
 
-  Fill(0u, 0u, CHV_PICK_FB_WIDTH, CHV_PICK_FB_HEIGHT, WHITE);
+  Fill(0u, 0u, CHV_PICK_FB_WIDTH, CHV_PICK_FB_HEIGHT, BLACK);
   DrawBrand();
   TextCenter(980u, 9u, TITLE_RGB, "SELECT STARTUP");
   DrawButtons(selected);
@@ -279,9 +279,9 @@ void ChvPickerFinish(unsigned Selection)
 {
   if (!CanDraw()) return;
   /* 擦除控件带（按钮区/倒计时行/提示行），品牌与标题保留 */
-  Fill(0u, 1090u, CHV_PICK_FB_WIDTH, 480u, WHITE);
-  Fill(0u, 1620u, CHV_PICK_FB_WIDTH, 130u, WHITE);
-  Fill(0u, 1790u, CHV_PICK_FB_WIDTH, 180u, WHITE);
+  Fill(0u, 1090u, CHV_PICK_FB_WIDTH, 480u, BLACK);
+  Fill(0u, 1620u, CHV_PICK_FB_WIDTH, 130u, BLACK);
+  Fill(0u, 1790u, CHV_PICK_FB_WIDTH, 180u, BLACK);
   TextCenter(1640u, 8u, MUTE_RGB,
              Selection ? "STARTING UEFI" : "STARTING ANDROID");
   FlushFrame();

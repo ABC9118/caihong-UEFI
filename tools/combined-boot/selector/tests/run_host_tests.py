@@ -152,6 +152,14 @@ def main():
           '"mov %0, x1"' not in bs and '"mov %0, x0"' not in bs)
     check("bootselect-dtb-param-flow（dtb_x0 流向 4 个分叉/arm asm 实参）",
           bs.count('"r"(dtb_x0)') == 4)
+    # 8) #152 配色反转（黑底体系）形态——picker 常量级令牌
+    pc = (SEL / "chv_picker.c").read_text(encoding="utf-8")
+    check("chv-picker-black-bg（BLACK 常量+无 WHITE 残留）",
+          "#define BLACK      0x000000u" in pc and "WHITE" not in pc)
+    check("chv-picker-dark-cards（常态/选中卡片深色系）",
+          "0x101216u" in pc and "0x14213Du" in pc and "0x1A1E26u" in pc)
+    check("chv-picker-rainbow-kept（品牌弧 6 色 palette 保留）",
+          "0xE94B3Cu" in pc and "0x7B4FD8u" in pc)
     kc = (SEL / "chv_keys.c").read_text(encoding="utf-8")
     check("chv-keys-naked-window（hand-asm naked 窗体）",
           "__attribute__((naked, noinline)) uint32_t ChvKeysEscapeWindow(void)" in kc)

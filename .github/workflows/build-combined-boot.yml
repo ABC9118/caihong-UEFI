@@ -299,8 +299,11 @@ jobs:
           name: caihong-combined-boot-${{ github.sha }}
           if-no-files-found: error
           compression-level: 1
+          # 批 #152 用户裁定（2026-12-27）：Artifacts 仅导出 default-android
+          # 判据件（img+json）+ sha 清单；其余 7 变体仍构建（CI 回归覆盖口径）
+          # 但不入产物——交付口径收窄。
           path: |
-            out/*.img
-            out/*.json
+            out/caihong-combined-default-android.img
+            out/caihong-combined-default-android.json
             out/combined-boot.sha256
           retention-days: 30
