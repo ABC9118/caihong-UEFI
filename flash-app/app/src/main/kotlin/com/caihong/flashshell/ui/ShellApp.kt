@@ -7,18 +7,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -29,17 +26,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
@@ -52,7 +47,6 @@ import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.partition.PartitionScreen
 import com.caihong.flashshell.ui.settings.SettingsScreen
-import com.caihong.flashshell.ui.shell.PlaceholderBody
 import com.caihong.flashshell.ui.shell.RootGate
 import com.caihong.flashshell.ui.shell.ShellSidebar
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
@@ -71,7 +65,6 @@ import io.github.neoruaa.glasmio.scaffold.glasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioDecoratedNavDisplay
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
-import kotlin.math.sign
 
 /**
  * 平板壳（v0.2 批 C-1：nav3 场景模型接壳）。
@@ -104,23 +97,23 @@ fun ShellApp() {
             save = { m -> m.entries.flatMap { listOf(it.key, it.value) } },
             restore = { l ->
                 val saved = l.chunked(2).associate { (k, v) -> k to v }
-                Screen.entries.associateWith { saved[it.name] ?: it.name }
+                Screen.entries.associate { it.name to (saved[it.name] ?: it.name) }
             },
         ),
-    ) { Screen.entries.associateWith { it.name } }
+    ) { Screen.entries.associate { it.name to it.name } }
     val retainedKeys = remember(topLevelKeys) { topLevelKeys.values.toSet() }
     var selectedRoot by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val tabStacks = rememberSaveable(
-        saver = listSaver<Map<String, List<String>>, String>(
+        saver = listSaver<Map<String, SnapshotStateList<String>>, String>(
             save = { s -> Screen.entries.map { s.getValue(it.name).joinToString("\n") } },
             restore = { l ->
-                Screen.entries.mapIndexed { i, sc ->
-                    val keys = l.getOrNull(i)?.split("\n")
+                Screen.entries.associate { sc ->
+                    val keys = l.getOrNull(Screen.entries.indexOf(sc))?.split("\n")
                     sc.name to (keys?.takeIf { it.firstOrNull() == sc.name } ?: listOf(sc.name)).toMutableStateList()
-                }.toMap()
+                }
             },
         ),
-    ) { Screen.entries.associateWith { mutableStateListOf(it.name) } }
+    ) { Screen.entries.associate { it.name to mutableStateListOf(it.name) } }
     val activeStack = tabStacks.getValue(selectedRoot)
     val currentKey by rememberUpdatedState(activeStack.last())
 
@@ -146,13 +139,15 @@ fun ShellApp() {
             }
         }
     }
-    val entryProvider = @Composable { key: String, route: String? ->
-        when (key.rootOf()) {
-            Screen.Home.name -> HomeScreen()
-            Screen.Partition.name -> PartitionScreen()
-            Screen.Flash.name -> FlashWizardScreen()
-            Screen.Manage.name -> ManageScreen()
-            Screen.Settings.name -> SettingsScreen()
+    val entryProvider: (String) -> NavEntry<String> = { entryKey ->
+        NavEntry(key = entryKey, contentKey = entryKey) {
+            when (entryKey.rootOf()) {
+                Screen.Home.name -> HomeScreen()
+                Screen.Partition.name -> PartitionScreen()
+                Screen.Flash.name -> FlashWizardScreen()
+                Screen.Manage.name -> ManageScreen()
+                Screen.Settings.name -> SettingsScreen()
+            }
         }
     }
 
@@ -183,8 +178,8 @@ fun ShellApp() {
                                 GlasmioHeaderSpec(title = entryTitle(entryKey))
                             },
                         ) { padding ->
-                            val tabEntries = Screen.entries.associateWith { screen ->
-                                key(screen.name) {
+                            val tabEntries = Screen.entries.associate { screen ->
+                                screen.name to key(screen.name) {
                                     rememberDecoratedNavEntries(
                                         backStack = tabStacks.getValue(screen.name),
                                         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
