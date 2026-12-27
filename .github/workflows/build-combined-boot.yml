@@ -301,12 +301,18 @@ jobs:
             echo "   见 docs/combined-boot-menu-plan.md §回滚。"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Set up Android NDK (aarch64 clang for App bundle)
-        uses: android-actions/setup-ndk@v2
+      - name: Set up Android SDK/NDK (aarch64 clang for App bundle)
+        uses: android-actions/setup-android@v1
+        with:
+          ndk-version: 26.1.10909125
 
       - name: Cross-build combine tool for Android (static aarch64)
         run: |
           NDKC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          if [ ! -x "$NDKC" ]; then
+            NDK_DIR="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | head -1)"
+            [ -n "$NDK_DIR" ] && NDKC="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          fi
           if [ ! -x "$NDKC" ]; then NDKC="$(command -v aarch64-linux-android24-clang || true)"; fi
           if [ ! -x "$NDKC" ]; then echo "ERROR: NDK aarch64 clang not found" >&2; exit 1; fi
           make -C tools/combined-boot/c CC="$NDKC" STATIC=1 \
