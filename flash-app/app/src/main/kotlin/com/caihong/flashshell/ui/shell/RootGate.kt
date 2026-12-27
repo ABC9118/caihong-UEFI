@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +33,6 @@ import com.caihong.flashshell.engine.RootProbe
 import com.caihong.flashshell.engine.RootResult
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import kotlinx.coroutines.launch
 
@@ -98,7 +99,13 @@ private fun GateChecking() {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(24.dp),
         ) {
-            GlasmioActivityIndicator(size = 36.dp, color = contentColor)
+            // 0.1.7 AAR 发布面无 ActivityIndicator 类（源码 main 领先发布面）且
+            // GlasmioProgressView 仅 determinate——检测中不确定态过渡用 material3
+            // 进度圈；上游发布 Glasmio 原生指示器后切换（蓝图风险 R10）。
+            CircularProgressIndicator(
+                modifier = Modifier.size(36.dp),
+                color = contentColor,
+            )
             Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.root_gate_checking),
