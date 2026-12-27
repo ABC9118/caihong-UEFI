@@ -119,7 +119,8 @@ name: android-build
  # 件同范式），审计件可直接装机。轮 22=assembleRelease 再绿（50 tasks，签名生效+R8 全过）
  # 但审计步仍红=步内 ls 路径翻倍（job working-directory=flash-app，ls flash-app/app/...=
  # flash-app/flash-app/... 不存在；BUILD SUCCESSFUL 实证构建面全过）——审计步改 find 相对
- # 路径+无件 fail-fast。轮 23 验证。
+ # 路径+无件 fail-fast。轮 23 SUCCESS @2408014（run 52095627914：单测+debug+release+R8 全绿；
+ # release 件 du -m=3MB；debug artifact 19.93MB；闪退修复件=artifact 17970542875）。
  # 修复记录 11（v0.2 批 A 闭环，2026-12-27，CI 轮 15–19：52087657300/52088024896 fail→
  # 52088503255 SUCCESS @26353b7→52089153633 fail（settings 脚本）→52089326702 SUCCESS
  # @e4d41509；12 单测+assembleDebug+artifact caihong-app-shell-debug）：批 A=coui→Glasmio

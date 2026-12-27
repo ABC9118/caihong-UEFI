@@ -10,6 +10,12 @@
 - **轮 15 fail**（run 52087657300）：`LocalGlassColors` import 路径错——符号在 glasmio-**core** 的 GlassTokens.kt（compositionLocalOf），非 glass 包根；Glasmio sample 用 `core.*` wildcard import 掩盖了该路径差异。
 - **轮 16 fail**（run 52088024896）：①ShellApp 漏 `fillMaxWidth` import；②`GlasmioActivityIndicator` unresolved——**0.1.7 ui AAR（499 类）无 ActivityIndicator 类**（源码 main 领先发布面）且 `GlasmioProgressView` 仅 determinate。处置=GateChecking 过渡用 material3 CircularProgressIndicator（蓝图风险 R10；上游发布原生指示器后切换）。
 - **轮 18 fail**（run 52089153633）：D4 本地 repo 声明在 settings 脚本编译期失败——`rootProject.file()` 在 settings.gradle.kts 不可用（settings 委托无 rootProject 绑定）→ `rootDir.resolve("repo")`。
+- **热修轮（用户装机报「闪退打不开」+体积过大，CI 轮 20–23）**：
+  - **闪退根因**=上游 Glasmio 0.1.7 打包缺陷：scaffold 7 类+ui 21 类字节码引用 `SfIcon`/`GlasmioIconResolver`（icons 模块类），但两 `.module` 漏列 glasmio-icons 且 AAR 未重定位该类 → 消费者首帧 `NoClassDefFoundError`（壳首帧 AdaptiveNavigationScaffold→GlassBottomBar/Sidebar→SfIcon 命中）。
+  - **修复**=D2-B 修正落地：`flash-app/repo/` 增 stripped glasmio-icons 0.1.7（23 类 0.24MB；SF Symbols 几何 sfc ~70MB+Apple png 全剔；pom/module 逐字复制中央；默认 `MaterialGlasmioIconResolver` 以 material-icons-extended 向量兜底渲染符号名——正合 D2-B「不运 SF Symbols 几何」裁定；批 B 换我方自有向量 resolver）。
+  - **体积**：debug artifact 早期件 91.56MB → **19.93MB**（轮 23，ABI 过滤 arm64 主力贡献）；**release 件 3MB**（R8 全树剪枝+shrinkResources+arm64，首轮 50 tasks 全绿）——30MB 裁定双口径超额达成；占位期口径，批 B-E 内容迁移后复验。
+  - 轮 21=无签名 release 不产出 APK（AGP 9）→release 复用 debug 签名；轮 22=审计步 ls 路径翻倍假红（job working-directory=flash-app）→find+fail-fast；**轮 23 run 52095627914 SUCCESS @2408014，artifact 17970542875（19.93MB，含闪退修复）**。
+  - 提交：`8a2fdc2`（stripped icons+R8+abiFilters+审计步）→`953c23d`（release 签名）→`2408014`（审计步路径）。
 - **D4 剥离落地**（vendored repackage）：`flash-app/repo/` 本地 maven 托管 stripped glasmio-ui 0.1.7——删 `res/drawable-nodpi-v4/glasmio_tapback_*.webp`×6（Apple 条款美术品，组件未引用；aar 4.46MB→2.26MB）；pom/module 逐字复制 Maven Central 原件（传递面不变，仅 aar 二进制少 6 个未引用资源）；settings 本地 repo 首位声明（同坐标本地优先）。glasmio-icons AAR 整体不消费（D2-B 自有向量路线），其 listening png×4+adaptive_audio 暴露面随不消费消除。
 
 ## 定位与风险面分类（v0.2 批 A 口径）
@@ -24,6 +30,7 @@
 - **一切构建走 GitHub Actions**（仓库纪律：禁止本地/VM 构建产出）。CI=`.github/workflows/android-build.yml`（ubuntu-24.04；**JDK 21**；单测+assembleDebug；artifact `caihong-app-shell-debug` 14d）。
 - 工具链口径（批 A 升代对齐 Glasmio 0.1.7 编译基线）：AGP 9.4.1 / KGP 2.4.21 / Gradle wrapper 9.6.0 / compileSdk 37.1（`release(37){minorApiLevel=1}` DSL）/ minSdk **31**（D1）/ targetSdk 35 / compose 随 **compose-bom 2026.09.00** 仲裁（1.11.1 钉解除；其 `.module` endorseStrictVersions）/ foundation 1.12.1 / material3 1.4.0（宿主文本件基线保留）。
 - 依赖：`io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7` + `glasmio-preference:0.1.7`（suffix-less 中央坐标；ui/core/glass 传递）+ 本地 repo stripped glasmio-ui（D4）。传递面监控：miuix-navigation3-ui 0.9.3 + miuix-ui 0.9.3（scaffold 传递，R3）、sh.calvin.reorderable 3.1.0（ui runtime）、navigation3-runtime 1.2.0、navigationevent-compose 1.1.2。
+- **体积口径（用户裁定 30MB）**：release=R8 minify+shrinkResources+arm64-v8a 单 ABI（**实测 3MB**）；debug 诊断件=未优化形态但同 ABI 过滤（**实测 artifact 19.93MB**）。占位期口径；批 B-E 内容迁移后复验（预算余量大）。
 - 版本口径：versionName **0.2** / versionCode 2。
 
 ## 目录
@@ -60,7 +67,9 @@ flash-app/
 
 ## 真机验证点（批 A 装机清单）
 
-1. 冷启动 root 闸：su 授权框→进入壳；拒绝→引导页（玻璃卡+证据行+重试按钮），主界面不可达。
+> **装机件=轮 23 artifact（run 52095627914，caihong-app-shell-debug，19.93MB，artifact ID 17970542875）——含闪退修复（stripped glasmio-icons）。早期 91MB 件为未 ABI 过滤口径，勿用。**
+
+1. **首启不再闪退**（轮 23 件=NoClassDefFoundError 修复件）：冷启动 root 闸：su 授权框→进入壳；拒绝→引导页（玻璃卡+证据行+重试按钮），主界面不可达。
 2. 自适应导航：宽屏 TopTabs+可折叠侧栏（280–400dp 弹簧，UIKit 口径）；窄屏 BottomBar；**短横屏（高<600dp）Horizontal bottom bar+状态栏隐藏**（平板横屏刷机场景原生支持）。
 3. 侧栏五目的地切换；侧栏展开状态持久化+旋转存活；导航项列宽变化时保持挂载。
 4. **占位页 60 行列表滑动+iOS 回弹 fling**（批 1 滑动故障对照面——回归 FIRST）。
