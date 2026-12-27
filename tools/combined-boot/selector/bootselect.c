@@ -37,6 +37,18 @@
  *         =MMIO 读总线 stall → 定屏零枚举）；
  *       SEL_NOVBAR=1 摘 VBAR 武装/解除（保留 SP 槽写+私有栈+清零+
  *         restore_sp_and_jump），二阶分离 VBAR 劫持链。
+ *   M2-v11 (2026-12-27)：翻转消费标志链修复（预工作批 #146；#145 真机回读
+ *     驱动——v10 guard 结构已修但按住翻转仍失效，静态定位=内联 asm 缺 cc
+ *     clobber）。根因：arm/disarm_protection 的内联 asm 含 cmp（写 NZCV）
+ *     但 clobber 列表未声明 "cc" ⇒ 编译器误判标志穿过 asm 块存活，把窗体
+ *     返回值判断的 cset ne 调度到 disarm 之后；运行时 disarm 内 CurrentEL
+ *     分派 cmp 覆盖 NZCV ⇒ flip 恒误读（EL1/EL2 下=0）= 按住双方向永不翻
+ *     转；常态分叉比较寄存器数据不经标志链，故常态双方向正常（与真机四例
+ *     完全吻合）。v5/v8 巧合安全=翻转消费在 disarm 之前完成（v5 窗体内联
+ *     +助手 bl；v8 窗体内联+栈变量 to_uefi）。v11 双保险：①arm/disarm
+ *     clobber 加 "cc"（治本）；②guard 段窗体返回值先存局部变量 keys、
+ *     disarm 后再消费（治标=数据依赖彻底替代标志链）。窗体 hand-asm 块
+ *     逐字保留（v9→v11 三代 bin 窗体区恒等）。
  *   M2-v10 (2026-12-27)：guard 结构修复（预工作批 #145；真机四例矩阵驱动）。
  *     v9 真机：常态双方向正常（N1 修复保持=hand-asm 窗体无毒），但按住
  *     翻转双方向失效——根因=v9「对称双 guard」把跳转写死在支路内（uefi
@@ -515,7 +527,7 @@ static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 		"6:\n"
 		:
 		: "r"(tbl), "r"(ablx0), "r"(shim)
-		: "x9", "x10", "x11", "x12", "memory");
+		: "x9", "x10", "x11", "x12", "memory", "cc");
 }
 
 /* 解除武装：恢复原 VBAR + 原 DAIF（正常走完窗口 / 提前收工的路径）。 */
@@ -537,7 +549,7 @@ static inline void disarm_protection(uintptr_t tbl)
 		"3:msr daif, x11\n"
 		:
 		: "r"(tbl)
-		: "x9", "x10", "x11", "memory");
+		: "x9", "x10", "x11", "memory", "cc");
 }
 
 /* 恢复交接态原 SP 并立即跳走：恢复之后到目标入口之间【零指令、零访存】，
@@ -595,9 +607,10 @@ void selector_main(void)
 		 * v10：单 guard（双态常开窗体一次调用）+ to_uefi=!to_uefi 翻转
 		 * + guard 外统一分叉（回归 v8 实证结构）。 */
 		arm_protection(tbl, x0, base + SHIM_KREL);
-		if (keys_escape_window())
-			to_uefi = !to_uefi;   /* 本次翻转；不重刷、不持久化 */
+		uint32_t keys = keys_escape_window();   /* 返回值先存变量（数据依赖，不跨 asm 标志链） */
 		disarm_protection(tbl);
+		if (keys)
+			to_uefi = !to_uefi;   /* 本次翻转；不重刷、不持久化（disarm 后消费） */
 		if (to_uefi) {
 			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
