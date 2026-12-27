@@ -184,93 +184,46 @@ jobs:
           SEQ=12345
           SEL="${RUNNER_TEMP}/selout/selector.bin"
           ls -l "$SEL"
-          python3 tools/combined-boot/combine_caihong_boot.py append \
+          # C 轨七变体（批 #148：Python 产物轨退役——run 52082191376 双轨七变体
+          # 逐字节 IDENTICAL + 真件黄金回归三模式一致=等价实证闭合；Python 工具
+          # combine_caihong_boot.py 保留作黄金回归对照/legacy，不产产物轨）
+          tools/combined-boot/c/combine-caihong-boot append \
             --stock work/boot_b_stock.img --fd "$FD" \
             --seq $SEQ \
             --out out/caihong-combined-append.img \
             --json-out out/caihong-combined-append.json
-          python3 tools/combined-boot/combine_caihong_boot.py uefi \
+          tools/combined-boot/c/combine-caihong-boot uefi \
             --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
             --seq $SEQ \
             --out out/caihong-combined-uefi-always.img \
             --json-out out/caihong-combined-uefi-always.json
-          python3 tools/combined-boot/combine_caihong_boot.py request \
+          tools/combined-boot/c/combine-caihong-boot request \
             --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
             --selector "$SEL" --default android --seq $SEQ \
             --out out/caihong-combined-default-android.img \
             --json-out out/caihong-combined-default-android.json
-          python3 tools/combined-boot/combine_caihong_boot.py request \
+          tools/combined-boot/c/combine-caihong-boot request \
             --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
             --selector "$SEL" --default uefi --seq $SEQ \
             --out out/caihong-combined-default-uefi.img \
             --json-out out/caihong-combined-default-uefi.json
-          # 诊断件：target=1 但选择器不含任何 SPMI/计数器代码。
-          # default-uefi 仍 900E 而此件正常 => 崩溃在按键窗口；两者都崩 => 在选择器之外。
-          python3 tools/combined-boot/combine_caihong_boot.py request \
+          tools/combined-boot/c/combine-caihong-boot request \
             --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
             --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default uefi --seq $SEQ \
             --out out/caihong-combined-default-uefi-nokeys.img \
             --json-out out/caihong-combined-default-uefi-nokeys.json
-          # N2 二分件（批 #141）：nokeys 选择器 + 默认 Android。
-          # 与 default-android（keys 件）唯一差异=选择器不含 SPMI/VBAR/保护窗。
-          #   能进安卓 => 挂死点在 keys 件的 SP/VBAR/保护窗收尾（N1 嫌疑①②）；
-          #   仍挂   => 问题在 base+ANDROID_STEXT 目标本身（口径/基址，候选③）。
-          # 一次 CI 定性，不需要键盘、不需要新硬件、不需要反复刷机。
-          python3 tools/combined-boot/combine_caihong_boot.py request \
+          tools/combined-boot/c/combine-caihong-boot request \
             --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
             --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default android --seq $SEQ \
             --out out/caihong-combined-default-android-nokeys.img \
             --json-out out/caihong-combined-default-android-nokeys.json
-          # 写探针件：与 23a727e 可用 nokeys 唯一差异 = 一条 str 到槽内零区。
-          # 进 Windows => 本阶段可写，v3 死于 VBAR；900E => store 即死。
-          python3 tools/combined-boot/combine_caihong_boot.py request \
+          tools/combined-boot/c/combine-caihong-boot request \
             --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
             --selector "${RUNNER_TEMP}/selout_probe/selector.bin" --default uefi --seq $SEQ \
             --out out/caihong-combined-probwrite.img \
             --json-out out/caihong-combined-probwrite.json
-          # C 轨七变体（批 #147 双轨期；命令同形，工具换 C 件，输出 out/c/；
-          # 双轨 --seq 钉死=逐字节对账确定性，Python 轨同上口径）
-          mkdir -p out/c
-          tools/combined-boot/c/combine-caihong-boot append \
-            --stock work/boot_b_stock.img --fd "$FD" \
-            --seq $SEQ \
-            --out out/c/caihong-combined-append.img \
-            --json-out out/c/caihong-combined-append.json
-          tools/combined-boot/c/combine-caihong-boot uefi \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --seq $SEQ \
-            --out out/c/caihong-combined-uefi-always.img \
-            --json-out out/c/caihong-combined-uefi-always.json
-          tools/combined-boot/c/combine-caihong-boot request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "$SEL" --default android --seq $SEQ \
-            --out out/c/caihong-combined-default-android.img \
-            --json-out out/c/caihong-combined-default-android.json
-          tools/combined-boot/c/combine-caihong-boot request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "$SEL" --default uefi --seq $SEQ \
-            --out out/c/caihong-combined-default-uefi.img \
-            --json-out out/c/caihong-combined-default-uefi.json
-          tools/combined-boot/c/combine-caihong-boot request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default uefi --seq $SEQ \
-            --out out/c/caihong-combined-default-uefi-nokeys.img \
-            --json-out out/c/caihong-combined-default-uefi-nokeys.json
-          tools/combined-boot/c/combine-caihong-boot request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "${RUNNER_TEMP}/selout_nokeys/selector.bin" --default android --seq $SEQ \
-            --out out/c/caihong-combined-default-android-nokeys.img \
-            --json-out out/c/caihong-combined-default-android-nokeys.json
-          tools/combined-boot/c/combine-caihong-boot request \
-            --stock work/boot_b_stock.img --fd "$FD" --shim work/caihong_bootshim.bin \
-            --selector "${RUNNER_TEMP}/selout_probe/selector.bin" --default uefi --seq $SEQ \
-            --out out/c/caihong-combined-probwrite.img \
-            --json-out out/c/caihong-combined-probwrite.json
           ls -l out/
-          ls -l out/c/
-          (cd out && sha256sum *.img > combined-boot.sha256)
-          (cd out/c && sha256sum *.img >> ../combined-boot.sha256)
-          cat out/combined-boot.sha256
+          (cd out && sha256sum *.img > combined-boot.sha256 && cat combined-boot.sha256)
 
       - name: Summary
         run: |
@@ -291,7 +244,7 @@ jobs:
             echo '| default-uefi-nokeys | 跳选择器（无按键代码） | 900E 二分诊断件：此件正常而 default-uefi 崩 => 按键窗口问题 |'
             echo '| default-android-nokeys | 跳选择器（无按键代码） | N1 二分件：nokeys+默认 Android；能进=keys 保护窗收尾嫌疑，仍挂=STEXT 目标口径嫌疑 |'
             echo '| probwrite | 跳选择器（仅多一条 str） | 写探针：进 Windows => 可写、v3 死于 VBAR；900E => 本阶段 store 即死，选择器转无栈 asm |'
-            echo "- 合体 C 件（批 #147）：双轨期 Python（out/）vs C（out/c/）逐字节对账（真件黄金回归步 + 本步两轨产物），C 轨连续 ≥3 run 一致后 Python 版标 legacy、默认产物切 C 轨"
+            echo "- 合体 C 件（批 #148）：默认产物轨=C 件（批 #147 双轨七变体逐字节 IDENTICAL 实证闭合后 Python 产物轨退役）；Python 工具保留作黄金回归对照（legacy）"
             echo ""
             echo "一次性刷写（需电脑）：\`fastboot flash boot_b caihong-combined-<变体>.img\`"
             echo ""
@@ -329,6 +282,4 @@ jobs:
             out/*.img
             out/*.json
             out/combined-boot.sha256
-            out/c/*.img
-            out/c/*.json
           retention-days: 30
