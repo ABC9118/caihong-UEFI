@@ -17,6 +17,7 @@
     <string name="next">Next</string>
     <string name="prev">Back</string>
     <string name="done">Done</string>
+    <string name="placeholder_note">Glasmio shell placeholder — screen content lands in migration batches B–E.</string>
 
     <!-- root gate (v0.2) -->
     <string name="root_gate_title">Root required</string>
@@ -140,8 +141,8 @@
     <string name="about_license">Licenses</string>
     <string name="about_demo">About demo mode</string>
     <string name="about_demo_text">This shell mocks every dangerous action. No root, no partition access, no network.</string>
-    <string name="license_text">couui: Apache-2.0. caihong tools: BSD-2-Clause-Patent. wimlib (v1.1+ engine, not bundled here): GPLv3+ — conveyance plan required before bundling.</string>
-    <string name="version_text">0.2 (coui 2.3.0)</string>
+    <string name="license_text">glasmio: Apache-2.0. caihong tools: BSD-2-Clause-Patent. wimlib (v1.1+ engine, not bundled here): GPLv3+ — conveyance plan required before bundling.</string>
+    <string name="version_text">0.2 (Glasmio 0.1.7)</string>
 
     <!-- labels -->
     <string name="label_root">Root</string>

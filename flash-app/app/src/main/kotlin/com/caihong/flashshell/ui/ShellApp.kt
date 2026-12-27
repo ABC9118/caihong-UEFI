@@ -1,86 +1,111 @@
 package com.caihong.flashshell.ui
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
-import com.caihong.flashshell.ui.designsystem.EffectLayer
-import com.caihong.flashshell.ui.designsystem.LocalEffectLayer
-import com.caihong.flashshell.ui.designsystem.LocalPageBackdrop
-import com.caihong.flashshell.ui.designsystem.ProvideEffectLayer
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.partition.PartitionScreen
 import com.caihong.flashshell.ui.settings.SettingsScreen
 import com.caihong.flashshell.ui.shell.RootGate
-import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
-import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
-import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarScrim
-import io.github.suqi8.coui.kmp.basic.NavigationRail
-import io.github.suqi8.coui.kmp.basic.NavigationRailItem
-import io.github.suqi8.coui.kmp.basic.NavigationRailDisplayMode
-import io.github.suqi8.coui.kmp.basic.Scaffold
-import io.github.suqi8.coui.kmp.basic.SnackbarDuration
-import io.github.suqi8.coui.kmp.basic.SnackbarHost
-import io.github.suqi8.coui.kmp.basic.SnackbarHostState
-import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
-import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.FileDownloads
-import io.github.suqi8.coui.kmp.icon.extended.Home
-import io.github.suqi8.coui.kmp.icon.extended.Layers
-import io.github.suqi8.coui.kmp.icon.extended.Settings
-import io.github.suqi8.coui.kmp.icon.extended.VerticalSplit
-import io.github.suqi8.coui.kmp.shader.isRuntimeShaderSupported
-import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.suqi8.coui.kmp.theme.ColorSchemeMode
-import io.github.suqi8.coui.kmp.theme.DarkStyle
-import io.github.suqi8.coui.kmp.theme.ThemeController
-import kotlinx.coroutines.launch
+import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
+import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.glasmioTypography
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.glasmioNavigationLayout
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 
-/** 全局壳设置（v1 纯状态；真实 App 迁 DataStore/ViewModel）。 */
-class ShellSettings {
-    var colorMode by mutableStateOf(ColorSchemeMode.System)
-    var darkStyle by mutableStateOf<DarkStyle?>(null)
-    var screenOn by mutableStateOf(false)
-    var mirrorModeIndex by mutableStateOf(0)
+/**
+ * 平板壳（v0.2 批 A：Glasmio 自适应导航）。
+ *
+ * 迁移口径（蓝图 §5.1/§7 批 A）：
+ * · 导航=GlasmioAdaptiveNavigationScaffold 全自适应——宽屏 TopTabs+可折叠侧栏
+ *   （280–400dp 弹簧，UIKit 口径）、窄屏 BottomBar、短横屏（高<600dp）Horizontal
+ *   bottom bar+状态栏隐藏（Glasmio 原生处理设备场景）；侧栏展开状态持久化。
+ * · 主题=GlasmioTheme 系统深色跟随+系统排版（D3）+默认玻璃外观（reduceTransparency/
+ *   diffusion 偏好面批 E 迁移；HDR 不迁——D7）。
+ * · 玻璃宿主纪律：壳级 rememberLayerBackdrop 作 contentBackdrop；每页内容经
+ *   GlasmioBackdropHost(sampledColor) 显式宿主（蓝图 §5.8⑬）。
+ * · RootGate 逻辑前置保留（冷启动 su 探针；未过=引导+重试，主界面不可达）。
+ * · 五屏=占位页（批 B–E 逐屏迁移内容；数据/引擎层零动）。nav3 场景模型与
+ *   GlasmioNavigationScaffold 完整 header 形态随批 B 首屏迁移接入（过渡态如实记录
+ *   于 PROJECT-STATE #148）。
+ */
+@Composable
+fun ShellApp() {
+    val configuration = LocalConfiguration.current
+    val systemDark =
+        (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    var route by rememberSaveable { mutableStateOf(Screen.Home) }
+    val navigationBackdrop = rememberLayerBackdrop()
+    val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState()
 
-    /** 导航形态（用户 2026-12-27：侧边栏与底部悬浮菜单栏可切换显示）。 */
-    var navMode by mutableStateOf(NavMode.Auto)
-
-    /** 效果层（v0.2：coui 材质模糊；液态玻璃库按此接缝后续接入）。 */
-    var effectLayer by mutableStateOf(EffectLayer.CouiBlur)
+    GlasmioTheme(
+        isDark = systemDark,
+        typography = glasmioTypography(),
+        appearance = GlassAppearance(
+            reduceTransparency = false,
+            glassDiffusion = DefaultGlassDiffusion,
+        ),
+    ) {
+        RootGate {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(LocalGlassColors.current.groupedBackground),
+            ) {
+                GlasmioAdaptiveNavigationScaffold(
+                    state = adaptiveNavigation,
+                    contentBackdrop = navigationBackdrop,
+                    layout = glasmioNavigationLayout(),
+                    sidebar = { ShellSidebar(adaptiveNavigation, route) { route = it } },
+                ) {
+                    GlasmioBackdropHost(
+                        sampledColor = LocalGlassColors.current.groupedBackground,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        when (route) {
+                            Screen.Home -> HomeScreen()
+                            Screen.Partition -> PartitionScreen()
+                            Screen.Flash -> FlashWizardScreen()
+                            Screen.Manage -> ManageScreen()
+                            Screen.Settings -> SettingsScreen()
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-/** 导航形态三态：侧栏 / 悬浮底栏 / 自动（宽窗 Rail、窄窗 FloatingBar）。 */
-enum class NavMode { Rail, FloatingBar, Auto }
-
-/** 生效形态（Auto 按窗口宽度解析）。 */
-private enum class NavShape { Rail, FloatingBar }
-
-private fun NavMode.shape(wide: Boolean): NavShape = when (this) {
-    NavMode.Rail -> NavShape.Rail
-    NavMode.FloatingBar -> NavShape.FloatingBar
-    NavMode.Auto -> if (wide) NavShape.Rail else NavShape.FloatingBar
-}
-
+/** 五目的地（批 A 占位；批 B–E 逐屏迁移内容）。 */
 enum class Screen {
     Home, Partition, Flash, Manage, Settings;
 
@@ -92,114 +117,53 @@ enum class Screen {
         Manage -> stringResource(R.string.nav_manage)
         Settings -> stringResource(R.string.nav_settings)
     }
-
-    val icon: androidx.compose.ui.graphics.vector.ImageVector
-        @Composable get() = when (this) {
-            Home -> COUIIcons.Home
-            Partition -> COUIIcons.VerticalSplit
-            Flash -> COUIIcons.FileDownloads
-            Manage -> COUIIcons.Layers
-            Settings -> COUIIcons.Settings
-        }
 }
 
 /**
- * 平板壳（v0.2）：
- * · 效果层：页记录（rememberLayerBackdrop）+ coui 材质模糊三提供者 + 全局材料开关，
- *   API33+ runtime shader 门控；关/不支持 = coui 原生不透明回落；
- * · 导航三态：Rail（≥600dp/显式）/ FloatingNavigationBar（悬浮底栏，coui 材质模糊随
- *   LocalMaterialBackdrop）/ Auto（宽窗 Rail、窄窗 FloatingBar）；
- * · Root 入口闸包裹全壳（[RootGate]）；每屏自有 Scaffold（Overlay* 弹窗依赖
- *   COUIPopupHost）；界面状态全 rememberSaveable。
+ * 侧栏（批 A 过渡形态：自实现文字行）。
+ *
+ * D2-B 图标裁定=自有向量（不消费 75MB glasmio-icons AAR）；自有向量规范
+ * （SF Symbols 语法）批 B 随图标清单落地后换 GlasmioSidebarRow+符号。
+ * 选中态=内容色 12% 透明底+半粗体（连续圆角精修批 B 随视觉迁移统一）。
  */
 @Composable
-fun ShellApp() {
-    val settings = remember { ShellSettings() }
-    val controller = remember(settings.colorMode, settings.darkStyle) {
-        ThemeController(settings.colorMode, darkStyle = settings.darkStyle)
-    }
-    COUITheme(controller = controller) {
-        val snackbarHostState = remember { SnackbarHostState() }
-        val scope = rememberCoroutineScope()
-        val onDemo: (String) -> Unit = { msg ->
-            scope.launch {
-                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Long)
-            }
-        }
-        var route by rememberSaveable { mutableStateOf(Screen.Home) }
-
-        // 效果层：页记录 + coui 材质模糊提供者（顶栏 glow/底栏/弹窗菜单三消费点）
-        val pageBackdrop = rememberLayerBackdrop(
-            backgroundColor = COUITheme.colorScheme.backgroundWithCard,
+private fun ShellSidebar(
+    state: GlasmioAdaptiveNavigationState,
+    selected: Screen,
+    onSelect: (Screen) -> Unit,
+) {
+    val contentColor = LocalGlassColors.current.content
+    Column(
+        Modifier.fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = GlasmioTheme.typography.headlineLarge,
+            color = contentColor,
+            modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
         )
-        val blurOn = settings.effectLayer == EffectLayer.CouiBlur && isRuntimeShaderSupported()
-
-        RootGate {
-            CompositionLocalProvider(
-                LocalEffectLayer provides settings.effectLayer,
-                LocalPageBackdrop provides pageBackdrop,
+        Screen.entries.forEach { screen ->
+            val isSelected = screen == selected
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(vertical = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isSelected) contentColor.copy(alpha = 0.12f) else Color.Transparent,
+                    )
+                    .clickable { onSelect(screen) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                ProvideEffectLayer(backdrop = pageBackdrop, enabled = blurOn) {
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val wide = maxWidth >= 600.dp
-                        val content: @Composable () -> Unit = {
-                            when (route) {
-                                Screen.Home -> HomeScreen(settings, { route = it }, onDemo, snackbarHostState)
-                                Screen.Partition -> PartitionScreen(onDemo, snackbarHostState)
-                                Screen.Flash -> FlashWizardScreen(settings, onDemo, snackbarHostState)
-                                Screen.Manage -> ManageScreen(onDemo, snackbarHostState)
-                                Screen.Settings -> SettingsScreen(settings, onDemo, snackbarHostState)
-                            }
-                        }
-                        when (settings.navMode.shape(wide)) {
-                            NavShape.Rail -> {
-                                Row(Modifier.fillMaxSize()) {
-                                    NavigationRail(mode = NavigationRailDisplayMode.IconAndText) {
-                                        Screen.entries.forEach { screen ->
-                                            NavigationRailItem(
-                                                selected = route == screen,
-                                                onClick = { route = screen },
-                                                icon = screen.icon,
-                                                label = screen.label(),
-                                            )
-                                        }
-                                    }
-                                    Box(Modifier.weight(1f).fillMaxHeight()) { content() }
-                                }
-                            }
-                            NavShape.FloatingBar -> {
-                                Scaffold(
-                                    bottomBar = {
-                                        FloatingNavigationBar {
-                                            Screen.entries.forEach { screen ->
-                                                FloatingNavigationBarItem(
-                                                    selected = route == screen,
-                                                    onClick = { route = screen },
-                                                    icon = screen.icon,
-                                                    label = screen.label(),
-                                                )
-                                            }
-                                        }
-                                    },
-                                ) { padding ->
-                                    Box(Modifier.padding(padding)) {
-                                        content()
-                                        FloatingNavigationBarScrim(Modifier.align(Alignment.BottomCenter))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                Text(
+                    text = screen.label(),
+                    style = GlasmioTheme.typography.bodyLarge,
+                    color = contentColor,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }
-}
-
-/** 宽窗判定（coui-app skill 口径）：≥840dp，或 ≥600dp 且横屏。 */
-@Composable
-fun isWideWindow(): Boolean {
-    val config = LocalConfiguration.current
-    return config.screenWidthDp >= 840 ||
-        (config.screenWidthDp >= 600 && config.orientation == Configuration.ORIENTATION_LANDSCAPE)
 }

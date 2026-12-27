@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,29 +22,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.engine.ProbeState
 import com.caihong.flashshell.engine.RootProbe
 import com.caihong.flashshell.engine.RootResult
-import io.github.suqi8.coui.kmp.basic.BasicComponent
-import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardListGroup
-import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
-import io.github.suqi8.coui.kmp.basic.LoadingButton
-import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.TopTips
-import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Unlock
-import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.glass.LocalGlassColors
+import io.github.neoruaa.glasmio.ui.GlasmioActivityIndicator
+import io.github.neoruaa.glasmio.ui.GlasmioButton
 import kotlinx.coroutines.launch
 
 /**
  * Root 入口闸（用户 2026-12-27 裁定：拿到 Root 才能进入 App；未过=引导页+重试按钮）。
- * 冷启动自动 su -c id（[RootProbe] 组件，IO 调度）；KernelSU/Magisk 系统授权框=人闸
- * （首次允许后记住，二次启动静默）。未通过时主界面不可达。
+ *
+ * 探针逻辑逐字保留批 1 口径（冷启动自动 su -c id，[RootProbe] 组件 IO 调度；
+ * KernelSU/Magisk 系统授权框=人闸，首次允许后记住，二次启动静默）。
+ * 批 A 仅 UI 面迁 Glasmio：检测中=ActivityIndicator；未过=玻璃卡引导页+
+ * GlasmioButton 重试（iOS 语言无 toast/对话框泛滥，说明与证据行进内呈现）。
  */
 @Composable
 fun RootGate(content: @Composable () -> Unit) {
@@ -84,32 +85,25 @@ fun RootGate(content: @Composable () -> Unit) {
     }
 }
 
-/** 检测中：不确定态页（进度条+说明；无按钮防误触）。 */
+/** 检测中：不确定态页（指示器+说明；无按钮防误触）。 */
 @Composable
 private fun GateChecking() {
+    val contentColor = LocalGlassColors.current.content
     Box(
-        Modifier.fillMaxSize().background(COUITheme.colorScheme.backgroundWithCard),
+        Modifier.fillMaxSize()
+            .background(LocalGlassColors.current.groupedBackground),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(24.dp),
         ) {
-            Icon(
-                imageVector = COUIIcons.Unlock,
-                contentDescription = null,
-                tint = COUITheme.colorScheme.labelTertiary,
-            )
+            GlasmioActivityIndicator(size = 36.dp, color = contentColor)
             Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.root_gate_checking),
-                style = COUITheme.textStyles.bodyS,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-            Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(
-                progress = null,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
+                style = GlasmioTheme.typography.bodyLarge,
+                color = contentColor.copy(alpha = 0.7f),
             )
         }
     }
@@ -118,54 +112,58 @@ private fun GateChecking() {
 /** 未通过：引导页（说明 + 最近探针证据 + 重试按钮；主界面不可达）。 */
 @Composable
 private fun GateOnboarding(evidence: String, onRetry: () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(COUITheme.colorScheme.backgroundWithCard),
-        contentAlignment = Alignment.Center,
-    ) {
+    val colors = LocalGlassColors.current
+    val contentColor = colors.content
+    Box(Modifier.fillMaxSize().background(colors.groupedBackground)) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(24.dp),
+            Modifier.fillMaxSize()
+                .padding(24.dp)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Icon(
-                imageVector = COUIIcons.Unlock,
-                contentDescription = null,
-                tint = COUITheme.colorScheme.primary,
-            )
-            Spacer(Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.root_gate_title),
-                style = COUITheme.textStyles.headlineXS,
-                color = COUITheme.colorScheme.labelPrimary,
+                style = GlasmioTheme.typography.headlineLarge,
+                color = contentColor,
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.root_gate_summary),
-                style = COUITheme.textStyles.bodyS,
-                color = COUITheme.colorScheme.labelSecondary,
+                style = GlasmioTheme.typography.bodyLarge,
+                color = contentColor.copy(alpha = 0.7f),
             )
             Spacer(Modifier.height(16.dp))
-            Card(Modifier.fillMaxWidth()) {
-                CardListGroup {
-                    item {
-                        BasicComponent(
-                            title = stringResource(R.string.root_gate_evidence),
-                            summary = evidence.ifEmpty { "—" },
-                        )
-                    }
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(contentColor.copy(alpha = 0.06f))
+                    .padding(16.dp),
+            ) {
+                Column {
+                    Text(
+                        text = stringResource(R.string.root_gate_evidence),
+                        style = GlasmioTheme.typography.labelLarge,
+                        color = contentColor.copy(alpha = 0.6f),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = evidence.ifEmpty { "—" },
+                        style = GlasmioTheme.typography.bodyMedium,
+                        color = contentColor,
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))
-            LoadingButton(
-                text = stringResource(R.string.root_gate_retry),
-                loadingText = stringResource(R.string.root_gate_retry_testing),
-                isLoading = false,
+            GlasmioButton(
                 onClick = onRetry,
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                Text(text = stringResource(R.string.root_gate_retry))
+            }
             Spacer(Modifier.height(12.dp))
-            TopTips(
+            Text(
                 text = stringResource(R.string.root_gate_hint),
-                modifier = Modifier.fillMaxWidth(),
+                style = GlasmioTheme.typography.bodySmall,
+                color = contentColor.copy(alpha = 0.6f),
             )
         }
     }

@@ -17,6 +17,7 @@
     <string name="next">下一步</string>
     <string name="prev">上一步</string>
     <string name="done">完成</string>
+    <string name="placeholder_note">Glasmio 壳占位页——屏内容随迁移批 B–E 落地。</string>
 
     <!-- root gate (v0.2) -->
     <string name="root_gate_title">需要 Root 授权</string>
@@ -140,8 +141,8 @@
     <string name="about_license">许可声明</string>
     <string name="about_demo">演示模式说明</string>
     <string name="about_demo_text">本壳所有危险操作均为 mock：无 root、无分区访问、无网络。</string>
-    <string name="license_text">couui：Apache-2.0。caihong 自有工具：BSD-2-Clause-Patent。wimlib（v1.1+ 引擎，此处不捆绑）：GPLv3+——捆绑前需定传达方案。</string>
-    <string name="version_text">0.2（coui 2.3.0）</string>
+    <string name="license_text">glasmio：Apache-2.0。caihong 自有工具：BSD-2-Clause-Patent。wimlib（v1.1+ 引擎，此处不捆绑）：GPLv3+——捆绑前需定传达方案。</string>
+    <string name="version_text">0.2（Glasmio 0.1.7）</string>
 
     <!-- labels -->
     <string name="label_root">Root</string>
