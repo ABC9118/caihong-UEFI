@@ -251,14 +251,11 @@ __attribute__((naked, noinline)) static uint32_t keys_escape_window(void)
 	"cmp w13, w10\n"
 	"b.lo .Lw9_pon_scan\n"
 	".Lw9_pon_fail:\n"
-	"mov w9, #0xffff\n"
-	"b .Lw9_pon_done\n"
+	"b .Lw9_ret0\n"                        /* APID 未找到 = 提前收工走默认（C 语义：apid==0xFFFF → return 0；cmp #0xffff 超 imm12 禁止，改直跳） */
 	".Lw9_pon_found:\n"
 	"mov w9, w13\n"
-	".Lw9_pon_done:\n"
+	".Lw9_pon_apid:\n"                     /* 命名与下方观察轮询 _done 区分（v9 CI 首跑撞名实锤） */
 	"uxtw x19, w9\n"
-	"cmp w9, #0xffff\n"
-	"b.eq .Lw9_ret0\n"
 	/* ---- find_apid(PPID_GPIO6) → x20 ---- */
 	"movz w8, #0x18d\n"                      /* PPID_GPIO6 */
 	"movz x9, #0xc40, lsl #16\n"
@@ -289,14 +286,11 @@ __attribute__((naked, noinline)) static uint32_t keys_escape_window(void)
 	"cmp w13, w10\n"
 	"b.lo .Lw9_gpio_scan\n"
 	".Lw9_gpio_fail:\n"
-	"mov w9, #0xffff\n"
-	"b .Lw9_gpio_done\n"
+	"b .Lw9_ret0\n"
 	".Lw9_gpio_found:\n"
 	"mov w9, w13\n"
-	".Lw9_gpio_done:\n"
+	".Lw9_gpio_apid:\n"
 	"uxtw x20, w9\n"
-	"cmp w9, #0xffff\n"
-	"b.eq .Lw9_ret0\n"
 	/* ---- observer 通道基：x21=ch_pon, x22=ch_gpio ---- */
 	"movz x9, #0xc44, lsl #16\n"             /* ARB_OBS */
 	"add x21, x9, x19, lsl #5\n"            /* +0x20*apid */
