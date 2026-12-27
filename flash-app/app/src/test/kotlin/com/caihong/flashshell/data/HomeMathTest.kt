@@ -62,10 +62,11 @@ class HomeMathTest {
     }
 
     @Test
-    fun alignLiveSizes_falls_back_under_13_rows() {
+    fun alignLiveSizes_empty_live_falls_back() {
+        // 13 行宽松门已随轮 32 修复从 HomeMath 移除（通道判定归 LivePartitionSource
+        // 单源）；本测试改为覆盖保留的 empty-live 回落守卫。
         val fixture = listOf(row(1, "oem01", 8 * PartitionMath.MiB, "—"))
-        val live = listOf(LivePartitionSource.ProcRow("sda1", 16 * PartitionMath.MiB))
-        val aligned = HomeMath.alignLiveSizes(fixture, live)
+        val aligned = HomeMath.alignLiveSizes(fixture, emptyList())
         assertEquals(8 * PartitionMath.MiB, aligned[0].sizeBytes)
     }
 
