@@ -70,8 +70,6 @@ jobs:
     defaults:
       run:
         working-directory: flash-app
-    env:
-      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@v4
 
