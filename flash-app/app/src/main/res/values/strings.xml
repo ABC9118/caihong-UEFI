@@ -55,6 +55,20 @@
     <string name="partition_diag">proc rows %1$d · sysfs rows %2$d · by-name %3$s</string>
     <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>
 
+    <!-- partition page (batch BC) + common back action -->
+    <string name="nav_back">Back</string>
+    <string name="partition_overview">Overview</string>
+    <string name="partition_loading">Reading partition table…</string>
+    <string name="partition_gpt_basis">GPT basis</string>
+    <string name="partition_gpt_root">root sgdisk --print</string>
+    <string name="partition_gpt_fixture">fixture geometry (labeled)</string>
+    <string name="partition_gpt_geometry">GPT sector geometry</string>
+    <string name="partition_detail_index">Index</string>
+    <string name="partition_detail_role">Role</string>
+    <string name="partition_detail_fraction">Of disk</string>
+    <string name="partition_detail_sectors">Start–end sectors</string>
+    <string name="partition_detail_sector_count">Sector count</string>
+
     <!-- flash wizard -->
     <string name="flash_title">Flash wizard</string>
     <string name="step_prepare">Prepare</string>

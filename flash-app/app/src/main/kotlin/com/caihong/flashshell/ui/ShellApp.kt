@@ -7,10 +7,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
@@ -29,11 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -55,6 +61,8 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
+import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderSpec
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationOperation
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScaffold
@@ -67,15 +75,15 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 
 /**
- * 平板壳（v0.2 批 C-1：nav3 场景模型接壳）。
+ * 平板壳（v0.2 批 C-1：nav3 场景模型接壳；批 BC：分区页 detail push 接线）。
  *
  * 导航=GlasmioAdaptiveNavigationScaffold 全自适应（D6）+nav3 场景模型（sample 范式裁剪）：
  * 每根 tab 独立 SnapshotStateList 栈+entry key 持久化；根 tab 切换=Tab fade；detail push
- * =iOS slide（navigation3-ui iosTransitionSpec 套件）+swipe back+predictive pop；
- * GlasmioNavHeaderMotion 驱动 GlasmioNavigationScaffold header（折叠大标题槽位——占位期
- * scrollState 不联动，批 C-2 分区页迁移时 GlasmioHeaderScrollState 注册表化）；
- * operationFor 一次到位 Push/Pop/Tab 三分（key 根归属=substringBefore('#')，批 C-2 分区
- * 详情 push 起消费 Push 分支）。search/back menu/modal backdrop 过渡面批 C-2+ 接。
+ * （分区详情 key=Partition#<分区号>）=iOS slide（glasmio scaffold.navigation iosTransitionSpec
+ * 套件）+swipe back+predictive pop；GlasmioNavHeaderMotion 驱动 GlasmioNavigationScaffold
+ * header（折叠大标题槽位——占位期 scrollState 不联动，批 CD 分区页深化时注册表化）；
+ * operationFor 一次到位 Push/Pop/Tab 三分（key 根归属=substringBefore('#')）。
+ * detail 形态 header leading=返回动作（自绘向量，规避 SfIcon 链 R12）。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面（Gate 玻璃按钮宿主——
  * 无宿主抛 IllegalStateException，轮 24 真机闪退根因）；NavigationScaffold
@@ -91,7 +99,7 @@ fun ShellApp() {
     val navigationDensity = LocalDensity.current.density
     val navigationBackdrop = rememberLayerBackdrop()
     // 平板工作台主形态=宽横屏：侧栏常显（initiallyExpanded=true）使五目的地直接可达；
-    // 窄窗 BottomBar 形态的导航入口接线随批 C-2 header/tab bar 面闭合。
+    // 窄窗 BottomBar 形态的导航入口接线（GlasmioTabBar 自适应落位）随批 CD 闭合。
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = true)
 
     val topLevelKeys = rememberSaveable(
@@ -141,11 +149,26 @@ fun ShellApp() {
             }
         }
     }
+    // detail 形态（key 含 '#'=分区详情等 push 页）header leading 返回动作；图标自绘向量
+    // （HeaderAction content lambda 自控渲染，visualKey 仅语义键——SfIcon 链 R12 规避）。
+    val backAction = GlasmioHeaderAction(
+        key = "nav.back",
+        visualKey = "chevron.backward",
+        contentDescription = stringResource(R.string.nav_back),
+        onClick = navigateBack,
+    ) {
+        Image(
+            rememberVectorPainter(Icons.Default.ArrowBack),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
+            modifier = Modifier.size(18.dp),
+        )
+    }
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
                 Screen.Home.name -> HomeScreen()
-                Screen.Partition.name -> PartitionScreen()
+                Screen.Partition.name -> PartitionScreen(entryKey, onNavigate = ::navigate)
                 Screen.Flash.name -> FlashWizardScreen()
                 Screen.Manage.name -> ManageScreen()
                 Screen.Settings.name -> SettingsScreen()
@@ -177,7 +200,15 @@ fun ShellApp() {
                             motion = headerMotion,
                             contentBackdrop = navigationBackdrop,
                             header = { entryKey ->
-                                GlasmioHeaderSpec(title = entryTitle(entryKey))
+                                val isDetail = (entryKey as? String)?.contains('#') == true
+                                GlasmioHeaderSpec(
+                                    title = entryTitle(entryKey),
+                                    leading = if (isDetail) {
+                                        listOf(GlasmioHeaderGroup("navigation", listOf(backAction)))
+                                    } else {
+                                        emptyList()
+                                    },
+                                )
                             },
                         ) { padding ->
                             val tabEntries = Screen.entries.associate { screen ->
@@ -189,7 +220,7 @@ fun ShellApp() {
                                     )
                                 }
                             }
-                            // 占位期五根 tab 单层栈=不垫底（批 C-2 detail push 起评估共享
+                            // 占位期五根 tab 单层栈=不垫底（批 CD detail push 深化起评估共享
                             // 元素基准垫底——sample 范式 listOf(Home 栈末位)+selected）。
                             GlasmioDecoratedNavDisplay<String>(
                                 motion = headerMotion,
@@ -236,7 +267,7 @@ enum class Screen(val icon: ImageVector) {
     }
 }
 
-/** entry key 根归属（占位期 key=route 名；批 C-2 起 detail key=route#UUID 形态）。 */
+/** entry key 根归属（占位期 key=route 名；分区详情 key=Partition#<分区号> 形态）。 */
 private fun String.rootOf(): String = substringBefore('#')
 
 @Composable
@@ -249,7 +280,7 @@ private fun entryTitle(entryKey: Any): String {
 private fun AnimatedContentTransitionScope<Scene<String>>.rootFade(): ContentTransform =
     fadeIn(tween(200)) togetherWith fadeOut(tween(200))
 
-/** 过渡判定：from/to 根归属不同=根 tab 切换（批 C-2 起同根栈内 push=detail 形态）。 */
+/** 过渡判定：from/to 根归属不同=根 tab 切换（同根栈内 push=detail 形态）。 */
 private fun AnimatedContentTransitionScope<Scene<String>>.crossesRoot(): Boolean {
     val from = initialState.entries.last().contentKey as String
     val to = targetState.entries.last().contentKey as String

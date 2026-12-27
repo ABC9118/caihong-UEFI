@@ -55,6 +55,20 @@
     <string name="partition_diag">proc 读 %1$d 行 · sysfs %2$d 行 · by-name %3$s</string>
     <string name="byname_degraded">by-name 枚举需 root（管理模式探针）。</string>
 
+    <!-- partition page (batch BC) + common back action -->
+    <string name="nav_back">返回</string>
+    <string name="partition_overview">概览</string>
+    <string name="partition_loading">正在读取分区表…</string>
+    <string name="partition_gpt_basis">GPT 口径</string>
+    <string name="partition_gpt_root">root sgdisk --print</string>
+    <string name="partition_gpt_fixture">fixture 几何（如实标注）</string>
+    <string name="partition_gpt_geometry">GPT 扇区几何</string>
+    <string name="partition_detail_index">索引</string>
+    <string name="partition_detail_role">角色</string>
+    <string name="partition_detail_fraction">占盘</string>
+    <string name="partition_detail_sectors">起止扇区</string>
+    <string name="partition_detail_sector_count">扇区数</string>
+
     <!-- flash wizard -->
     <string name="flash_title">刷写向导</string>
     <string name="step_prepare">准备</string>
