@@ -13,7 +13,7 @@ dependencyResolutionManagement {
         // 组件未引用）；pom/module 逐字复制 Maven Central 原件，仅 aar 二进制少 6 个
         // 未引用资源。同坐标本地仓库优先于中央。glasmio-icons 不消费（D2-B 自有向量），
         // 其 listening png×4+adaptive_audio 暴露面随不消费消除。
-        maven { url = uri(rootProject.file("repo")) }
+        maven { url = uri(rootDir.resolve("repo")) }
         google()
         mavenCentral()
     }
