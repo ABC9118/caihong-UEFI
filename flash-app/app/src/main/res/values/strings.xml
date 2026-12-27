@@ -52,7 +52,7 @@
     <string name="partition_live_ok">Live /proc/partitions read OK; rows match fixture.</string>
     <string name="partition_live_sysfs">Live /sys/block/sda read OK (secondary channel).</string>
     <string name="partition_live_fallback">Live read failed; showing fixture (measured sizes).</string>
-    <string name="partition_diag">proc rows %1$d · sysfs rows %2$d · by-name %3$s</string>
+    <string name="partition_diag">channel %1$s · proc rows %2$d · sysfs rows %3$d · by-name %4$s</string>
     <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>
 
     <!-- partition page (batch BC) + common back action -->

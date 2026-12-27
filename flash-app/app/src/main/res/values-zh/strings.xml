@@ -52,7 +52,7 @@
     <string name="partition_live_ok">Live /proc/partitions 读 OK，行数与 fixture 对账一致。</string>
     <string name="partition_live_sysfs">Live /sys/block/sda 读 OK（二级通道）。</string>
     <string name="partition_live_fallback">Live 读失败，显示 fixture（尺寸实测口径）。</string>
-    <string name="partition_diag">proc 读 %1$d 行 · sysfs %2$d 行 · by-name %3$s</string>
+    <string name="partition_diag">通道 %1$s · proc 读 %2$d 行 · sysfs 读 %3$d 行 · by-name %4$s</string>
     <string name="byname_degraded">by-name 枚举需 root（管理模式探针）。</string>
 
     <!-- partition page (batch BC) + common back action -->
