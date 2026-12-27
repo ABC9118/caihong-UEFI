@@ -104,7 +104,25 @@ name: android-build
 # （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
 # assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
 # 闭环（共十一轮：52048889287→52062424876）。
- # 修复记录 14（v0.2 批 B 首页闭环，2026-12-27 深夜，CI 轮 27–38 收敛；run 52110145644
+  # 修复记录 15（v0.2 批 C-1 nav3 壳闭环，2026-12-27，CI 轮 39–42：52112966710/52114349372
+  # fail→52115346544/52116596013 SUCCESS @aea6e46/05921d1；23 测试+双构建+artifact）：交付=
+  # ShellApp nav3 场景模型接壳（每根 tab 独立 SnapshotStateList 栈+entry key 持久化 listSaver
+  # +rememberDecoratedNavEntries+GlasmioDecoratedNavDisplay+GlasmioNavHeaderMotion Push/Pop/Tab
+  # 三分；根 tab fade/detail iOS slide/swipe back/predictive pop=glasmio scaffold.navigation
+  # iosTransitionSpec 套件）。修复链：轮 39-40=saver 键类型 Screen→String（associate 非
+  # associateWith）+entryProvider=(String)->NavEntry<String> 工厂形态（NavEntry(key=,
+  # contentKey=) 尾随内容 lambda，sample MainActivity.kt:594-595 实证）非裸内容 lambda+
+  # tabStacks 值类型 SnapshotStateList 保 add/removeAt/subList.clear+tabEntries 键 String
+  # 化；iOS 过渡套件 import 包名错（iosTransitionSpec/iosPopTransitionSpec/iosPredictivePop-
+  # TransitionSpec=glasmio-scaffold 自实现 io.github.neoruaa.glasmio.scaffold.navigation 包
+  # 函数 IosNavigationMotion.kt，非 androidx.navigation3.ui——miuix-navigation3-ui-android
+  # 0.9.3 AAR 64 类 bytes 实证仅 NavDisplay/scene 基类无 iOS 套件，官方 androidx.navigation3:
+  # navigation3-ui:1.2.0 亦不含→多余声明撤除避同包双份类）。真机侧：轮 41 装机实证=横 TopTabs
+  # 侧栏默认折叠且无 topBar 汉堡入口（GlasmioAdaptiveNavigation.kt:267 open=TopTabs&&
+  # sidebarExpanded；initiallyExpanded 默认 false）→initiallyExpanded=true 侧栏常显（平板工作
+  # 台主形态）；tap 分区表行→选中态转移+占位页渲染=nav3 selectTab 闭环；install -r 覆盖安装
+  # Success=持久 debug keystore 成效（SukiSU 重授权循环消除）。
+  # 修复记录 14（v0.2 批 B 首页闭环，2026-12-27 深夜，CI 轮 27–38 收敛；run 52110145644
  # SUCCESS @6f7338a；23 测试+双构建+artifact）：交付=首页迁移（折叠大标题+root 徽标+刷新
  # header 动作；≥720dp 双栏/窄窗堆叠；自绘 donut 点按段高亮+中心详情+四组图例+等宽数字；
  # GPT 口径读数；诊断 footer；读数单源 HomeReadings；HomeMath 纯函数+8 JVM 测试；

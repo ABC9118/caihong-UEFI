@@ -25,7 +25,15 @@
 - **真机实证（OPD2513/SDK 37/SukiSU，用户授权）**：大标题 OPD2404、副标题 OPD2513_17.0.2.300(CN01)·Android 17、型号 OPD2404、系统版本 live、ESP 1.0 GiB、Windows 149.7 GiB、donut 中心 99%、ROOT 徽标、顶部留白、玻璃卡、零 FATAL。
 - 提交链：1151643→9342f11→18e0549→1ce2e61→9526331→5ce6760→ed96f70→a0d39a8→5bfedc5→dfa217e→6341095→6f7338a。
 
-## 定位与风险面分类（v0.2 批 A/B 口径）
+## v0.2 批 C-1 闭环记录（2026-12-27，CI 轮 39–42；run 52115346544/52116596013 SUCCESS @aea6e46/05921d1；nav3 壳集成）
+
+- **交付**：ShellApp 从 when-route 切换升级为 navigation3 场景模型（sample 范式裁剪）——每根 tab 独立 SnapshotStateList 栈+entry key 持久化（rememberSaveable listSaver，String 键）；rememberDecoratedNavEntries+rememberSaveableStateHolderNavEntryDecorator+GlasmioDecoratedNavDisplay；GlasmioNavHeaderMotion 驱动 GlasmioNavigationScaffold header（GlasmioHeaderSpec 标题；scrollState 联动随批 CD）；operationFor Push/Pop/Tab 三分（key 根归属 substringBefore('#')，detail key=route#UUID 形态）；根 tab fade/detail iOS slide（glasmio scaffold.navigation iosTransitionSpec 套件）/swipe back/predictive pop；ShellSidebar 独立文件（selectTab by String route）；占位五屏零改动。
+- **关键实证（iOS 过渡套件包位）**：iosTransitionSpec/iosPopTransitionSpec/iosPredictivePopTransitionSpec=glasmio-scaffold 自实现（IosNavigationMotion.kt，包 io.github.neoruaa.glasmio.scaffold.navigation）；miuix-navigation3-ui-android:0.9.3 AAR（64 类）仅含 androidx.navigation3.ui.NavDisplay/scene 基类；官方 androidx.navigation3:navigation3-ui:1.2.0 亦不含 iOS 套件（多余声明已撤，避与 miuix 件同包双份类）。
+- **真机实证（OPD2513 横屏 3000x2120 TopTabs）**：侧栏常显（initiallyExpanded=true 裁定——平板工作台主形态；五目的地 material 向量行全渲染=批 B1 图标路线存续）；tap 分区表行→选中高亮转移+占位页渲染=nav3 tab 切换闭环；顶栏 live 型号 OPD2404+ROOT 徽标；零 FATAL；install -r 覆盖安装 Success=持久 debug keystore 成效（SukiSU 重授权循环消除）。
+- 提交链：1063659（nav3 接壳）→0541dc3（NavEntry 工厂+String 键 savers）→aea6e46（iOS 套件 import 换包+撤 navigation3-ui）→05921d1（initiallyExpanded=true 侧栏常显）。
+- **合批裁定（用户 2026-12-27）**：批 B/C 合批（BC=首页已交付+分区页主体一批记录一验）、批 C/D 合批（CD=分区页深度面+刷写向导一批）；分区页屏只做一次，深度面（split view/header search/swipe actions/骨架）随向导批推进。
+
+## 定位与风险面分类（v0.2 批 A/B/C 口径）
 
 - **UI 壳**：Glasmio 0.1.7 自适应导航（零写操作面同 v1 裁定）。玻璃=Glasmio 自研 shader 管线（glasmio-glass 原生 `.so`；API 31/32 降级玻璃，AGSL 折射需 API 33+；本机 API 36 全特效）。
 - **只读探针**：root（冷启动闸+管理手动探针）/ 分区表 live（proc→sysfs→fixture 三级回落+诊断上屏）/ GPT 详情（root 门控 sgdisk）/ 镜像连接——引擎与数据层零动（批 1 存活，含 `SDA_NAME_RE` live 根因修复）。
