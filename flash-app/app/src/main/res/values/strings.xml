@@ -68,6 +68,7 @@
     <string name="partition_detail_fraction">Of disk</string>
     <string name="partition_detail_sectors">Start–end sectors</string>
     <string name="partition_detail_sector_count">Sector count</string>
+    <string name="partition_start_flash">Start flash</string>
 
     <!-- flash wizard -->
     <string name="flash_title">Flash wizard</string>
@@ -135,6 +136,8 @@
     <string name="pref_mirrors">Mirror list</string>
     <string name="pref_autospeed">Auto speed test</string>
     <string name="pref_screen_on">Keep screen on while flashing</string>
+    <string name="pref_screen_on_summary">Framework-period local toggle; persistence ships with the wizard settings surface (batch CD).</string>
+    <string name="settings_effect_note">Liquid glass by Glasmio native pipeline (shader-based, no third-party blur). HDR refraction effects not migrated (D7).</string>
     <string name="pref_theme_mode">Theme</string>
     <string name="pref_dark_style">Dark style</string>
     <string name="pref_nav_mode">Navigation form</string>
@@ -204,4 +207,24 @@
     <string name="probe_mirror_fail">%1$s</string>
     <string name="probe_mirror_https_only">https URLs only</string>
     <string name="gpt_readback">GPT readback (sgdisk)</string>
+
+    <!-- flash wizard (batch BC framework) -->
+    <string name="wiz_step_indicator">Step %1$d of %2$d</string>
+    <string name="wiz_step_intro">Risk briefing</string>
+    <string name="wiz_step_target">Target volume</string>
+    <string name="wiz_step_source">Image source</string>
+    <string name="wiz_step_manifest">Change manifest</string>
+    <string name="wiz_step_download">Download</string>
+    <string name="wiz_step_verify">Verify</string>
+    <string name="wiz_next">Next</string>
+    <string name="wiz_back">Previous</string>
+    <string name="wiz_ntfs_confirm">I understand the Windows NTFS volume will be formatted</string>
+    <string name="wiz_source_placeholder">Image selection ships with the download engine (batch CD); framework period shows mirror channels only.</string>
+    <string name="wiz_manifest_note">Carve/format/GPT-adjust list is fixture-based in the framework period; the real manifest ships with the flash channel.</string>
+    <string name="wiz_lock_note">Execution phase is locked: no swipe back, orientation fixed, safe-point interrupt armed.</string>
+    <string name="wiz_verify_note">Partition hash and mount test run after execution; completion state below.</string>
+
+    <!-- manage (batch BC framework) -->
+    <string name="manage_gpt_readback_count">GPT readback: %1$d entries</string>
+    <string name="manage_9008_summary">Reboot into 9008/EDL download mode for rescue; skills and a PC are required.</string>
 </resources>

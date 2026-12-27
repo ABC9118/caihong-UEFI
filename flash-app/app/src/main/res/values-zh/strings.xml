@@ -68,6 +68,7 @@
     <string name="partition_detail_fraction">占盘</string>
     <string name="partition_detail_sectors">起止扇区</string>
     <string name="partition_detail_sector_count">扇区数</string>
+    <string name="partition_start_flash">开始刷写</string>
 
     <!-- flash wizard -->
     <string name="flash_title">刷写向导</string>
@@ -135,6 +136,8 @@
     <string name="pref_mirrors">镜像站列表</string>
     <string name="pref_autospeed">自动测速选择</string>
     <string name="pref_screen_on">刷写时屏幕常亮</string>
+    <string name="pref_screen_on_summary">框架期本地开关；持久化随向导设置面（批 CD）落地。</string>
+    <string name="settings_effect_note">液态玻璃由 Glasmio 原生管线承载（自研 shader，无第三方模糊）；HDR 折射效果不迁移（D7）。</string>
     <string name="pref_theme_mode">主题模式</string>
     <string name="pref_dark_style">深色样式</string>
     <string name="pref_nav_mode">导航形态</string>
@@ -204,4 +207,24 @@
     <string name="probe_mirror_fail">%1$s</string>
     <string name="probe_mirror_https_only">仅 https URL</string>
     <string name="gpt_readback">GPT 读回（sgdisk）</string>
+
+    <!-- flash wizard (batch BC framework) -->
+    <string name="wiz_step_indicator">第 %1$d 步 / 共 %2$d 步</string>
+    <string name="wiz_step_intro">风险介绍</string>
+    <string name="wiz_step_target">目标卷</string>
+    <string name="wiz_step_source">镜像来源</string>
+    <string name="wiz_step_manifest">变更清单</string>
+    <string name="wiz_step_download">下载</string>
+    <string name="wiz_step_verify">验证</string>
+    <string name="wiz_next">下一步</string>
+    <string name="wiz_back">上一步</string>
+    <string name="wiz_ntfs_confirm">我了解 Windows NTFS 卷将被格式化</string>
+    <string name="wiz_source_placeholder">镜像选择随下载引擎落地（批 CD）；框架期仅展示镜像通道。</string>
+    <string name="wiz_manifest_note">雕刻/格式化/GPT 调整清单框架期为 fixture 口径；真实清单随刷写通道落地。</string>
+    <string name="wiz_lock_note">执行期锁定：不可滑动返回、方向锁定、安全点中断已武装。</string>
+    <string name="wiz_verify_note">分区 hash 与挂载测试在执行后运行；完成态如下。</string>
+
+    <!-- manage (batch BC framework) -->
+    <string name="manage_gpt_readback_count">GPT 读回：%1$d 条目</string>
+    <string name="manage_9008_summary">重启进入 9008/EDL 下载模式救砖；需技能与电脑。</string>
 </resources>

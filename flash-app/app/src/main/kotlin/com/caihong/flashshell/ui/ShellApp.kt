@@ -11,7 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
@@ -50,6 +52,8 @@ import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.partition.PartitionScreen
 import com.caihong.flashshell.ui.settings.SettingsScreen
+import com.caihong.flashshell.ui.shell.GlassTabBar
+import com.caihong.flashshell.ui.shell.GlassTabBarTopSlot
 import com.caihong.flashshell.ui.shell.RootGate
 import com.caihong.flashshell.ui.shell.ShellSidebar
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
@@ -64,8 +68,11 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderSpec
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationOperation
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScaffold
+import io.github.neoruaa.glasmio.scaffold.glasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioDecoratedNavDisplay
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
@@ -75,20 +82,22 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 
 /**
- * 平板壳（v0.2 批 C-1：nav3 场景模型接壳；批 BC：分区页 detail push 接线）。
+ * 平板壳（v0.2 批 BC 框架：nav3 场景模型+自绘胶囊 tab bar 顶/底两落位+detail push 接线）。
  *
  * 导航=GlasmioAdaptiveNavigationScaffold 全自适应（D6）+nav3 场景模型（sample 范式裁剪）：
  * 每根 tab 独立 SnapshotStateList 栈+entry key 持久化；根 tab 切换=Tab fade；detail push
  * （分区详情 key=Partition#<分区号>）=iOS slide（glasmio scaffold.navigation iosTransitionSpec
  * 套件）+swipe back+predictive pop；GlasmioNavHeaderMotion 驱动 GlasmioNavigationScaffold
- * header（折叠大标题槽位——占位期 scrollState 不联动，批 CD 分区页深化时注册表化）；
- * operationFor 一次到位 Push/Pop/Tab 三分（key 根归属=substringBefore('#')）。
- * detail 形态 header leading=返回动作（自绘向量，规避 SfIcon 链 R12）。
+ * header（GlasmioHeaderSpec 标题；detail 形态 header leading=自绘返回动作；scrollState 联动
+ * 注册表化随批 CD 精修）。
  *
- * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面（Gate 玻璃按钮宿主——
- * 无宿主抛 IllegalStateException，轮 24 真机闪退根因）；NavigationScaffold
- * contentBackdrop=壳级 rememberLayerBackdrop。图标=material 向量直接渲染（D2-B；SfIcon
- * 链 stripped assets 首帧崩规避 R12）。
+ * tab bar=自绘 GlassTabBar（顶 TopTabs/底 BottomBar 两落位，GlasmioNavigationScaffold
+ * topBar/bottomBar 参数接线即激活 scaffold 侧栏↔tab morph 机制；GlasmioTabBar 上游件
+ * symbol=SfSymbol enum 走 SfIcon 链——stripped icons 首帧崩 R12——自绘路线同侧栏/行一贯
+ * 规避）；content 顶 padding 消费（topBar 72dp 让位，水平页内自管避免双倍 inset）。
+ *
+ * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
+ * 图标=material 向量直接渲染（D2-B；SfIcon 链 stripped assets 首帧崩规避 R12）。
  */
 @Composable
 fun ShellApp() {
@@ -98,9 +107,9 @@ fun ShellApp() {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
     val navigationBackdrop = rememberLayerBackdrop()
-    // 平板工作台主形态=宽横屏：侧栏常显（initiallyExpanded=true）使五目的地直接可达；
-    // 窄窗 BottomBar 形态的导航入口接线（GlasmioTabBar 自适应落位）随批 CD 闭合。
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = true)
+    val navigationLayout = glasmioNavigationLayout()
+    val barStyle = glasmioNavigationBarStyle()
 
     val topLevelKeys = rememberSaveable(
         saver = listSaver<Map<String, String>, String>(
@@ -168,8 +177,12 @@ fun ShellApp() {
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
                 Screen.Home.name -> HomeScreen()
-                Screen.Partition.name -> PartitionScreen(entryKey, onNavigate = ::navigate)
-                Screen.Flash.name -> FlashWizardScreen()
+                Screen.Partition.name -> PartitionScreen(
+                    entryKey,
+                    onNavigate = ::navigate,
+                    onStartFlash = { selectTab(Screen.Flash.name) },
+                )
+                Screen.Flash.name -> FlashWizardScreen(onFinish = { selectTab(Screen.Partition.name) })
                 Screen.Manage.name -> ManageScreen()
                 Screen.Settings.name -> SettingsScreen()
             }
@@ -193,7 +206,7 @@ fun ShellApp() {
                     GlasmioAdaptiveNavigationScaffold(
                         state = adaptiveNavigation,
                         contentBackdrop = navigationBackdrop,
-                        layout = glasmioNavigationLayout(),
+                        layout = navigationLayout,
                         sidebar = { ShellSidebar(adaptiveNavigation, selectedRoot) { selectTab(it) } },
                     ) {
                         GlasmioNavigationScaffold(
@@ -210,37 +223,55 @@ fun ShellApp() {
                                     },
                                 )
                             },
-                        ) { padding ->
-                            val tabEntries = Screen.entries.associate { screen ->
-                                screen.name to key(screen.name) {
-                                    rememberDecoratedNavEntries(
-                                        backStack = tabStacks.getValue(screen.name),
-                                        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
-                                        entryProvider = entryProvider,
+                            topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
+                                { availableWidth ->
+                                    GlassTabBarTopSlot(selectedRoot, ::selectTab, availableWidth)
+                                }
+                            } else null,
+                            bottomBar = if (navigationLayout == GlasmioNavigationLayout.BottomBar) {
+                                {
+                                    GlassTabBar(
+                                        selectedRoot,
+                                        ::selectTab,
+                                        horizontal = barStyle == GlasmioNavigationBarStyle.Horizontal,
                                     )
                                 }
+                            } else {},
+                        ) { padding ->
+                            // 顶 padding 消费=topBar 72dp 让位（scaffold 已算 headerTop+72）；
+                            // 水平 inset 页内自管（各屏 contentPadding 口径），避免双倍。
+                            Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                                val tabEntries = Screen.entries.associate { screen ->
+                                    screen.name to key(screen.name) {
+                                        rememberDecoratedNavEntries(
+                                            backStack = tabStacks.getValue(screen.name),
+                                            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                            entryProvider = entryProvider,
+                                        )
+                                    }
+                                }
+                                // 五根 tab 单层栈占位期不垫底（批 CD detail push 深化起评估共享
+                                // 元素基准垫底——sample 范式 listOf(Home 栈末位)+selected）。
+                                GlasmioDecoratedNavDisplay<String>(
+                                    motion = headerMotion,
+                                    entries = tabEntries.getValue(selectedRoot),
+                                    modifier = Modifier.fillMaxSize(),
+                                    retainedTabKeys = retainedKeys,
+                                    onBack = navigateBack,
+                                    transitionSpec = {
+                                        if (crossesRoot()) rootFade()
+                                        else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
+                                    },
+                                    popTransitionSpec = {
+                                        if (crossesRoot()) rootFade()
+                                        else iosPopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
+                                    },
+                                    predictivePopTransitionSpec = { swipeEdge ->
+                                        if (crossesRoot()) rootFade()
+                                        else iosPredictivePopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this, swipeEdge)
+                                    },
+                                )
                             }
-                            // 占位期五根 tab 单层栈=不垫底（批 CD detail push 深化起评估共享
-                            // 元素基准垫底——sample 范式 listOf(Home 栈末位)+selected）。
-                            GlasmioDecoratedNavDisplay<String>(
-                                motion = headerMotion,
-                                entries = tabEntries.getValue(selectedRoot),
-                                modifier = Modifier.fillMaxSize(),
-                                retainedTabKeys = retainedKeys,
-                                onBack = navigateBack,
-                                transitionSpec = {
-                                    if (crossesRoot()) rootFade()
-                                    else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
-                                },
-                                popTransitionSpec = {
-                                    if (crossesRoot()) rootFade()
-                                    else iosPopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
-                                },
-                                predictivePopTransitionSpec = { swipeEdge ->
-                                    if (crossesRoot()) rootFade()
-                                    else iosPredictivePopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this, swipeEdge)
-                                },
-                            )
                         }
                     }
                 }
