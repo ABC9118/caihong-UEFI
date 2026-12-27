@@ -3,6 +3,7 @@ package com.caihong.flashshell.ui.shell
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +47,9 @@ fun PlaceholderBody(title: String) {
             contentPadding = glasmioHorizontalContentPadding(padding),
         ) {
             item {
-                Column(Modifier.padding(bottom = 12.dp)) {
+                Column(
+                    Modifier.statusBarsPadding().padding(bottom = 12.dp),
+                ) {
                     Text(
                         text = title,
                         style = GlasmioTheme.typography.headlineLarge,

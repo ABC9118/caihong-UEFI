@@ -1,36 +1,29 @@
 package com.caihong.flashshell.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 
-/** build.prop 解析纯函数测试（读数口径通道：ro.build.display.id / ro.vendor.product.oem）。 */
+/**
+ * build.prop 读数通道测试（批 B2 口径修正后）。
+ *
+ * JVM 单元测试环境无 android.os.SystemProperties（@hide 不在 mockable android.jar
+ * stub）→反射 Class.forName 抛 ClassNotFoundException→runCatching 如实兜 null。
+ * 真机属性读取面=真机验证（首页截图型号/系统版本 live 实证）。
+ */
 class BuildPropSourceTest {
-    private val sample = """
-        # comment line
-        ro.build.display.id=caihong-user 17 API36
-
-        ro.vendor.product.oem=OP5D77L1
-        ro.build.display.id=duplicate-wins
-    """.trimIndent()
-
     @Test
-    fun parse_skips_comments_and_blanks() {
-        assertEquals(2, BuildPropSource.parse(sample).size)
+    fun systemVersionId_falls_back_null_when_property_unreadable() {
+        assertEquals(null, BuildPropSource.systemVersionId())
     }
 
     @Test
-    fun parse_last_value_wins() {
-        assertEquals("duplicate-wins", BuildPropSource.parse(sample)["ro.build.display.id"])
-        assertEquals("OP5D77L1", BuildPropSource.parse(sample)["ro.vendor.product.oem"])
+    fun oemModel_falls_back_null_when_property_unreadable() {
+        assertEquals(null, BuildPropSource.oemModel())
     }
 
     @Test
-    fun parse_trims_and_ignores_malformed() {
-        val m = BuildPropSource.parse("  ro.x = y  \nnoequal\n=z\nkey=\n")
-        assertEquals("y", m["ro.x"])
-        assertFalse(m.containsKey("noequal")) // 无 '='
-        assertFalse(m.containsKey(""))        // 空 key
-        assertEquals("", m["key"])          // 空值允许
+    fun key_constants_are_platform_names() {
+        assertEquals("ro.build.display.id", BuildPropSource.KEY_SYSTEM_VERSION)
+        assertEquals("ro.vendor.product.oem", BuildPropSource.KEY_OEM_MODEL)
     }
 }

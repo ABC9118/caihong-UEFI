@@ -77,8 +77,8 @@ private fun assembleHomeReading(): HomeReading {
         partitionCount = aligned.size,
         tailFreeBytes = tailFree,
         segments = HomeMath.donutSegments(aligned),
-        espBytes = byIndex[14]?.sizeBytes ?: 0L,
-        windowsBytes = byIndex[16]?.sizeBytes ?: 0L,
+        espBytes = byIndex[15]?.sizeBytes ?: 0L,
+        windowsBytes = byIndex[17]?.sizeBytes ?: 0L,
         channel = channel,
         diag = LivePartitionSource.diagnose(),
     )

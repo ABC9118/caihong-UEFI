@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -132,10 +133,14 @@ private fun HomeHeader(
     contentColor: Color,
     onRefresh: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.statusBarsPadding(),
+    ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = reading?.model ?: stringResource(R.string.home_loading),
+                text = reading?.model
+                    ?: if (reading == null) stringResource(R.string.home_loading) else "—",
                 style = GlasmioTheme.typography.headlineLarge,
                 color = contentColor,
                 fontSize = (28f - collapse * 10f).coerceAtLeast(18f).sp,
