@@ -8,7 +8,7 @@ name: android-build
 #     不接力触发（跨产物依赖一律 gh run download）。
 #  ② runner：ubuntu-24.04 钉版。
 #  ③ 依赖：Android SDK/cmdline-tools 不可 apt 获取 → Google 官方渠道
-#     dl.google.com（政策 3 新接口点，批 #142 拍板项②用户已许可）；Gradle 8.12
+#     dl.google.com（政策 3 新接口点，批 #142 拍板项②用户已许可）；Gradle 9.5.0
 #     由入库 wrapper 自举（gradle/wrapper/gradle-wrapper.properties 钉
 #     distributionUrl=services.gradle.org 官方渠道；拍板项③=B：wrapper 4 件
 #     入库，CI 直接 ./gradlew，不另行下载发行版生成）；JDK 走
@@ -24,6 +24,12 @@ name: android-build
 # 修复记录（CI 首跑 run 52048889287 抓）：job 级 env 引用 ${{ runner.temp }}
 # 非法（runner context 仅 step 级可用，GitHub 报 "Unrecognized named-value:
 # 'runner'"）→ ANDROID_SDK_ROOT 下移至 SDK 步的 step env。
+# 修复记录 2（CI 第二轮 run 52049649045 抓）：coui 2.3.0 AAR metadata
+# minCompileSdk=37（全版本线 1.0.0→2.3.0 实证）与工程 compileSdk 35 冲突
+# （checkDebugAarMetadata 11 issues）→ 工具链升代批：AGP 9.3.3（内建 Kotlin
+# 2.2.10，kotlin-android 插件移除）/ Gradle wrapper 9.5.0 / compileSdk 37 /
+# Compose 全线 1.11.1（对齐 coui POM 传递 foundation 1.11.1）/
+# activity-compose 1.13.1 / SDK 步 platforms;android-37 + build-tools;36.0.0。
 # ============================================================================
 on:
   push:
@@ -70,7 +76,7 @@ jobs:
           unzip -q /tmp/cmdtools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
           mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
 
       - name: Unit tests (PartitionMath 纯函数)
         run: ./gradlew --no-daemon testDebugUnitTest

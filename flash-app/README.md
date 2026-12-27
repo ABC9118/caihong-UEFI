@@ -33,14 +33,20 @@
 
 - **一切构建走 GitHub Actions**（仓库纪律：禁止本地/VM 构建产出）。CI=
   `.github/workflows/android-build.yml`（ubuntu-24.04 钉版；JDK 17；
-  cmdline-tools 走 dl.google.com 官方渠道；Gradle 8.12 走 services.gradle.org
-  +就地 wrapper；单测+assembleDebug；artifact `caihong-app-shell-debug` 14d）。
+  cmdline-tools 走 dl.google.com 官方渠道；Gradle 9.5.0 由入库 wrapper 自举
+  （properties 钉 services.gradle.org 官方渠道）；单测+assembleDebug；
+  artifact `caihong-app-shell-debug` 14d）。
 - 本地仅允许 Android Studio 同步/编译用于 UI 开发验证（不产出发布物）。
-- 版本口径：versionName **0.1** / versionCode 1；Kotlin 2.0.21 / AGP 8.7.3 /
-  Compose 1.8.0 / activity-compose 1.10.0 / coui 2.3.0（`-android` 坐标）；
-  minSdk 29 / compileSdk·targetSdk 35（target 36 规划中）。
-- 已知边界：coui 2.3.0 传递 Compose 基线以 Maven Central POM 实读对齐为准
-  （编译级验证=CI android-build 首跑）；coui experimental→pin+回归 fixture。
+- 版本口径：versionName **0.1** / versionCode 1；工具链=AGP 9.3.3（内建
+  Kotlin 2.2.10，kotlin-android 插件已移除）/ Gradle 9.5.0（wrapper 入库钉）/
+  compose 编译器插件 2.2.10 / Compose 全线 1.11.1 / activity-compose 1.13.1 /
+  coui 2.3.0（`-android` 坐标）；minSdk 29 / compileSdk 37 / targetSdk 35
+  （target 36 排期=拍板项④另行）。
+- 已知边界（2026-12-27 CI 首跑实证对齐）：coui 2.3.0 AAR metadata
+  minCompileSdk=37（全版本线 1.0.0→2.3.0 实证）→ 工具链升代 AGP 9.3.3 /
+  compileSdk 37 / Compose 1.11.1（coui POM 传递 foundation 1.11.1 同线）；
+  coui experimental→pin+回归 fixture；内建 Kotlin 2.2.10 与 coui 传递
+  kotlin-stdlib 2.4.10 的 metadata 读兼容=首跑验证点。
 
 ## 目录
 
@@ -56,7 +62,7 @@ flash-app/
 │   ├── ui/partition/PartitionLineView.kt   # 自绘线图 Canvas
 │   ├── ui/flash/FlashWizardScreen.kt       # 4 步 mock + 15s 确认双闸
 │   ├── ui/manage/ManageScreen.kt           # 状态/探针/操作三 Tab
-│   ├── ui/manage/RootProbePanel.kt         # root 环境+授权测试
+│   ├── ui/manage/RootProbePanel.kt         # root 环境+授权测试（LoadingButton）
 │   ├── ui/manage/GptProbePanel.kt          # sgdisk --print 解析（root 门控）
 │   ├── ui/manage/MirrorProbePanel.kt       # GitHub 端点+自定义 https 连接测试
 │   ├── ui/settings/SettingsScreen.kt       # SidePaneLayout+preference 三件套
