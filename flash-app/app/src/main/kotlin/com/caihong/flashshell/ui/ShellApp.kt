@@ -77,11 +77,21 @@ fun ShellApp() {
             glassDiffusion = DefaultGlassDiffusion,
         ),
     ) {
-        RootGate {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(LocalGlassColors.current.groupedBackground),
-            ) {
+        // 玻璃宿主纪律（蓝图 §5.8⑬）必须覆盖 RootGate 全部门面——GateOnboarding 的
+        // GlasmioButton=玻璃控件，渲染时读 LocalGlassBackdrop；无宿主抛 IllegalStateException
+        // （真机闪退根因，logcat 实证：GlassBackdrop.kt:70 → GlasmioButton:229 →
+        // GateOnboarding:163 → RootGate:85 → ShellApp:80）。外层 sampledColor 宿主包裹
+        // Gate 三态（引导/检测/内容）；内容区每页 BackdropHost 纪律保留——内层 provider
+        // 覆盖外层 CompositionLocal，无冲突。
+        GlasmioBackdropHost(
+            sampledColor = LocalGlassColors.current.groupedBackground,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            RootGate {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(LocalGlassColors.current.groupedBackground),
+                ) {
                 GlasmioAdaptiveNavigationScaffold(
                     state = adaptiveNavigation,
                     contentBackdrop = navigationBackdrop,
@@ -102,6 +112,7 @@ fun ShellApp() {
                     }
                 }
             }
+        }
         }
     }
 }
