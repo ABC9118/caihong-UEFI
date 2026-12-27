@@ -1,8 +1,6 @@
 package com.caihong.flashshell.ui.flash
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -36,6 +33,7 @@ import com.caihong.flashshell.R
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.ui.designsystem.StaggerItem
+import com.caihong.flashshell.ui.shell.GlassListRow
 import com.caihong.flashshell.ui.shell.GlassReadoutRow
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -54,6 +52,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioProgressView
 import io.github.neoruaa.glasmio.ui.GlasmioProgressViewStyle
+import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import kotlinx.coroutines.delay
 
 /**
@@ -88,6 +87,7 @@ fun FlashWizardScreen(onFinish: () -> Unit) {
 
     GlasmioPinnedListPage(
         title = stringResource(R.string.flash_title),
+        collapseEnterBreakpoint = 32.dp,
         subtitle = stringResource(
             R.string.wiz_step_indicator,
             FlashWizardSteps.order(step) + 1,
@@ -375,38 +375,20 @@ private fun WizardPhaseRow(label: String, index: Int) {
     )
 }
 
+/** NTFS 确认=玻璃开关行（控件语言统一示例 app；自绘 checkbox 退役——批 BC 形态裁定）。 */
 @Composable
 private fun NtfsConfirmRow(confirmed: Boolean, onToggle: (Boolean) -> Unit) {
-    val colors = LocalGlassColors.current
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(onClick = { onToggle(!confirmed) })
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(22.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (confirmed) colors.accent else colors.elevatedBackground)
-                .padding(3.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (confirmed) {
-                Image(
-                    rememberVectorPainter(Icons.Default.Check),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(colors.content),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = stringResource(R.string.wiz_ntfs_confirm),
-            style = GlasmioTheme.typography.bodyLarge,
-            color = colors.content,
-        )
-    }
+    GlassListRow(
+        title = stringResource(R.string.wiz_ntfs_confirm),
+        trailing = {
+            GlasmioSwitch(
+                checked = confirmed,
+                onCheckedChange = onToggle,
+            )
+        },
+        showTopSeparator = false,
+        onClick = onToggle,
+    )
 }
 
 @Composable

@@ -10,7 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
@@ -57,16 +58,16 @@ import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 
 /**
- * 分区页（BC 框架：三区域+宽屏 split view+开始刷写入口；数据/引擎层零动）。
+ * 分区页（BC 形态批：三区域+宽屏 split 两区独立滚动+开始刷写入口；概览图形二选一=donut
+ * （线性地理条已删——用户裁定）；折叠断点 32dp（渐变过渡上移）；数据/引擎层零动）。
  *
- * 区域 1 概览=GlasmioPinnedListPage 折叠大标题+盘摘要卡（地理条 PartitionLineView+
- * donut 复用首页自绘件+GPT 口径读数+来源标注+开始刷写 Prominent 按钮→Flash 根 tab）；
- * 区域 2 列表=类型四组分组（GlasmioCardTitle+GlasmioGroupedList+GlassListRow 自绘行；
- * leading 自绘色块——systemName 空置规避 SfIcon 链 R12）；区域 3 详情=窄屏 nav3 detail
- * push（key=Partition#<分区号>，壳 header leading 返回+swipe back 双通道），宽屏
- * （≥1000dp 且高≥700dp）split view 同屏双列（D8 自实现：左列表右详情，选中即切换不 push，
- * 诊断 footer 置左栏列表末）。空态=GlasmioContentUnavailableView image=Painter 自绘向量；
- * live 诊断 footer=partition_diag 串（如实计数，不编造）。
+ * 区域 1 概览=GlasmioPinnedListPage 折叠大标题+盘摘要卡（donut 复用首页自绘件+GPT 口径
+ * 读数+来源标注+开始刷写 Prominent 按钮→Flash 根 tab）；区域 2 列表=类型四组分组
+ * （GlasmioCardTitle+GlasmioGroupedList+GlassListRow 自绘行）；区域 3 详情=窄屏 nav3
+ * detail push（key=Partition#<分区号>，壳 header leading 返回+swipe back 双通道），宽屏
+ * （≥1000dp 且高≥700dp）split view 同屏双列（D8 自实现：左列表右详情两区各独立
+ * LazyListState 滚动互不干扰，选中即切换不 push）。空态=ContentUnavailableView
+ * image=Painter 自绘向量；live 诊断 footer=partition_diag 串（如实计数）。
  */
 @Composable
 fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit, onStartFlash: () -> Unit) {
@@ -88,6 +89,7 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -
     var selectedIndex by rememberSaveable { mutableIntStateOf(15) }
     GlasmioPinnedListPage(
         title = stringResource(R.string.nav_partition),
+        collapseEnterBreakpoint = 32.dp,
         actions = {
             GlasmioHeaderAction(
                 key = "partition.refresh",
@@ -95,8 +97,6 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -
                 contentDescription = stringResource(R.string.home_refresh),
                 onClick = { refreshKey++ },
             ) {
-                // foundation.Image+rememberVectorPainter 自绘（HeaderAction content 自控图标；
-                // visualKey 仅语义键不走 SfIcon 渲染——R12 纪律同侧栏路线）
                 Image(
                     rememberVectorPainter(Icons.Default.Refresh),
                     contentDescription = null,
@@ -150,8 +150,9 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -
 }
 
 /**
- * 宽屏 split view（D8 自实现）：左 38% 分组列表（选中即切换），右 62% 概览卡+选中分区详情卡
- * 同屏。不经 nav3 push（split 态选择=页内状态，选中行高亮随 GlassListRow selected）。
+ * 宽屏 split view（D8 自实现）：左 38% 分组列表、右 62% 概览+详情卡——两区各独立
+ * LazyListState 滚动互不干扰（用户裁定：左列表与右概览不同步滑动）。选中行高亮随
+ * GlassListRow selected；不经 nav3 push（split 态选择=页内状态）。
  */
 @Composable
 private fun PartitionSplitPane(
@@ -161,43 +162,49 @@ private fun PartitionSplitPane(
     onSelect: (Int) -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val listState = rememberLazyListState()
+    val detailState = rememberLazyListState()
     Row(Modifier.fillMaxSize().padding(top = 4.dp)) {
-        Column(
-            Modifier.fillMaxHeight()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxHeight()
                 .weight(0.38f)
                 .padding(end = 12.dp),
         ) {
             r.groups.forEach { group ->
-                GlasmioCardTitle(HomeMath.label(group.group))
-                GlasmioGroupedList {
-                    group.rows.forEachIndexed { i, row ->
-                        val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
-                        GlassListRow(
-                            title = row.name,
-                            subtitle = row.note ?: HomeMath.label(g),
-                            detail = PartitionMath.formatGiB(row.sizeBytes),
-                            leading = { GlassTypeSwatch(groupColor(g)) },
-                            showTopSeparator = i > 0,
-                            selected = row.index == selectedIndex,
-                            onClick = { onSelect(row.index) },
-                        )
+                item { GlasmioCardTitle(HomeMath.label(group.group)) }
+                item {
+                    GlasmioGroupedList {
+                        group.rows.forEachIndexed { i, row ->
+                            val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
+                            GlassListRow(
+                                title = row.name,
+                                subtitle = row.note ?: HomeMath.label(g),
+                                detail = PartitionMath.formatGiB(row.sizeBytes),
+                                leading = { GlassTypeSwatch(groupColor(g)) },
+                                showTopSeparator = i > 0,
+                                selected = row.index == selectedIndex,
+                                onClick = { onSelect(row.index) },
+                            )
+                        }
                     }
                 }
             }
-            PartitionDiagnosticFooter(r, colors.content)
+            item { PartitionDiagnosticFooter(r, colors.content) }
         }
         val selected = r.alignedRows.firstOrNull { it.index == selectedIndex }
-        Column(
-            Modifier.fillMaxHeight()
+        LazyColumn(
+            state = detailState,
+            modifier = Modifier.fillMaxHeight()
                 .weight(0.62f)
                 .padding(start = 12.dp),
         ) {
             if (selected == null) {
-                PartitionEmpty(colors.content)
+                item { PartitionEmpty(colors.content) }
             } else {
-                PartitionOverviewCard(r, onStartFlash)
-                Spacer(Modifier.height(12.dp))
-                PartitionDetailCards(selected.index, r)
+                item(key = "overview") { PartitionOverviewCard(r, onStartFlash) }
+                item(key = "gap") { Spacer(Modifier.height(12.dp)) }
+                item(key = "cards") { PartitionDetailCards(selected.index, r) }
             }
         }
     }
@@ -211,6 +218,7 @@ private fun PartitionDetailScreen(index: Int) {
     GlasmioPinnedListPage(
         title = row?.name ?: "—",
         subtitle = row?.byName,
+        collapseEnterBreakpoint = 32.dp,
     ) {
         if (reading == null) {
             item { PartitionLoading(colors.content) }
@@ -295,10 +303,6 @@ private fun PartitionOverviewCard(r: PartitionReading, onStartFlash: () -> Unit)
     GlasmioCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             GlasmioCardTitle(stringResource(R.string.partition_overview))
-            PartitionLineView(
-                r.segments,
-                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-            )
             DonutView(
                 segments = HomeMath.donutSegments(r.alignedRows),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),

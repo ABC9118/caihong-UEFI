@@ -35,6 +35,7 @@ fun SettingsScreen() {
     var keepScreenOn by rememberSaveable { mutableStateOf(false) }
     GlasmioPinnedListPage(
         title = stringResource(R.string.settings_title),
+        collapseEnterBreakpoint = 32.dp,
     ) {
         item {
             Column(Modifier.padding(top = 8.dp)) {

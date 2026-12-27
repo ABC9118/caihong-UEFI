@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
@@ -68,11 +67,8 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderGroup
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderSpec
-import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
-import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationOperation
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScaffold
-import io.github.neoruaa.glasmio.scaffold.glasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationLayout
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioDecoratedNavDisplay
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
@@ -80,21 +76,21 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosPredictivePopTransitionS
 import io.github.neoruaa.glasmio.scaffold.navigation.iosPopTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 
 /**
- * 平板壳（v0.2 批 BC 框架：nav3 场景模型+自绘胶囊 tab bar 顶/底两落位+detail push 接线）。
+ * 平板壳（v0.2 批 BC 形态：nav3 场景模型+自绘胶囊 tab bar 顶/底两落位+侧栏切换贯通）。
  *
  * 导航=GlasmioAdaptiveNavigationScaffold 全自适应（D6）+nav3 场景模型（sample 范式裁剪）：
  * 每根 tab 独立 SnapshotStateList 栈+entry key 持久化；根 tab 切换=Tab fade；detail push
  * （分区详情 key=Partition#<分区号>）=iOS slide（glasmio scaffold.navigation iosTransitionSpec
  * 套件）+swipe back+predictive pop；GlasmioNavHeaderMotion 驱动 GlasmioNavigationScaffold
- * header（GlasmioHeaderSpec 标题；detail 形态 header leading=自绘返回动作；scrollState 联动
- * 注册表化随批 CD 精修）。
+ * header（detail 形态 leading=自绘返回动作；根 tab 形态标题空——页内 PinnedListPage 大标题
+ * 承担，去双标题；scrollState 联动注册表化随批 CD 精修）。
  *
- * tab bar=自绘 GlassTabBar（顶 TopTabs/底 BottomBar 两落位，GlasmioNavigationScaffold
- * topBar/bottomBar 参数接线即激活 scaffold 侧栏↔tab morph 机制；GlasmioTabBar 上游件
- * symbol=SfSymbol enum 走 SfIcon 链——stripped icons 首帧崩 R12——自绘路线同侧栏/行一贯
- * 规避）；content 顶 padding 消费（topBar 72dp 让位，水平页内自管避免双倍 inset）。
+ * tab bar=自绘 GlassTabBar（顶 TopTabs/底 BottomBar 两落位，首位 sidebar-toggle 槽接
+ * GlasmioAdaptiveNavigationState.toggleSidebar——横屏侧栏+顶栏共存随时切换纪律；GlasmioTabBar
+ * 上游 symbol=SfSymbol SfIcon 链 R12 规避）；content 顶 padding 消费（topBar 72dp 让位）。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
  * 图标=material 向量直接渲染（D2-B；SfIcon 链 stripped assets 首帧崩规避 R12）。
@@ -215,7 +211,7 @@ fun ShellApp() {
                             header = { entryKey ->
                                 val isDetail = (entryKey as? String)?.contains('#') == true
                                 GlasmioHeaderSpec(
-                                    title = entryTitle(entryKey),
+                                    title = if (isDetail) entryTitle(entryKey) else "",
                                     leading = if (isDetail) {
                                         listOf(GlasmioHeaderGroup("navigation", listOf(backAction)))
                                     } else {
@@ -225,17 +221,21 @@ fun ShellApp() {
                             },
                             topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
                                 { availableWidth ->
-                                    GlassTabBarTopSlot(selectedRoot, ::selectTab, availableWidth)
+                                    GlassTabBarTopSlot(
+                                        selectedRoot,
+                                        ::selectTab,
+                                        availableWidth,
+                                        onToggleSidebar = { adaptiveNavigation.toggleSidebar() },
+                                    )
                                 }
                             } else null,
-                            // bottomBar 恒传带接收者 lambda（if 表达式分支会丢失 BoxScope 接收者
-                            // 类型——轮 49 实证）；内部按 layout 判形态，TopTabs 时空渲染。
                             bottomBar = {
                                 if (navigationLayout == GlasmioNavigationLayout.BottomBar) {
                                     GlassTabBar(
                                         selectedRoot,
                                         ::selectTab,
                                         horizontal = barStyle == GlasmioNavigationBarStyle.Horizontal,
+                                        onToggleSidebar = { adaptiveNavigation.toggleSidebar() },
                                     )
                                 }
                             },
