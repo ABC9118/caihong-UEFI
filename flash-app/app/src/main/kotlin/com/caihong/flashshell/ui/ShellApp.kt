@@ -90,7 +90,9 @@ fun ShellApp() {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
     val navigationBackdrop = rememberLayerBackdrop()
-    val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState()
+    // 平板工作台主形态=宽横屏：侧栏常显（initiallyExpanded=true）使五目的地直接可达；
+    // 窄窗 BottomBar 形态的导航入口接线随批 C-2 header/tab bar 面闭合。
+    val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = true)
 
     val topLevelKeys = rememberSaveable(
         saver = listSaver<Map<String, String>, String>(
