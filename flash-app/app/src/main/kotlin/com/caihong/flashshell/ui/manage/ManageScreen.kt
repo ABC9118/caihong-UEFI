@@ -52,7 +52,6 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 @Composable
 fun ManageScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostState) {
     val wide = isWideWindow()
-    val scroll = remember { COUIScrollBehavior(rememberTopAppBarState()) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showNtfs by rememberSaveable { mutableStateOf(false) }
     var showSlot by rememberSaveable { mutableStateOf(false) }
@@ -72,7 +71,7 @@ fun ManageScreen(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostState)
                 TopAppBar(
                     title = stringResource(R.string.manage_title),
                     largeTitle = stringResource(R.string.manage_title),
-                    scrollBehavior = scroll,
+                    scrollBehavior = COUIScrollBehavior(rememberTopAppBarState()),
                 )
             }
         },

@@ -231,10 +231,8 @@ private fun PartitionRowCard(row: PartitionDisplayRow, selected: Boolean, onClic
 
 @Composable
 private fun PartitionDetailPane(row: PartitionDisplayRow, allRows: List<PartitionDisplayRow>) {
-    val segments = remember(allRows) {
-        allRows.map { p ->
-            LineSeg(label = p.name, sizeBytes = p.sizeBytes, color = segColor(p.index))
-        }
+    val segments = allRows.map { p ->
+        LineSeg(label = p.name, sizeBytes = p.sizeBytes, color = segColor(p.index))
     }
     LazyColumn(contentPadding = PaddingValues(16.dp)) {
         item { PartitionLineView(segments = segments, selectedIndex = row.index - 1) }

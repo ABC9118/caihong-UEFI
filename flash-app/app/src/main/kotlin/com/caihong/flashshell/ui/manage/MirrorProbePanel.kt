@@ -50,6 +50,11 @@ fun MirrorProbePanel(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostSt
     val scope = rememberCoroutineScope()
     var customUrl by rememberSaveable { mutableStateOf("") }
     val results = remember { mutableStateListOf<MirrorRow>() }
+    // stringResource 仅 Composable 上下文可调用；协程回调内消费的文案在此预取
+    // （模板闭包捕获，launch 内只做 format 填充）。
+    val okTemplate = stringResource(R.string.probe_mirror_ok)
+    val failTemplate = stringResource(R.string.probe_mirror_fail)
+    val invalidUrlText = stringResource(R.string.probe_mirror_https_only)
 
     fun test(url: String) {
         val u = url.trim()
@@ -58,11 +63,11 @@ fun MirrorProbePanel(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostSt
             val r = MirrorProbe.test(u)
             val (summary, ok) = when (r) {
                 is MirrorProbe.Result.Ok ->
-                    (stringResource(R.string.probe_mirror_ok).format(r.millis, r.code)) to true
+                    (okTemplate.format(r.millis, r.code)) to true
                 is MirrorProbe.Result.Fail ->
-                    (stringResource(R.string.probe_mirror_fail).format(r.message)) to false
+                    (failTemplate.format(r.message)) to false
                 MirrorProbe.Result.InvalidUrl ->
-                    stringResource(R.string.probe_mirror_https_only) to false
+                    invalidUrlText to false
             }
             results += MirrorRow(u, summary, ok)
         }

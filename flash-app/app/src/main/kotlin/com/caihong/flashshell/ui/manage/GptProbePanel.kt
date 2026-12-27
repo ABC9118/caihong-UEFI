@@ -40,6 +40,9 @@ fun GptProbePanel(onDemo: (String) -> Unit, snackbarHostState: io.github.suqi8.c
     var testing by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<LivePartitionSource.GptSummary?>(null) }
     var errMsg by remember { mutableStateOf<String?>(null) }
+    // stringResource 仅 Composable 上下文可调用；协程回调内消费的文案在此预取
+    // （模板闭包捕获，launch 内只做数据填充）。
+    val gptParseFail = stringResource(R.string.probe_gpt_parse_fail)
 
     Column {
         PreferenceCategory(title = stringResource(R.string.probe_gpt))
@@ -53,7 +56,7 @@ fun GptProbePanel(onDemo: (String) -> Unit, snackbarHostState: io.github.suqi8.c
                                 is RootResult.Ok -> {
                                     summary = LivePartitionSource.parseSgdiskPrint(r.stdout)
                                     errMsg = if (summary == null) {
-                                        stringResource(R.string.probe_gpt_parse_fail)
+                                        gptParseFail
                                     } else null
                                     ProbeState.gptSummaryText = summary?.let {
                                         "${it.totalEntries} entries"

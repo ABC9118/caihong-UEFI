@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,7 +50,6 @@ fun HomeScreen(
     snackbarHostState: io.github.suqi8.coui.kmp.basic.SnackbarHostState,
 ) {
     val wide = isWideWindow()
-    val scrollBehavior = remember { COUIScrollBehavior(rememberTopAppBarState()) }
     // 宽窗走 percentWidth 居中限宽（调研文档 §2.2 布局哲学②）
     val cardModifier = if (wide) {
         Modifier.percentWidth(type = PercentWidthType.CardList)
@@ -67,7 +65,7 @@ fun HomeScreen(
                 TopAppBar(
                     title = stringResource(R.string.home_title),
                     largeTitle = stringResource(R.string.home_title),
-                    scrollBehavior = scrollBehavior,
+                    scrollBehavior = COUIScrollBehavior(rememberTopAppBarState()),
                 )
             }
         },

@@ -488,9 +488,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.confirmStep(onDemo: (
         }
     }
     item {
+        val aboutDemoText = stringResource(R.string.about_demo_text)
         TextButton(
             text = stringResource(R.string.about_demo),
-            onClick = { onDemo(stringResource(R.string.about_demo_text)) },
+            onClick = { onDemo(aboutDemoText) },
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }

@@ -41,6 +41,11 @@ fun RootProbePanel(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostStat
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
+    // stringResource 仅 Composable 上下文可调用；协程回调内消费的文案在此预取
+    // （模板闭包捕获，launch 内只做赋值）。
+    val rootOkText = stringResource(R.string.probe_root_ok)
+    val rootDeniedText = stringResource(R.string.probe_root_denied)
+    val rootFailedText = stringResource(R.string.probe_root_failed)
 
     // 环境只读探测（File.exists 统计级，零权限）
     val envRows = remember {
@@ -90,20 +95,17 @@ fun RootProbePanel(onDemo: (String) -> Unit, snackbarHostState: SnackbarHostStat
                             when (val r = RootExec.run(RootCommand.SuId)) {
                                 is RootResult.Ok -> {
                                     ProbeState.rootOk = true
-                                    ProbeState.rootEvidence =
-                                        stringResource(R.string.probe_root_ok)
+                                    ProbeState.rootEvidence = rootOkText
                                     result = r.stdout
                                 }
                                 is RootResult.Denied -> {
                                     ProbeState.rootOk = false
-                                    ProbeState.rootEvidence =
-                                        stringResource(R.string.probe_root_denied)
+                                    ProbeState.rootEvidence = rootDeniedText
                                     result = r.message
                                 }
                                 is RootResult.Failed -> {
                                     ProbeState.rootOk = false
-                                    ProbeState.rootEvidence =
-                                        stringResource(R.string.probe_root_failed)
+                                    ProbeState.rootEvidence = rootFailedText
                                     result = r.message
                                 }
                             }
