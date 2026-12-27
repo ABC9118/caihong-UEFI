@@ -50,19 +50,15 @@ jobs:
       - name: Install dependencies (Ubuntu official sources; clang pinned to 18)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3 xz-utils clang-18 llvm-18 lld-18
-          # 钉死 clang 到 18（#153：apt 滚动默认 clang 致 r2→r3 选择器 31B 立即数
-          # 编码级漂移）。符号链接使 Makefile 默认 SEL_CC=clang/SEL_LD=ld.lld/
-          # SEL_OBJCOPY=llvm-objcopy/SEL_READELF=llvm-readelf 全部解析到 18，
-          # Makefile 与 make 站点零改动。#153 fixup：首版漏链 llvm-readelf ——
-          # guard 探针（Makefile L71）消费 SEL_READELF，缺失致 combined-boot
-          # run 52130361853 选择器构建步 Machine='' 失败；objdump/strip 同补齐。
-          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
-          sudo ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
-          sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/local/bin/llvm-objcopy
-          sudo ln -sf /usr/bin/llvm-readelf-18 /usr/local/bin/llvm-readelf
-          sudo ln -sf /usr/bin/llvm-objdump-18 /usr/local/bin/llvm-objdump
-          sudo ln -sf /usr/bin/llvm-strip-18 /usr/local/bin/llvm-strip
+          sudo apt-get install -y --no-install-recommends python3 xz-utils clang clang-18 llvm llvm-18 lld lld-18
+          # 钉死 clang 主版本到 18（#153：apt 滚动默认 clang 致 r2→r3 选择器 31B
+          # 立即数编码级漂移）。版本化包名（clang-18/llvm-18/lld-18）钉 major；
+          # 未版本化元包（clang/llvm/lld）提供 Makefile 消费的全部未版本化工具名
+          # （clang/ld.lld/llvm-objcopy/llvm-readelf/llvm-objdump/llvm-nm），
+          # 避免逐个符号链接枚举（#153 教训：fixup1 漏 llvm-readelf/objdump 致
+          # guard Machine=''；fixup2 漏 llvm-nm 致 check 目标 ERROR 缺 _start
+          # ——run 52130361853/52132123510）。残差=套件内 point-release 漂移
+          # （CI 日志版本打印可审计）。Makefile 与 make 站点零改动。
           clang --version | head -1
           ld.lld --version | head -1
 
