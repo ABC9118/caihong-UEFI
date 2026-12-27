@@ -21,6 +21,9 @@ name: android-build
 # 边界：0.1 唯一权限 INTERNET（连接探针刚需，用户 2026-12-27 指示）；root 探针
 # 走运行时 su 授权框（无 manifest 权限声明）；分区探针零权限；写操作面仍零
 # （刷写向导 Noop mock + 15s 确认双闸）。
+# 修复记录（CI 首跑 run 52048889287 抓）：job 级 env 引用 ${{ runner.temp }}
+# 非法（runner context 仅 step 级可用，GitHub 报 "Unrecognized named-value:
+# 'runner'"）→ ANDROID_SDK_ROOT 下移至 SDK 步的 step env。
 # ============================================================================
 on:
   push:
@@ -47,8 +50,6 @@ jobs:
     defaults:
       run:
         working-directory: flash-app
-    env:
-      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - uses: actions/checkout@v4
 
@@ -59,6 +60,8 @@ jobs:
           java-version: "17"
 
       - name: Android SDK (cmdline-tools, Google 官方渠道)
+        env:
+          ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
         run: |
           # 政策 3 接口点（批 #142 拍板项②，用户已许可）：cmdline-tools 不可 apt 获取 → dl.google.com 官方渠道
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
