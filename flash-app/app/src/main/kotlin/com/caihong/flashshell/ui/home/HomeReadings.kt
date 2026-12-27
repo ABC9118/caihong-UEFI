@@ -57,7 +57,6 @@ fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
 }
 
 private fun assembleHomeReading(): HomeReading {
-    val props = BuildPropSource.read()
     val dataStat = runCatching { StatFs("/data") }.getOrNull()
     val (liveRows, channel) = LivePartitionSource.sdaPartitionsWithFallback()
     val aligned = HomeMath.alignLiveSizes(PartitionFixture.PARTITIONS, liveRows)
@@ -65,8 +64,8 @@ private fun assembleHomeReading(): HomeReading {
     val allocated = PartitionFixture.TOTAL_BYTES - tailFree
     val byIndex = PartitionFixture.PARTITIONS.associateBy { it.index }
     return HomeReading(
-        model = props[BuildPropSource.KEY_OEM_MODEL],
-        systemVersion = props[BuildPropSource.KEY_SYSTEM_VERSION],
+        model = BuildPropSource.oemModel(),
+        systemVersion = BuildPropSource.systemVersionId(),
         androidRelease = android.os.Build.VERSION.RELEASE,
         dataAvailBytes = dataStat?.availableBytes,
         dataTotalBytes = dataStat?.totalBytes,
