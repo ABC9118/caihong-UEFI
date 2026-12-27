@@ -10,6 +10,10 @@
 # 注意：不能用 CC/LD 这类名字！make 内建变量已把它们定义为 cc/ld，
 # `CC ?= clang` 会被静默跳过（run#51269051652 就是这么用宿主 x86 gcc 编
 # aarch64 而报 unrecognized option）。这里一律用 SEL_ 前缀。
+#
+# N3 诊断门控（批 #142）：SEL_WINDOW=0 摘逃逸窗（SPMI 唯一消费者）、
+# SEL_NOVBAR=1 摘 VBAR 武装/解除；默认 1/0 = v7 行为逐字不变（仅多
+# 预处理器指令）。门控变量同 SEL_KEYS/SEL_PROBE 经命令行传入。
 SEL_CC      ?= clang
 SEL_LD      ?= ld.lld
 SEL_OBJCOPY ?= llvm-objcopy
@@ -25,10 +29,13 @@ ANDROID_STEXT ?= 0x1C3AFC4
 MAX_BYTES     ?= 65536
 SEL_KEYS      ?= 1
 SEL_PROBE     ?= 0
+SEL_WINDOW    ?= 1
+SEL_NOVBAR    ?= 0
 
 DEFS = -DSEL_KREL=$(SEL_KREL)UL -DREQ_KREL=$(REQ_KREL)UL \
        -DSHIM_KREL=$(SHIM_KREL)UL -DANDROID_STEXT=$(ANDROID_STEXT)UL \
-       -DSEL_KEYS=$(SEL_KEYS) -DSEL_PROBE=$(SEL_PROBE)
+       -DSEL_KEYS=$(SEL_KEYS) -DSEL_PROBE=$(SEL_PROBE) \
+       -DSEL_WINDOW=$(SEL_WINDOW) -DSEL_NOVBAR=$(SEL_NOVBAR)
 
 # 裸机、无 PIC/GOT、只用通用寄存器、禁止非对齐访问（MMU 关闭态）。
 # 注意：clang/aarch64 不支持 -ffixed-xNN（run 51303428582 实测），所以

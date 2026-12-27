@@ -26,6 +26,17 @@
  *     ANDROID_STEXT 口径复核：krel 一致（CI 动态注入 layout.json
  *     stext_krel；Makefile 默认=我方原厂镜像实测 0x1C3AFC4，换镜像必须
  *     verify 重取）。
+ *   M2-v8 (2026-12-27)：N3 诊断门控（预工作批 #142；N2 真机二分结果驱动）。
+ *     N2（build-combined-boot run 52042077295 artifact，同源 v7）：
+ *     default-android-nokeys ≤25s 进安卓 vs default-android（keys）挂死
+ *     → 候选③（STEXT 口径）排除、嫌疑②（x4-x7）修复无害确认、挂死面
+ *     isolated 到 keys 件保护窗链（嫌疑①子集）。v8 增两个编译期门控做
+ *     窗内二分（默认全开 = v7 行为逐字不变，仅预处理器指令差异）：
+ *       SEL_WINDOW=0 摘逃逸窗体（SPMI observer 读=选择器内唯一消费者，
+ *         该通道只在 UEFI DXE 期活体验证过、ABL 交棒态未验证；领先假设
+ *         =MMIO 读总线 stall → 定屏零枚举）；
+ *       SEL_NOVBAR=1 摘 VBAR 武装/解除（保留 SP 槽写+私有栈+清零+
+ *         restore_sp_and_jump），二阶分离 VBAR 劫持链。
  *   M2-v4.2 (6ac8e2a)：default-android 卡 ABL 橙色警告屏、default-uefi 900E，
  *     反汇编逐条定案两桩（v5 全修）：
  *       A) CurrentEL 分派整体高一档（读值=EL<<2，代码把 #4 当 EL2 用）
@@ -98,6 +109,12 @@
 #ifndef SEL_PROBE
 #define SEL_PROBE 0                 /* 1 = 写探针（须配 SEL_KEYS=0）：+1 str */
 #endif
+#ifndef SEL_WINDOW
+#define SEL_WINDOW 1                /* 0 = 诊断件：摘逃逸窗（SPMI 唯一消费者；N3） */
+#endif
+#ifndef SEL_NOVBAR
+#define SEL_NOVBAR 0                /* 1 = 诊断件：不武装/解除 VBAR（保留 SP 槽+私有栈；N3） */
+#endif
 
 static inline void jump(uintptr_t addr)
 {
@@ -107,6 +124,9 @@ static inline void jump(uintptr_t addr)
 
 #if SEL_KEYS
 /* ---- SPMI arb v2（与 CaiHongSpmiKeys 同一套已验证常量） ---- */
+/* N3（批 #142）：整块 SPMI 消费区在 SEL_WINDOW=0 时编译摘除（逃逸窗=唯一
+ * 消费者；-Werror 下未用静态函数会报错，故整块门控）。 */
+#if SEL_WINDOW
 #define ARB_CORE       0x0C400000ULL
 #define ARB_CFG        0x0C42D000ULL
 #define ARB_OBS        0x0C440000ULL
@@ -169,6 +189,7 @@ static uint32_t spmi_find_apid(uint32_t ppid)
 	}
 	return 0xFFFFu;
 }
+#endif /* SEL_WINDOW */
 
 /*
  * 逃逸窗口：poll PON/GPIO6 RT_STS，返回 KEY_POWER|KEY_VOL_DOWN 中按满
@@ -178,6 +199,7 @@ static uint32_t spmi_find_apid(uint32_t ppid)
  */
 static uint32_t keys_escape_window(void)
 {
+#if SEL_WINDOW
 	uint32_t apid_pon  = spmi_find_apid(PPID_PON);
 	uint32_t apid_gpio = spmi_find_apid(PPID_GPIO6);
 	if (apid_pon == 0xFFFFu || apid_gpio == 0xFFFFu)
@@ -217,6 +239,15 @@ static uint32_t keys_escape_window(void)
 		}
 	}
 	return 0;
+#else
+	/* N3 诊断（SEL_WINDOW=0，批 #142）：窗体跳过直走默认。N2 真机二分
+	 * （build-combined-boot run 52042077295 artifact，同源 v7）：
+	 * default-android-nokeys ≤25s 进安卓 vs default-android（keys）挂死
+	 * → 挂死面 isolated 到 keys 件保护窗链；本窗=选择器内唯一 SPMI
+	 * observer 消费者，该通道只在 UEFI DXE 期活体验证过、ABL 交棒态
+	 * 从未验证（领先假设：MMIO 读总线 stall = 定屏零枚举症状）。 */
+	return 0;
+#endif
 }
 
 /* ---- 异常向量（arm 期才生效；当前 EL 8 项 → 全量恢复后跳 shim；
@@ -322,7 +353,10 @@ __attribute__((section(".text._start"))) __attribute__((naked)) void _start(void
 extern const unsigned char chv_vectors[]; /* 链接地址 == 槽内偏移（combine 原样嵌入） */
 
 /* 武装：掩中断 → 存 ABL x0 / shim 地址 / 原 VBAR / 原 DAIF → 再把 VBAR 指
- * 到我们的表。EL 分派按 v5 铁律（#4→EL1 / #8→EL2 / 其余→EL3）。 */
+ * 到我们的表。EL 分派按 v5 铁律（#4→EL1 / #8→EL2 / 其余→EL3）。
+ * N3（批 #142）：SEL_NOVBAR=1 时本函数与 disarm 同摘（二阶分离 VBAR 劫持
+ * 链；SP 槽 0x898 由 _start 写、restore_sp_and_jump 读，不受影响）。 */
+#if !SEL_NOVBAR
 static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 {
 	__asm__ volatile(
@@ -358,7 +392,10 @@ static inline void arm_protection(uintptr_t tbl, uint64_t ablx0, uintptr_t shim)
 		: "x9", "x10", "x11", "x12", "memory");
 }
 
+#endif /* !SEL_NOVBAR */
+
 /* 解除武装：恢复原 VBAR + 原 DAIF（正常走完窗口 / 提前收工的路径）。 */
+#if !SEL_NOVBAR
 static inline void disarm_protection(uintptr_t tbl)
 {
 	__asm__ volatile(
@@ -379,6 +416,8 @@ static inline void disarm_protection(uintptr_t tbl)
 		: "r"(tbl)
 		: "x9", "x10", "x11", "memory");
 }
+
+#endif /* !SEL_NOVBAR */
 
 /* 恢复交接态原 SP 并立即跳走：恢复之后到目标入口之间【零指令、零访存】，
  * 彻底杜绝编译器在旧 SP 语境下再写栈。 */
@@ -431,10 +470,14 @@ void selector_main(void)
 		 * 或电源 ≥150ms = 本次翻转到另一边（不重刷请求页、不持久化）。
 		 * 页无效/全零/垃圾的安全基线不变（to_uefi 起跳 0），逃逸键 =
 		 * 用户显式意图，翻转照常生效。 */
+#if !SEL_NOVBAR
 		arm_protection(tbl, x0, base + SHIM_KREL);
+#endif
 		if (keys_escape_window())
 			to_uefi = !to_uefi;   /* 本次翻转；不重刷、不持久化 */
+#if !SEL_NOVBAR
 		disarm_protection(tbl);
+#endif
 		if (to_uefi) {
 			__asm__ volatile("mov x0, %0" :: "r"(x0) : "x0");
 			restore_sp_and_jump(tbl, base + SHIM_KREL);
