@@ -37,14 +37,15 @@ object HomeMath {
 
     /**
      * fixture 行尺寸用 live proc 行按分区序号对齐替换（sdaN 行序=分区号升序；
-     * 名称形态守卫 sda{index} 双证对齐，防 proc 行序异构 OEM 漂移）；live 缺失/宽松门
-     * 未过（<13 行，同 LivePartitionSource 口径）回落 fixture 尺寸。
+     * 名称形态守卫 sda{index} 双证对齐，防 proc 行序异构 OEM 漂移）；live 缺失回落
+     * fixture 尺寸。宽松门（≥13 行）是 LivePartitionSource.sdaPartitionsWithFallback 的
+     * 通道判定职责——本函数不再重复判定（读数单源纪律；轮 32 测试实证双重门困住合法用例）。
      */
     fun alignLiveSizes(
         fixtureRows: List<PartitionRow>,
         liveRows: List<LivePartitionSource.ProcRow>,
     ): List<PartitionRow> {
-        if (liveRows.size < 13) return fixtureRows
+        if (liveRows.isEmpty()) return fixtureRows
         return fixtureRows.mapIndexed { i, row ->
             val live = liveRows.getOrNull(i)
             if (live != null && live.name.equals("sda${row.index}", ignoreCase = true)) {

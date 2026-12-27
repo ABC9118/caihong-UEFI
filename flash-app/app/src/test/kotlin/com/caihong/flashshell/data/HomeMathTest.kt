@@ -44,7 +44,7 @@ class HomeMathTest {
         assertEquals(4, segments.size)
         val byGroup = segments.associateBy { it.group }
         assertEquals(1 * PartitionMath.GiB, byGroup[HomeMath.PartitionTypeGroup.Esp]!!.bytes)
-        assertEquals(116 * PartitionMath.GiB, byGroup[HomeMath.PartitionTypeGroup.Windows]!!.bytes)
+        assertEquals(100 * PartitionMath.GiB + 16 * PartitionMath.MiB, byGroup[HomeMath.PartitionTypeGroup.Windows]!!.bytes)
         assertEquals(14 * PartitionMath.GiB, byGroup[HomeMath.PartitionTypeGroup.Android]!!.bytes)
         assertEquals(8 * PartitionMath.MiB, byGroup[HomeMath.PartitionTypeGroup.Other]!!.bytes)
     }
