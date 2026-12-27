@@ -18,7 +18,14 @@
   - 提交：`8a2fdc2`（stripped icons+R8+abiFilters+审计步）→`953c23d`（release 签名）→`2408014`（审计步路径）。
 - **D4 剥离落地**（vendored repackage）：`flash-app/repo/` 本地 maven 托管 stripped glasmio-ui 0.1.7——删 `res/drawable-nodpi-v4/glasmio_tapback_*.webp`×6（Apple 条款美术品，组件未引用；aar 4.46MB→2.26MB）；pom/module 逐字复制 Maven Central 原件（传递面不变，仅 aar 二进制少 6 个未引用资源）；settings 本地 repo 首位声明（同坐标本地优先）。glasmio-icons AAR 整体不消费（D2-B 自有向量路线），其 listening png×4+adaptive_audio 暴露面随不消费消除。
 
-## 定位与风险面分类（v0.2 批 A 口径）
+## v0.2 批 B 闭环记录（2026-12-27 深夜，CI 轮 27–38；run 52110145644 SUCCESS @6f7338a；23 测试+双构建+artifact）
+
+- **交付**：首页迁移（Glasmio 页范式）——折叠大标题（设备型号口径，字号随滚动收缩）+root 徽标+刷新 header 动作；≥720dp 双栏/窄窗堆叠：左 Android 设备卡（型号/系统版本/Android/data 可用/root 状态），右 Windows 卷卡（自绘 donut：点按段高亮+中心详情切换+四组图例+等宽数字+iOS 系统色板；GPT 口径读数行）；诊断 footer（通道/proc/sysfs/by-name/尺寸 live 对齐 fixture 几何如实标注）；读数单源 HomeReadings 组装函数（批 C/D/E 同口径消费）；HomeMath 纯函数+JVM 测试（总量 23 用例）；GlasmioCard 载体+StaggerItem 入场。
+- **真机修复链（轮 27–38）**：①上游 stripped icons .module 把 material-icons-extended 声明 runtime-only→显式依赖；②Image/Icon 路线=foundation.Image+rememberVectorPainter（miuix 传递带入 material 主件致 material.Icon 解析坑；Icons.Default.Build 非 Construct）；③DonutView 重写（类型/语法错）；④ESP/Windows fixture 索引 15/17（原 14/16 取错=userdata/msr）；⑤**build.prop 文件通道 SELinux 拒（run-as 实证 Permission denied——批 1 世界可读假设推翻）→BuildPropSource 改 SystemProperties 反射口径**；⑥**ro.vendor.product.oem app 属性区不可见（run-as getprop 空 vs shell OPD2404）→RootCommand.GetpropOem root 通道补读**（白名单形态守卫 RootCommandTest）；⑦标题 null 兜底分流；⑧顶部 statusBarsPadding 留白（用户报任务栏遮挡）；⑨**持久 debug keystore 入库**（CI 临时 keystore 跨 run 签名不稳=重装重授权循环根因；signingConfigs getByName('debug') 覆盖）。
+- **真机实证（OPD2513/SDK 37/SukiSU，用户授权）**：大标题 OPD2404、副标题 OPD2513_17.0.2.300(CN01)·Android 17、型号 OPD2404、系统版本 live、ESP 1.0 GiB、Windows 149.7 GiB、donut 中心 99%、ROOT 徽标、顶部留白、玻璃卡、零 FATAL。
+- 提交链：1151643→9342f11→18e0549→1ce2e61→9526331→5ce6760→ed96f70→a0d39a8→5bfedc5→dfa217e→6341095→6f7338a。
+
+## 定位与风险面分类（v0.2 批 A/B 口径）
 
 - **UI 壳**：Glasmio 0.1.7 自适应导航（零写操作面同 v1 裁定）。玻璃=Glasmio 自研 shader 管线（glasmio-glass 原生 `.so`；API 31/32 降级玻璃，AGSL 折射需 API 33+；本机 API 36 全特效）。
 - **只读探针**：root（冷启动闸+管理手动探针）/ 分区表 live（proc→sysfs→fixture 三级回落+诊断上屏）/ GPT 详情（root 门控 sgdisk）/ 镜像连接——引擎与数据层零动（批 1 存活，含 `SDA_NAME_RE` live 根因修复）。

@@ -104,6 +104,24 @@ name: android-build
 # （segColor @Composable）：去 remember 直接 map。第十一轮全绿：单测 5/5+
 # assembleDebug+artifact caihong-app-shell-debug 上传。flash-app 0.1 CI 线
 # 闭环（共十一轮：52048889287→52062424876）。
+ # 修复记录 14（v0.2 批 B 首页闭环，2026-12-27 深夜，CI 轮 27–38 收敛；run 52110145644
+ # SUCCESS @6f7338a；23 测试+双构建+artifact）：交付=首页迁移（折叠大标题+root 徽标+刷新
+ # header 动作；≥720dp 双栏/窄窗堆叠；自绘 donut 点按段高亮+中心详情+四组图例+等宽数字；
+ # GPT 口径读数；诊断 footer；读数单源 HomeReadings；HomeMath 纯函数+8 JVM 测试；
+ # GlasmioCard+StaggerItem）。修复链：轮 27=上游 stripped icons .module 把 material-icons-extended
+ # 声明 runtime-only（api 面漏列）→显式依赖；轮 28=Icons.Default.Construct 非成员（工具图
+ # 标=Build）+Image 命名参数解析坑（miuix 传递带入 material 主件致 material.Image 与
+ # foundation.Image 重载共存）→位置参数；轮 29=DonutView 旧版类型/语法错→全文重写；轮 30=
+ # HomeScreen 群错（material.Icon 不在 classpath→foundation.Image 路线；Int/Float 字面量；
+ # 字符串键复用；DonutView centerContent 非尾随=lambda 错位→移尾）；轮 31=HomeMathTest 自然
+ # 语言函数名带空格（非法标识符）→蛇形；轮 32=alignLiveSizes 双重 13 行门去门（通道判定归
+ # LivePartitionSource 单源）+donut Windows 断言 100GiB+16MiB 口径修正；轮 33=回落测试与
+ # 去门矛盾→改 empty-live 守卫；轮 35=HomeReadings 调已删 BuildPropSource.read()→属性通道；
+ # 轮 37=signingConfigs create('debug') 撞 AGP 自动配置→getByName 覆盖。真机侧（adb 自测+
+ # 用户值守）：app uid cat build.prop=SELinux Permission denied（批 1 世界可读假设推翻→
+ # SystemProperties 反射）；ro.vendor.product.oem app 属性区不可见（run-as 空 vs shell
+ # OPD2404→RootCommand.GetpropOem root 通道补读+形态守卫测试）；ESP/Windows 索引 15/17；
+ # 顶部 statusBarsPadding 留白；持久 debug keystore 入库（消重装重授权循环）。
  # 修复记录 13（v0.2 批 B1，2026-12-27，图标面约束实证）：stripped glasmio-icons（仅 23 类，
  # SFCompose 字形资产 sfc 全剔）下 SfIconContent 链对 resolver 未命中符号走
  # rememberSfComposeGlyph→GlasmioSfComposeAssets.resolveName→assets.open(names.sfc)=
