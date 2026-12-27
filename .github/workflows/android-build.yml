@@ -116,7 +116,10 @@ name: android-build
  # （glass .so 1.36MB→0.39MB；libandroidx.graphics.path.so 同过滤）；debug 件 91.56MB=未优化形态不承诺。
  # ③轮 21 release 审计步红根因=无 signingConfig 时 AGP 9 assembleRelease 不产出 APK（ls release/ 目录
  # 不存在，BUILD SUCCESSFUL 49 tasks 实证 R8 过）——修复=release 复用 debug 签名（Glasmio sample demo
- # 件同范式），审计件可直接装机。轮 22 验证。
+ # 件同范式），审计件可直接装机。轮 22=assembleRelease 再绿（50 tasks，签名生效+R8 全过）
+ # 但审计步仍红=步内 ls 路径翻倍（job working-directory=flash-app，ls flash-app/app/...=
+ # flash-app/flash-app/... 不存在；BUILD SUCCESSFUL 实证构建面全过）——审计步改 find 相对
+ # 路径+无件 fail-fast。轮 23 验证。
  # 修复记录 11（v0.2 批 A 闭环，2026-12-27，CI 轮 15–19：52087657300/52088024896 fail→
  # 52088503255 SUCCESS @26353b7→52089153633 fail（settings 脚本）→52089326702 SUCCESS
  # @e4d41509；12 单测+assembleDebug+artifact caihong-app-shell-debug）：批 A=coui→Glasmio
@@ -215,8 +218,13 @@ jobs:
       - name: Assemble release APK (R8 shrink + ABI filter, size audit)
         run: |
           ./gradlew --no-daemon assembleRelease
-          ls -la flash-app/app/build/outputs/apk/release/
-          du -m flash-app/app/build/outputs/apk/release/*.apk
+          # 步工作目录=flash-app（job defaults.working-directory）——轮 21/22 实证
+          # ls flash-app/app/... 路径翻倍致审计步假红（assembleRelease 本身绿）。
+          # find 相对路径+无件 fail-fast 的确定性体积审计。
+          APK=$(find app/build/outputs -name "*.apk" | head -1)
+          if [ -z "$APK" ]; then echo "::error::release APK not found under app/build/outputs"; exit 1; fi
+          ls -la "$APK"
+          du -m "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
