@@ -67,10 +67,6 @@ dependencies {
     // 不再钉 1.11.1（批 1 钉是为对齐 coui 编译基线，coui 已撤）。
     implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7")
     implementation("io.github.neoruaa.glasmio:glasmio-preference:0.1.7")
-    // navigation3-ui（批 C-1：iOS 过渡套件 iosTransitionSpec/iosPopTransitionSpec/
-    // iosPredictivePopTransitionSpec 显式声明——scaffold .module 仅 api navigation3-runtime；
-    // google() maven 1.2.0 坐标实证）。scene/runtime 类随 scaffold 传递。
-    implementation("androidx.navigation3:navigation3-ui:1.2.0")
     // D2-B 修正（批 A 真机闪退根因）：上游 0.1.7 打包缺陷——scaffold 7 类+ui 21 类
     // 字节码引用 SfIcon/GlasmioIconResolver（icons 模块类），但两 .module 依赖面漏列
     // glasmio-icons、AAR 也未重定位该类 → 消费者运行期首帧 NoClassDefFoundError
