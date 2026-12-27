@@ -2,6 +2,7 @@ package com.caihong.flashshell.ui.partition
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -32,7 +34,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
@@ -52,17 +53,18 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 
 /**
  * 分区页（BC 批主体迁移：三区域——概览 pinned 页+分组列表+详情 push；数据/引擎层零动）。
  *
  * 区域 1 概览=GlasmioPinnedListPage 折叠大标题+盘摘要卡（地理条 PartitionLineView+
  * donut 复用首页自绘件+GPT 口径读数+来源标注）；区域 2 列表=类型四组分组
- * （GlasmioCardTitle+GlasmioGroupedList+GlasmioListRow；leading 自绘色块——systemName
- * 空置规避 SfIcon 链 R12；showDisclosure=false 规避 chevron SfIcon 同因）；区域 3 详情=
- * nav3 detail push（key=Partition#<分区号>，壳 header leading 返回按钮+swipe back 双通道）。
- * 空态=GlasmioContentUnavailableView image=Painter 自绘向量（systemName 空置同理规避）。
+ * （GlasmioCardTitle+GlasmioGroupedList+自绘 PartitionListRow；行 clickable 自绘路线——
+ * GlasmioListRow 0.1.7 真机 tap 无 push 响应（行 clickable semantics 导出正常但 onClick
+ * 通路未达，二分诊断指向上游行点击黑盒），自绘 Box.clickable 同 ShellSidebar 已验证范式，
+ * 也为 CD 批 split view 列表区复用）；区域 3 详情=nav3 detail push（key=Partition#<分区号>，
+ * 壳 header leading 返回按钮+swipe back 双通道）。
+ * 空态=GlasmioContentUnavailableView image=Painter 自绘向量（systemName 空置规避 SfIcon 链 R12）。
  * live 诊断 footer=partition_diag 串（通道/proc/sysfs/by-name 如实计数，不编造）。
  */
 @Composable
@@ -115,14 +117,11 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit) {
                             GlasmioGroupedList {
                                 group.rows.forEachIndexed { i, row ->
                                     val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
-                                    GlasmioListRow(
-                                        title = row.name,
-                                        subtitle = row.note ?: HomeMath.label(g),
-                                        detail = PartitionMath.formatGiB(row.sizeBytes),
-                                        leading = { TypeSwatch(groupColor(g)) },
-                                        onClick = { onNavigate(PartitionGroups.detailKeyOf(row.index)) },
+                                    PartitionListRow(
+                                        row = row,
+                                        group = g,
                                         showTopSeparator = i > 0,
-                                        showDisclosure = false,
+                                        onClick = { onNavigate(PartitionGroups.detailKeyOf(row.index)) },
                                     )
                                 }
                             }
@@ -351,7 +350,62 @@ private fun PartitionEmpty(contentColor: Color) {
     )
 }
 
-/** 类型色块（leading 自绘；GlasmioListRow systemName=SfIcon 链 R12 规避路线）。 */
+/**
+ * 分区列表行（BC 批：自绘 clickable 行）。
+ *
+ * 背景=GlasmioListRow 0.1.7 真机实证 tap 无 onClick 响应（行 clickable semantics 正常导出，
+ * 事件未达回调——上游行点击通路黑盒，二分诊断指向该层）；自绘 Box.clickable 路线同
+ * ShellSidebar 已验证范式。形态对齐 GlasmioListRow（leading 色块+双文本列+等宽 detail+
+ * 顶分隔线 20dp inset），组背景由 GlasmioGroupedList 容器承载。
+ */
+@Composable
+private fun PartitionListRow(
+    row: PartitionRow,
+    group: HomeMath.PartitionTypeGroup,
+    showTopSeparator: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    Column(
+        Modifier.fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp),
+    ) {
+        if (showTopSeparator) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(1.dp)
+                    .background(colors.separator),
+            )
+        }
+        Row(
+            Modifier.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TypeSwatch(groupColor(group))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = row.name,
+                    style = GlasmioTheme.typography.bodyLarge,
+                    color = colors.content,
+                )
+                Text(
+                    text = row.note ?: HomeMath.label(group),
+                    style = GlasmioTheme.typography.bodySmall,
+                    color = colors.secondaryContent,
+                )
+            }
+            Text(
+                text = PartitionMath.formatGiB(row.sizeBytes),
+                style = GlasmioTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                color = colors.secondaryContent,
+            )
+        }
+    }
+}
+
+/** 类型色块（leading 自绘；systemName=SfIcon 链 R12 规避路线）。 */
 @Composable
 private fun TypeSwatch(color: Color) {
     Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
