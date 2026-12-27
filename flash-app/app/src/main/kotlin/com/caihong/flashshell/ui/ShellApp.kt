@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Construct
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
@@ -147,7 +147,7 @@ enum class Screen(val icon: ImageVector) {
     Home(Icons.Default.Home),
     Partition(Icons.Default.Layers),
     Flash(Icons.Default.Download),
-    Manage(Icons.Default.Construct),
+    Manage(Icons.Default.Build),
     Settings(Icons.Default.Settings);
 
     @Composable
