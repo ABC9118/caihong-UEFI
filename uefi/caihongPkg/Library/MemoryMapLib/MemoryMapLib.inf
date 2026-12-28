@@ -13,6 +13,7 @@
   ArmPkg/ArmPkg.dec
   MdePkg/MdePkg.dec
   SiliciumPkg/SiliciumPkg.dec
+  caihongPkg/caihong.dec
 
 [FixedPcd]
   gCaihongPkgTokenSpaceGuid.PcdChPeModeTest ## CONSUMES
