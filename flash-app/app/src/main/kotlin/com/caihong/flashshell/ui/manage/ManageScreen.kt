@@ -1,7 +1,8 @@
 package com.caihong.flashshell.ui.manage
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -14,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -108,7 +108,13 @@ fun ManageScreen() {
         item {
             // 横栏缩短（fixup15 用户裁定：全宽太长不好看）——320dp 有界水平居中，
             // 上游 GlasmioSegmentedControl 不变（fixup12 有界约束口径延续）。
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterHorizontally) {
+            // 居中载体=Row+Arrangement.Center（Box contentAlignment 形态在本文件编译门
+            // 拒收——轮 60/61 两轮实证，ShellApp 同款通过=上下文相关；Row 形态零
+            // Alignment 类型面，同 FlashWizardScreen WizardButtonBar precedent）。
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
                 GlasmioSegmentedControl(
                     items = listOf(
                         0 to stringResource(R.string.manage_group_android),
