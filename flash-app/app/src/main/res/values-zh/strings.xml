@@ -39,6 +39,28 @@
     <string name="home_deploy_status">部署状态</string>
     <string name="status_installed">已安装</string>
     <string name="status_not_installed">未安装</string>
+    <string name="home_status_partition_detected">已发现分区</string>
+    <string name="home_status_partition_missing">未安装</string>
+    <string name="home_status_detected_detail">检测到 %1$s 分区</string>
+    <string name="home_status_missing_detail">尚未发现 Windows 分区</string>
+    <string name="home_android_system">Android 系统</string>
+    <string name="home_system_available">安卓系统可用</string>
+    <string name="home_factory_model">原厂型号</string>
+    <string name="home_abi">系统 ABI</string>
+    <string name="home_windows_storage">Windows 空间</string>
+    <string name="home_windows_storage_summary">ESP 与 Windows 卷用量</string>
+    <string name="home_capacity_esp">ESP</string>
+    <string name="home_capacity_windows">Windows</string>
+    <string name="home_usage_unknown">用量暂不可读</string>
+    <string name="home_used">已用</string>
+    <string name="home_capacity_a11y">%1$s：已用 %2$s，共 %3$s</string>
+    <string name="home_capacity_a11y_unknown">%1$s：用量暂不可读，分区大小 %2$s</string>
+    <string name="home_partition_atlas">分区总览</string>
+    <string name="home_partition_atlas_meta">%1$s · %2$d 个分区</string>
+    <string name="home_role_system_small">系统小分区</string>
+    <string name="home_role_android_small">Android 小分区</string>
+    <string name="home_role_other">其他</string>
+    <string name="home_band_segment_a11y">%1$s，%2$s</string>
 
     <!-- partition -->
     <string name="partition_title">分区表</string>

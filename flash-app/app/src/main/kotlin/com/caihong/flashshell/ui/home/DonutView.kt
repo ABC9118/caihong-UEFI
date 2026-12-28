@@ -55,19 +55,16 @@ internal fun groupColor(group: HomeMath.PartitionTypeGroup): Color = when (group
     HomeMath.PartitionTypeGroup.Other -> PartitionPalette.Other
 }
 
-/**
- * 构成条角色色板（fixup15：角色细分维度，八色可辨——小分区/super/userdata/ESP/
- * Windows/Linux/macOS/其他）。深色模式同色。
- */
+/** 构成条角色色板：低饱和矿物色族，亮色和深色背景均可辨；颜色不承担唯一语义。 */
 internal object RolePalette {
-    val AndroidSmall = Color(0xFF30D158) // iOS 系统绿（延续 Android 组色）
-    val Super = Color(0xFF64D2FF) // iOS 系统青
-    val Userdata = Color(0xFF5E5CE6) // iOS 系统靛
-    val Esp = Color(0xFF0A84FF) // iOS 系统蓝
-    val Windows = Color(0xFFFF9F0A) // iOS 系统橙
-    val Linux = Color(0xFFFFD60A) // iOS 系统黄
-    val Macos = Color(0xFFBF5AF2) // iOS 系统紫
-    val Other = Color(0xFF8E8E93) // iOS 系统灰
+    val AndroidSmall = Color(0xFF5E8F76)
+    val Super = Color(0xFF7769D7)
+    val Userdata = Color(0xFF278F89)
+    val Esp = Color(0xFF3B9BC2)
+    val Windows = Color(0xFF4777D4)
+    val Linux = Color(0xFFD29332)
+    val Macos = Color(0xFFC66B9D)
+    val Other = Color(0xFF687582)
 }
 
 internal fun roleColor(role: PartRole?): Color = when (role) {

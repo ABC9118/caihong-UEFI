@@ -29,16 +29,16 @@ import kotlinx.coroutines.withContext
  * · /data=StatFs live（零权限）；Android 版本=Build.VERSION.RELEASE；
  * · GPT 数字=fixture 几何+live proc/sysfs 尺寸按分区序号对齐替换（名称/类型码沿用
  *   fixture 如实标注——live 通道无类型信息）；
- * · ESP/Windows「已用」=GPT 已分配=分区大小（空 ESP；NTFS 卷内直读=批 D 引擎面）；
+ * · ESP/Windows「已用」保持 null，直到真实文件系统只读读取器接入；绝不拿分区大小冒充；
  * · 构成条=HomeMath.roleDonutSegments 角色维度（小分区/super/userdata/ESP/Windows/
- *   Linux/macOS/其他）；三 OS 安装状态=角色字节聚合>0（partRole 识别驱动，Linux/
- *   macOS=接口口径——识别到即上屏）。
+ *   Linux/macOS/其他）；当前只确认“发现对应分区”，不凭分区存在声称系统已安装。
  * · root 状态=ProbeState.rootOk（RootGate 探针共享态）。
  */
 data class HomeReading(
     val model: String?,
     val systemVersion: String?,
     val androidRelease: String,
+    val abi: String,
     val dataAvailBytes: Long?,
     val dataTotalBytes: Long?,
     val rootOk: Boolean,
@@ -50,9 +50,11 @@ data class HomeReading(
     val roleSegments: List<HomeMath.DonutSegment>,
     val espBytes: Long,
     val windowsBytes: Long,
-    val windowsInstalled: Boolean,
-    val linuxInstalled: Boolean,
-    val macosInstalled: Boolean,
+    val espUsedBytes: Long?,
+    val windowsUsedBytes: Long?,
+    val windowsPartitionDetected: Boolean,
+    val linuxPartitionDetected: Boolean,
+    val macosPartitionDetected: Boolean,
     val channel: LivePartitionSource.PartitionSource,
     val diag: LivePartitionSource.LiveDiagnostic,
 )
@@ -79,11 +81,12 @@ private fun assembleHomeReading(): HomeReading {
         val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
         roleSums[role] = (roleSums[role] ?: 0L) + row.sizeBytes
     }
-    fun installed(role: PartRole): Boolean = (roleSums[role] ?: 0L) > 0L
+    fun detected(role: PartRole): Boolean = (roleSums[role] ?: 0L) > 0L
     return HomeReading(
         model = rootOemModel() ?: BuildPropSource.oemModel(),
         systemVersion = BuildPropSource.systemVersionId(),
         androidRelease = android.os.Build.VERSION.RELEASE,
+        abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "—",
         dataAvailBytes = dataStat?.availableBytes,
         dataTotalBytes = dataStat?.totalBytes,
         rootOk = ProbeState.rootOk,
@@ -95,9 +98,15 @@ private fun assembleHomeReading(): HomeReading {
         roleSegments = HomeMath.roleDonutSegments(aligned),
         espBytes = byIndex[15]?.sizeBytes ?: 0L,
         windowsBytes = byIndex[17]?.sizeBytes ?: 0L,
-        windowsInstalled = installed(PartRole.Windows),
-        linuxInstalled = installed(PartRole.Linux),
-        macosInstalled = installed(PartRole.Macos),
+        espUsedBytes = null,
+        windowsUsedBytes = null,
+        windowsPartitionDetected = aligned.any { row ->
+            row.typeCode.equals("0700", ignoreCase = true) ||
+                row.byName.equals("windows", ignoreCase = true) ||
+                row.name.equals("windows", ignoreCase = true)
+        },
+        linuxPartitionDetected = detected(PartRole.Linux),
+        macosPartitionDetected = detected(PartRole.Macos),
         channel = channel,
         diag = LivePartitionSource.diagnose(),
     )
