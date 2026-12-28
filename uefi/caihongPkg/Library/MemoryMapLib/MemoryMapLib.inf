@@ -14,5 +14,5 @@
   MdePkg/MdePkg.dec
   SiliciumPkg/SiliciumPkg.dec
 
-[Pcds]
+[FixedPcd]
   gCaihongPkgTokenSpaceGuid.PcdChPeModeTest ## CONSUMES
