@@ -131,7 +131,7 @@ fun AtlasPage(
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val scrollEdge = rememberGlasmioHeaderScrollEdgeState(listState)
+    val scrollEdge by rememberGlasmioHeaderScrollEdgeState(listState)
     GlasmioPageBody(
         contentPadding = PaddingValues(horizontal = 24.dp),
         scrollBarState = listState,
