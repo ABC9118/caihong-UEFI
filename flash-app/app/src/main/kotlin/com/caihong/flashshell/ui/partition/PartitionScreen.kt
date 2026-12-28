@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -97,7 +96,12 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -
             if (reading == null) {
                 PartitionLoading(contentColor)
             } else {
-                PartitionSplitPane(reading, selectedIndex, onStartFlash) { newIndex ->
+                PartitionSplitPane(
+                    reading,
+                    selectedIndex,
+                    onStartFlash,
+                    modifier = Modifier.weight(1f),
+                ) { newIndex ->
                     selectedIndex = newIndex
                 }
             }
@@ -193,13 +197,17 @@ private fun PartitionSplitPane(
     selectedIndex: Int,
     onStartFlash: () -> Unit,
     onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
     val listState = rememberLazyListState()
     val detailState = rememberLazyListState()
+    // weight 不在函数体内使用（Modifier.weight 是 ColumnScope/RowScope 成员扩展——
+    // PartitionSplitPane 调用处处于外层 Column 的 ColumnScope，由调用处经 modifier
+    // 参数传入；函数体内 Row 自身 modifier 链用 weight 会解析到
+    // RowColumnParentData.weight 属性报 Cannot access，轮 55 实证）。
     Row(
-        Modifier.fillMaxWidth()
-            .weight(1f)
+        modifier.fillMaxWidth()
             .padding(top = 4.dp),
     ) {
         LazyColumn(
