@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,64 +88,95 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -
     val configuration = LocalConfiguration.current
     val wide = configuration.screenWidthDp >= 1000 && configuration.screenHeightDp >= 700
     var selectedIndex by rememberSaveable { mutableIntStateOf(15) }
-    GlasmioPinnedListPage(
-        title = stringResource(R.string.nav_partition),
-        collapseEnterBreakpoint = 32.dp,
-        actions = {
-            GlasmioHeaderAction(
-                key = "partition.refresh",
-                visualKey = "arrow.clockwise",
-                contentDescription = stringResource(R.string.home_refresh),
-                onClick = { refreshKey++ },
-            ) {
-                Image(
-                    rememberVectorPainter(Icons.Default.Refresh),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        },
-    ) {
-        if (reading == null) {
-            item { PartitionLoading(contentColor) }
-        } else if (wide) {
-            val r = reading
-            item(key = "split") {
-                StaggerItem(0) {
-                    PartitionSplitPane(r, selectedIndex, onStartFlash) { newIndex ->
-                        selectedIndex = newIndex
-                    }
+    if (wide) {
+        // 宽屏 split 独立布局（出 PinnedListPage 列表作用域——双 LazyColumn 有限高测量；
+        // LazyListScope item 内 Row+LazyColumn=infinity maximum height 崩溃，轮 52 实证）
+        Column(Modifier.fillMaxSize()) {
+            PartitionPageHeader(onRefresh = { refreshKey++ })
+            if (reading == null) {
+                PartitionLoading(contentColor)
+            } else {
+                PartitionSplitPane(reading, selectedIndex, onStartFlash) { newIndex ->
+                    selectedIndex = newIndex
                 }
             }
-        } else {
-            val r = reading
-            item(key = "overview") {
-                StaggerItem(0) { PartitionOverviewCard(r, onStartFlash) }
-            }
-            r.groups.forEachIndexed { gi, group ->
-                item(key = "group-${group.group}") {
-                    StaggerItem(gi + 1) {
-                        Column {
-                            GlasmioCardTitle(HomeMath.label(group.group))
-                            GlasmioGroupedList {
-                                group.rows.forEachIndexed { i, row ->
-                                    val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
-                                    GlassListRow(
-                                        title = row.name,
-                                        subtitle = row.note ?: HomeMath.label(g),
-                                        detail = PartitionMath.formatGiB(row.sizeBytes),
-                                        leading = { GlassTypeSwatch(groupColor(g)) },
-                                        onClick = { onNavigate(PartitionGroups.detailKeyOf(row.index)) },
-                                        showTopSeparator = i > 0,
-                                    )
+        }
+    } else {
+        GlasmioPinnedListPage(
+            title = stringResource(R.string.nav_partition),
+            collapseEnterBreakpoint = 32.dp,
+            actions = {
+                GlasmioHeaderAction(
+                    key = "partition.refresh",
+                    visualKey = "arrow.clockwise",
+                    contentDescription = stringResource(R.string.home_refresh),
+                    onClick = { refreshKey++ },
+                ) {
+                    Image(
+                        rememberVectorPainter(Icons.Default.Refresh),
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+        ) {
+            if (reading == null) {
+                item { PartitionLoading(contentColor) }
+            } else {
+                val r = reading
+                item(key = "overview") {
+                    StaggerItem(0) { PartitionOverviewCard(r, onStartFlash) }
+                }
+                r.groups.forEachIndexed { gi, group ->
+                    item(key = "group-${group.group}") {
+                        StaggerItem(gi + 1) {
+                            Column {
+                                GlasmioCardTitle(HomeMath.label(group.group))
+                                GlasmioGroupedList {
+                                    group.rows.forEachIndexed { i, row ->
+                                        val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
+                                        GlassListRow(
+                                            title = row.name,
+                                            subtitle = row.note ?: HomeMath.label(g),
+                                            detail = PartitionMath.formatGiB(row.sizeBytes),
+                                            leading = { GlassTypeSwatch(groupColor(g)) },
+                                            onClick = { onNavigate(PartitionGroups.detailKeyOf(row.index)) },
+                                            showTopSeparator = i > 0,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                item(key = "diag") { PartitionDiagnosticFooter(r, contentColor) }
             }
-            item(key = "diag") { PartitionDiagnosticFooter(r, contentColor) }
+        }
+    }
+}
+
+/** 宽屏 split 页头（大标题+刷新——PinnedListPage 大标题范式自绘，split 独立布局用）。 */
+@Composable
+private fun PartitionPageHeader(onRefresh: () -> Unit) {
+    val colors = LocalGlassColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.nav_partition),
+            style = GlasmioTheme.typography.headlineLarge,
+            color = colors.content,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onRefresh) {
+            Image(
+                rememberVectorPainter(Icons.Default.Refresh),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(colors.content),
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -164,7 +196,11 @@ private fun PartitionSplitPane(
     val colors = LocalGlassColors.current
     val listState = rememberLazyListState()
     val detailState = rememberLazyListState()
-    Row(Modifier.fillMaxSize().padding(top = 4.dp)) {
+    Row(
+        Modifier.fillMaxWidth()
+            .weight(1f)
+            .padding(top = 4.dp),
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxHeight()

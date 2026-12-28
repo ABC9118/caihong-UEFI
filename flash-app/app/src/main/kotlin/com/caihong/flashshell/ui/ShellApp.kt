@@ -205,6 +205,10 @@ fun ShellApp() {
                         state = adaptiveNavigation,
                         contentBackdrop = navigationBackdrop,
                         layout = navigationLayout,
+                        // SplitView=关 tab morph（Automatic 态 topBar 接入后 tabHosts>0 触发
+                        // 侧栏↔顶栏互斥动画——用户裁定横屏侧栏+顶栏共存随时切换——SplitView
+                        // 态 expanded=open（initiallyExpanded=true）侧栏常显，顶 bar 独立渲染）
+                        sidebarTransition = io.github.neoruaa.glasmio.scaffold.GlasmioSidebarTransition.SplitView,
                         sidebar = { ShellSidebar(adaptiveNavigation, selectedRoot) { selectTab(it) } },
                     ) {
                         GlasmioNavigationScaffold(
