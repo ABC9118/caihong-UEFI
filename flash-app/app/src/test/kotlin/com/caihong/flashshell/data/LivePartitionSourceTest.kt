@@ -43,4 +43,27 @@ class LivePartitionSourceTest {
         }
         assertEquals(emptyList<LivePartitionSource.ProcRow>(), rows)
     }
+
+    @Test
+    fun parse_proc_partitions_keeps_sda_rows_and_maps_blocks_to_bytes() {
+        val sample = """
+            major minor  #blocks  name
+             259        0  974325504 sda
+             259        1      16384 sda1
+             259       17 3905945600 sda17
+             253        0    1048576 dm-0
+        """.trimIndent()
+        val rows = LivePartitionSource.parseSdaPartitions(sample)
+        assertEquals(listOf("sda1", "sda17"), rows.map { it.name })
+        assertEquals(16384L * 1024L, rows[0].sizeBytes)
+        assertEquals(3905945600L * 1024L, rows[1].sizeBytes)
+    }
+
+    @Test
+    fun parse_proc_partitions_skips_malformed_lines() {
+        val rows = LivePartitionSource.parseProcPartitions(
+            "major minor #blocks name\n259 1 nope sda1\n259 2 1024 sda2\n",
+        )
+        assertEquals(listOf("sda2"), rows.map { it.name })
+    }
 }

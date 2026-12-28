@@ -10,7 +10,12 @@ import org.junit.Test
 class RootCommandTest {
     @Test
     fun whitelist_all_commands_head_su() {
-        listOf(RootCommand.SuId, RootCommand.SgdiskPrint, RootCommand.GetpropOem).forEach {
+        listOf(
+            RootCommand.SuId,
+            RootCommand.SgdiskPrint,
+            RootCommand.ReadProcPartitions,
+            RootCommand.GetpropOem,
+        ).forEach {
             assertEquals("su", it.argv.first())
         }
     }
@@ -27,5 +32,13 @@ class RootCommandTest {
     @Test
     fun sgdiskPrint_readonly_flag_present() {
         assertEquals(true, RootCommand.SgdiskPrint.argv.contains("--print"))
+    }
+
+    @Test
+    fun readProcPartitions_is_exact_readonly_command() {
+        assertEquals(
+            listOf("su", "-c", "cat /proc/partitions"),
+            RootCommand.ReadProcPartitions.argv,
+        )
     }
 }

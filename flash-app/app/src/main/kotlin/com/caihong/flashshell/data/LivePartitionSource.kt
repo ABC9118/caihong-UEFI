@@ -1,12 +1,15 @@
 package com.caihong.flashshell.data
 
+import com.caihong.flashshell.engine.RootCommand
+import com.caihong.flashshell.engine.RootExec
+import com.caihong.flashshell.engine.RootResult
 import java.io.File
 
 /**
  * 分区 live 只读通道（0.1 新增）。三级口径（探测报告 §6.4 双通道裁定）：
  *
- * ① [/proc/partitions]——世界可读，**零权限零 root**（Linux /proc 全局可读），
- *   给出 sda1–17 的 #blocks 实测尺寸（与 fixture 同源实测值）；
+ * ① [/proc/partitions]——优先世界可读；部分 ROM 的 app SELinux 域拒绝直接读取时，
+ *   经已授权 RootGate 走只读 `su -c cat /proc/partitions` 后备；
  * ② by-name 枚举——/dev/block/by-name 目录读取，无 root 可能失败→优雅降级标注；
  * ③ GPT 详情（类型码/名称/起止扇区）——需 root，经 [com.caihong.flashshell.engine.RootExec]
  *   白名单命令 `sgdisk --print`（设备自带 sgdisk 权威读，探测报告 §5.1 实证）。
@@ -17,8 +20,8 @@ object LivePartitionSource {
 
     data class ProcRow(val name: String, val sizeBytes: Long)
 
-    /** 分区数据源：一级 /proc/partitions → 二级 /sys/block/sda → fixture 回落。 */
-    enum class PartitionSource { Proc, Sysfs, Fixture }
+    /** 分区数据源：直接 proc → sysfs → root proc → fixture 回落。 */
+    enum class PartitionSource { Proc, Sysfs, RootProc, Fixture }
 
     /** live 读失败诊断（fail 上屏用，如实计数不编造）。 */
     data class LiveDiagnostic(val procRows: Int, val sysfsRows: Int, val byNameOk: Boolean)
@@ -31,24 +34,38 @@ object LivePartitionSource {
      */
     val SDA_NAME_RE = Regex("^sd[a-z]\\d+$")
 
-    /** /proc/partitions 解析（major minor #blocks name；#blocks×1024=字节）。 */
-    fun procPartitions(): List<ProcRow> {
+    /** 纯函数：/proc/partitions 解析（major minor #blocks name；#blocks×1024=字节）。 */
+    fun parseProcPartitions(text: String): List<ProcRow> {
         val rows = mutableListOf<ProcRow>()
-        runCatching {
-            File("/proc/partitions").forEachLine { line ->
-                val parts = line.trim().split(Regex("\\s+"))
-                if (parts.size >= 4) {
-                    val blocks = parts[2].toLongOrNull()
-                    if (blocks != null) rows += ProcRow(parts[3], blocks * 1024L)
-                }
+        text.lineSequence().forEach { line ->
+            val parts = line.trim().split(Regex("\\s+"))
+            if (parts.size >= 4) {
+                val blocks = parts[2].toLongOrNull()
+                if (blocks != null) rows += ProcRow(parts[3], blocks * 1024L)
             }
         }
         return rows
     }
 
+    /** 纯函数：从 proc 文本提取 sda 分区行（盘行/dm/loop 剔除）。 */
+    fun parseSdaPartitions(text: String): List<ProcRow> =
+        parseProcPartitions(text).filter { SDA_NAME_RE.matches(it.name) }
+
+    /** /proc/partitions 直接读取（世界可读优先，失败交给 root 后备）。 */
+    fun procPartitions(): List<ProcRow> =
+        runCatching { parseProcPartitions(File("/proc/partitions").readText()) }
+            .getOrDefault(emptyList())
+
     /** sda 分区行（sda1..sda17；含盘行 sda 与 dm/loop 行剔除）。 */
-    fun sdaPartitions(): List<ProcRow> =
-        procPartitions().filter { SDA_NAME_RE.matches(it.name) }
+    fun sdaPartitions(): List<ProcRow> = runCatching {
+        parseSdaPartitions(File("/proc/partitions").readText())
+    }.getOrDefault(emptyList())
+
+    /** Root 后备：只读 `cat /proc/partitions`，仅经白名单 RootCommand。 */
+    fun rootSdaPartitions(): List<ProcRow> = when (val result = RootExec.run(RootCommand.ReadProcPartitions)) {
+        is RootResult.Ok -> parseSdaPartitions(result.stdout)
+        else -> emptyList()
+    }
 
     /** 二级通道：/sys/block/sda/sdaN/size 枚举（世界可读，零权限零 root；size=512B 扇区数）。 */
     fun sysfsSdaPartitions(): List<ProcRow> = parseSysfsSda(
@@ -71,6 +88,8 @@ object LivePartitionSource {
         if (proc.size >= 13) return proc to PartitionSource.Proc
         val sysfs = sysfsSdaPartitions()
         if (sysfs.size >= 13) return sysfs to PartitionSource.Sysfs
+        val rootProc = rootSdaPartitions()
+        if (rootProc.size >= 13) return rootProc to PartitionSource.RootProc
         return emptyList<ProcRow>() to PartitionSource.Fixture
     }
 

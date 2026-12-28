@@ -1,5 +1,8 @@
 package com.caihong.flashshell.ui.designsystem
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,11 +31,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -52,7 +56,8 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 
 enum class AppThemeMode { System, Light, Dark }
 
-enum class AppNavigationMode { Auto, Sidebar, FloatingBar }
+/** 壳级顶栏让位高度：页面视口延伸到顶栏下方，仅首个内容项从栏底开始。 */
+val LocalShellTopContentPadding = staticCompositionLocalOf { 0.dp }
 
 /**
  * Fixed product palette. Neutral surfaces still come from Glasmio; these colors are
@@ -131,11 +136,13 @@ fun AtlasPage(
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val scrollEdge by rememberGlasmioHeaderScrollEdgeState(listState)
+    val scrollEdge = rememberGlasmioHeaderScrollEdgeState(listState)
+    val topContentPadding = LocalShellTopContentPadding.current
     GlasmioPageBody(
-        contentPadding = PaddingValues(horizontal = 24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = topContentPadding, end = 24.dp),
         scrollBarState = listState,
-        topBarBlurProgress = { (scrollEdge * 0.10f).coerceIn(0f, 0.10f) },
+        topBarBlurProgress = { (scrollEdge.value * 0.42f).coerceIn(0f, 0.42f) },
+        backgroundColor = Color.Transparent,
     ) { padding ->
         LazyColumn(
             state = listState,
@@ -279,8 +286,23 @@ fun AtlasActionRow(
     val colors = LocalGlassColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "actionRowPressScale",
+    )
+    val pressBackground by animateColorAsState(
+        targetValue = if (pressed) colors.content.copy(alpha = 0.065f) else Color.Transparent,
+        label = "actionRowPressBackground",
+    )
     Column(
         Modifier.fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(pressBackground)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -292,7 +314,6 @@ fun AtlasActionRow(
                     Modifier
                 },
             )
-            .alpha(if (pressed) 0.62f else 1f)
             .padding(horizontal = 16.dp),
     ) {
         if (showTopSeparator) {

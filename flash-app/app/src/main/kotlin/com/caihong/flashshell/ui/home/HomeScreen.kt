@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.AtlasColors
+import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
@@ -55,13 +56,15 @@ fun HomeScreen() {
     val reading = rememberHomeReading(refreshKey)
     val listState = rememberLazyListState()
     val collapse by rememberGlasmioHeaderCollapseState(listState)
-    val scrollEdge by rememberGlasmioHeaderScrollEdgeState(listState)
+    val scrollEdge = rememberGlasmioHeaderScrollEdgeState(listState)
+    val topContentPadding = LocalShellTopContentPadding.current
     val contentColor = LocalGlassColors.current.content
 
     GlasmioPageBody(
-        contentPadding = PaddingValues(horizontal = 24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = topContentPadding, end = 24.dp),
         scrollBarState = listState,
-        topBarBlurProgress = { (scrollEdge * 0.10f).coerceIn(0f, 0.10f) },
+        topBarBlurProgress = { (scrollEdge.value * 0.42f).coerceIn(0f, 0.42f) },
+        backgroundColor = Color.Transparent,
     ) { padding ->
         LazyColumn(
             state = listState,

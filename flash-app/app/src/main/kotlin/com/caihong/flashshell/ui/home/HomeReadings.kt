@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
  * 口径（延续批 1 裁定）：
  * · 型号=ro.vendor.product.oem（原厂值，世界可读通道）；系统版本=ro.build.display.id；
  * · /data=StatFs live（零权限）；Android 版本=Build.VERSION.RELEASE；
- * · GPT 数字=fixture 几何+live proc/sysfs 尺寸按分区序号对齐替换（名称/类型码沿用
+ * · GPT 数字=fixture 几何+live proc/sysfs/root-proc 尺寸按分区序号对齐替换（名称/类型码沿用
  *   fixture 如实标注——live 通道无类型信息）；
  * · ESP/Windows「已用」保持 null，直到真实文件系统只读读取器接入；绝不拿分区大小冒充；
  * · 构成条=HomeMath.roleDonutSegments 角色维度（小分区/super/userdata/ESP/Windows/

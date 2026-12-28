@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * 分区页读数单源组装（BC 批：延续批 B 首页同口径——五屏同源消费面）。
  *
  * 口径：
- * · 尺寸=LivePartitionSource 三级回落（proc→sysfs→fixture）+HomeMath.alignLiveSizes 索引对齐；
+ * · 尺寸=LivePartitionSource 四级回落（proc→sysfs→root proc→fixture）+HomeMath.alignLiveSizes 索引对齐；
  * · GPT 概要=root sgdisk 通道（RootCommand.SgdiskPrint 白名单读探针）→parseSgdiskPrint；
  *   root 失败/解析空→fixture 盘级几何回落（gptFromRoot=false 如实标注）；
  * · 分组=PartitionGroups.groupRows（四组，HomeMath.typeGroup 归类）；

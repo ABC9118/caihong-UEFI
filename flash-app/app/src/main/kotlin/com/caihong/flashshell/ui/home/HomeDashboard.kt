@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,11 +43,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -621,11 +620,9 @@ private fun PartitionAtlasCard(reading: HomeReading) {
         ?.let { runCatching { PartRole.valueOf(it) }.getOrNull() }
         ?.takeIf { role -> segments.any { it.role == role } }
     val selectedSegment = segments.firstOrNull { it.role == selectedRole }
-    val haptic = LocalHapticFeedback.current
 
     fun select(role: PartRole) {
         selectedRoleName = role.name
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     GlasmioCard(Modifier.fillMaxWidth()) {
@@ -701,47 +698,68 @@ private fun PartitionBand(
     val fractions = remember(segments) {
         HomeBandMath.displayFractions(segments.map { it.bytes })
     }
+    val nonSelectedAlpha by animateFloatAsState(
+        targetValue = if (selectedRole == null) 1f else 0.44f,
+        animationSpec = tween(180),
+        label = "bandNonSelectedAlpha",
+    )
+    val inactiveTop by animateDpAsState(
+        targetValue = if (selectedRole == null) 0.dp else 6.dp,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        label = "bandInactiveTop",
+    )
+    val descriptionBuilder = StringBuilder()
+    segments.forEachIndexed { index, segment ->
+        if (index > 0) descriptionBuilder.append("，")
+        val role = segment.role ?: PartRole.Other
+        descriptionBuilder.append(atlasRoleLabel(role))
+        descriptionBuilder.append(' ')
+        descriptionBuilder.append(PartitionMath.formatGiB(segment.bytes))
+    }
+    val description = descriptionBuilder.toString()
     val shape = RoundedCornerShape(14.dp)
 
-    Box(
+    Canvas(
         Modifier.fillMaxWidth()
             .height(64.dp)
             .clip(shape)
-            .background(colors.content.copy(alpha = 0.07f)),
+            .background(colors.content.copy(alpha = 0.07f))
+            .semantics { contentDescription = description }
+            .pointerInput(segments, fractions) {
+                detectTapGestures { position ->
+                    val fractionX = (position.x / size.width.toFloat().coerceAtLeast(1f))
+                        .coerceIn(0f, 0.9999f)
+                    var edge = 0f
+                    val index = fractions.indexOfFirst { share ->
+                        edge += share
+                        fractionX < edge
+                    }
+                    segments.getOrNull(index)?.role?.let(onSelect)
+                }
+            },
     ) {
-        Row(Modifier.fillMaxSize()) {
-            for ((index, segment) in segments.withIndex()) {
-                val role = segment.role ?: PartRole.Other
-                val isSelected = role == selectedRole
-                val roleLabel = atlasRoleLabel(role)
-                val sizeLabel = PartitionMath.formatGiB(segment.bytes)
-                val description = stringResource(
-                    R.string.home_band_segment_a11y,
-                    roleLabel,
-                    sizeLabel,
+        val gap = 1.5.dp.toPx()
+        var left = 0f
+        fractions.forEachIndexed { index, fraction ->
+            val segment = segments[index]
+            val role = segment.role ?: PartRole.Other
+            val selected = role == selectedRole
+            val right = left + size.width * fraction
+            val drawLeft = left + if (index == 0) 0f else gap / 2f
+            val drawRight = right - if (index == fractions.lastIndex) 0f else gap / 2f
+            val top = if (selectedRole != null && !selected) inactiveTop.toPx() else 0f
+            val width = (drawRight - drawLeft).coerceAtLeast(1f)
+            val alpha = if (selectedRole == null || selected) 1f else nonSelectedAlpha
+            drawRoundRect(
+                color = atlasRoleColor(role).copy(alpha = alpha),
+                topLeft = Offset(drawLeft, top),
+                size = Size(width, size.height - top),
+                cornerRadius = CornerRadius(
+                    x = minOf(10.dp.toPx(), width / 2f),
+                    y = minOf(10.dp.toPx(), (size.height - top) / 2f),
                 )
-                val alpha by animateFloatAsState(
-                    targetValue = if (selectedRole == null || isSelected) 1f else 0.72f,
-                    animationSpec = tween(180),
-                    label = "bandAlpha-${role.name}",
-                )
-                val lift by animateDpAsState(
-                    targetValue = if (isSelected) 0.dp else 6.dp,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
-                    label = "bandLift-${role.name}",
-                )
-                Box(
-                    Modifier.weight(fractions[index].coerceAtLeast(0.0001f))
-                        .fillMaxHeight()
-                        .semantics {
-                            contentDescription = description
-                            selected = isSelected
-                        }
-                        .clickable { onSelect(role) }
-                        .padding(top = lift)
-                        .background(atlasRoleColor(role).copy(alpha = alpha)),
-                )
-            }
+            )
+            left = right
         }
     }
 }

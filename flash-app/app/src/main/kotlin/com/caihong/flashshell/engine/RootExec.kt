@@ -10,8 +10,8 @@ import java.util.concurrent.TimeUnit
  * 安全架构（gen P2 守卫逐项断言）：
  * · 本文件是全工程**唯一**进程执行点（ProcessBuilder 仅此处出现）；
  * · 命令白名单 sealed：仅 [SuId]（`su -c id`，root 授权测试）、[SgdiskPrint]
- *   （`sgdisk --print`，GPT 只读解析）与 [GetpropOem]（`getprop ro.vendor.product.oem`，
- *   OEM 码只读补读——该键 app 进程属性区不可见，run-as 实证空）——白名单外命令编译期不可达；
+ *   （`sgdisk --print`，GPT 只读解析）、[ReadProcPartitions]（分区尺寸只读后备）与
+ *   [GetpropOem]（OEM 码只读补读）——白名单外命令编译期不可达；
  * · 调用点：管理模式探针页按钮 onClick + 冷启动入口闸（RootGate，用户 2026-12-27 裁定
  *   「拿到 Root 才能进入 App」）；KernelSU/Magisk 系统授权框始终是人闸（首次允许后记住）；
  * · 只读：白名单命令均为读探针，无写/刷/重启/挂载语义；
@@ -23,6 +23,9 @@ sealed class RootCommand(val argv: List<String>) {
 
     /** GPT 只读解析：sgdisk --print /dev/block/sda（读探针；sda=本盘实测口径）。 */
     object SgdiskPrint : RootCommand(listOf("su", "-c", "sgdisk", "--print", "/dev/block/sda"))
+
+    /** 分区尺寸只读后备：部分 ROM 阻止 app 域直接读取 proc 时由已授权 root 读同一文件。 */
+    object ReadProcPartitions : RootCommand(listOf("su", "-c", "cat /proc/partitions"))
 
     /**
      * OEM 型号码只读：getprop ro.vendor.product.oem（OPD2401/2403/2404 族硬件版本码，

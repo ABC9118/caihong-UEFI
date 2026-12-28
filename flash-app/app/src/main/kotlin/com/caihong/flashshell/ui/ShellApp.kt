@@ -21,8 +21,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,8 +52,9 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
-import com.caihong.flashshell.ui.designsystem.AppNavigationMode
 import com.caihong.flashshell.ui.designsystem.AppThemeMode
+import com.caihong.flashshell.ui.designsystem.AtlasTopTabs
+import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.home.HomeScreen
@@ -91,7 +92,6 @@ import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
-import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
 /**
@@ -104,14 +104,14 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
  * header（detail 形态 leading=自绘返回动作；根 tab 形态标题空——页内 PinnedListPage 大标题
  * 承担，去双标题；scrollState 联动注册表化随批 CD 精修）。
  *
- * tab bar=上游原生两落位：顶=GlasmioTabBar（GlasmioTabItem+SfSymbol 五目的地+首位
- * onSidebarToggle 汉堡槽接 toggleSidebar——Automatic 态 morph 展开侧栏的唯一触发源；
- * 尾随 search 项=上游结构强制，CD 批 header search 接面）+底=GlasmioNavigationBar
+ * tab bar=两落位：顶=AtlasTopTabs（GlasmioTabItem+SfSymbol 五目的地+汉堡槽接
+ * toggleSidebar，去掉上游强制搜索项并保留自适应 host 的捕获协议）+底=GlasmioNavigationBar
  * （Portrait；onExpand=bar compact 展开语义）；按住液态玻璃切换/indicator 滑动=上游
- * 原生）；content 顶 padding 消费（topBar 72dp 让位）。
+ * 原生）；内容视口不做外层顶 padding，页面把首个 item 放在栏底、滚动内容可从
+ * 顶栏玻璃下穿过；向导走整屏分支，不挂顶栏/侧栏。
  *
- * fixup15：部署 tab=落地页双栏大色块卡（根=DeployScreen；detail key=Flash#wizard 深推
- * 原向导）；分区页宽屏 split 根 Column 补 glasmioAdaptiveContent（侧栏 inset 自适应）；
+ * fixup15：部署 tab=落地页双栏大色块卡（根=DeployScreen；Flash#wizard 走整屏向导）；
+ * 分区页宽屏以单层 AtlasPage 滚动，不再使用独立加权分栏；
  * 首页状态卡+构成条角色细分（PartRole 八角色色板）。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
@@ -132,19 +132,11 @@ fun ShellApp() {
                 ?: AppThemeMode.System.name,
         )
     }
-    var navigationModeName by rememberSaveable {
-        mutableStateOf(
-            preferences.getString("navigation_mode", AppNavigationMode.Auto.name)
-                ?: AppNavigationMode.Auto.name,
-        )
-    }
     var keepScreenOn by rememberSaveable {
         mutableStateOf(preferences.getBoolean("keep_screen_on", false))
     }
     val themeMode = runCatching { AppThemeMode.valueOf(themeModeName) }
         .getOrDefault(AppThemeMode.System)
-    val navigationMode = runCatching { AppNavigationMode.valueOf(navigationModeName) }
-        .getOrDefault(AppNavigationMode.Auto)
     val systemDark =
         (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val darkTheme = when (themeMode) {
@@ -159,16 +151,9 @@ fun ShellApp() {
     // 启动=顶栏常态五 tab，汉堡/compact 拖动触发 onExpand→toggleSidebar→morph 展开
     // 侧栏覆盖层；SplitView 时代的 initiallyExpanded=true 常显口径随 fixup8 一并撤。
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = false)
-    val navigationLayout = when (navigationMode) {
-        AppNavigationMode.Auto -> glasmioNavigationLayout()
-        AppNavigationMode.Sidebar -> GlasmioNavigationLayout.TopTabs
-        AppNavigationMode.FloatingBar -> GlasmioNavigationLayout.BottomBar
-    }
+    val navigationLayout = glasmioNavigationLayout()
     val barStyle = glasmioNavigationBarStyle()
     val compactProgress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(navigationMode) {
-        adaptiveNavigation.sidebarExpanded = navigationMode == AppNavigationMode.Sidebar
-    }
     DisposableEffect(view, keepScreenOn) {
         view.keepScreenOn = keepScreenOn
         onDispose { view.keepScreenOn = false }
@@ -269,7 +254,10 @@ fun ShellApp() {
                 Screen.Flash.name -> if (entryKey.contains('#')) {
                     // Flash#wizard=刷写向导 detail（部署落地页 Windows 卡/分区页刷入镜像
                     // 深推；完成=finishFlashWizard 栈回落+转分区表 tab）
-                    FlashWizardScreen(onFinish = { finishFlashWizard() })
+                    FlashWizardScreen(
+                        onFinish = { finishFlashWizard() },
+                        onCancel = navigateBack,
+                    )
                 } else {
                     // 部署落地页（fixup15）：双栏大色块卡——合体 boot 修补 disabled 占位/
                     // Windows 部署深推向导/Linux·macOS 入口预留
@@ -281,11 +269,6 @@ fun ShellApp() {
                     onThemeModeChange = { mode ->
                         themeModeName = mode.name
                         preferences.edit().putString("theme_mode", mode.name).apply()
-                    },
-                    navigationMode = navigationMode,
-                    onNavigationModeChange = { mode ->
-                        navigationModeName = mode.name
-                        preferences.edit().putString("navigation_mode", mode.name).apply()
                     },
                     keepScreenOn = keepScreenOn,
                     onKeepScreenOnChange = { enabled ->
@@ -308,11 +291,17 @@ fun ShellApp() {
         ) {
             GlasmioIconProvider(resolver = ShellIconResolver) {
                 RootGate {
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(LocalGlassColors.current.groupedBackground),
-                ) {
-                    GlasmioAdaptiveNavigationScaffold(
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(LocalGlassColors.current.groupedBackground),
+                    ) {
+                        if (currentKey == "Flash#wizard") {
+                            FlashWizardScreen(
+                                onFinish = { finishFlashWizard() },
+                                onCancel = navigateBack,
+                            )
+                        } else {
+                            GlasmioAdaptiveNavigationScaffold(
                         state = adaptiveNavigation,
                         contentBackdrop = navigationBackdrop,
                         layout = navigationLayout,
@@ -339,28 +328,20 @@ fun ShellApp() {
                                     },
                                 )
                             },
-                            // 顶/底导航=GlasmioNavigationBar 原生（GlasmioTabItem+SfSymbol——
-                            // 完整 glasmio-icons 中央原版件恢复后 SfIcon 链原生工作；按住液态
-                            // 玻璃切换/indicator 滑动/玻璃胶囊=上游原生，自绘 GlassTabBar 退役）
-                            // 顶栏=GlasmioTabBar 上游原生（sample 同款）——onSidebarToggle
-                            // 首位汉堡槽接 toggleSidebar（Automatic 态 morph 展开侧栏的触发
-                            // 源；GlasmioNavigationBar 无此参数=此前「侧栏收回后弹不出来」
-                            // 根因）；尾随 search 项=GlasmioTabBar 结构强制（CD 批 header
-                            // search 接面，onSearchClick 暂空）
+                            // 顶栏=产品自持有 Glasmio 胶囊，保留自适应 host 的捕获协议，
+                            // 但不带上游 GlasmioTabBar 强制追加的搜索目的地。
                             topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
                                 { availableWidth ->
                                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                                        GlasmioTabBar(
+                                        AtlasTopTabs(
                                             items = tabItems,
                                             selectedKey = selectedRoot,
                                             onSelected = ::selectTab,
-                                            onReselect = ::selectTab,
-                                            onSearchClick = {},
-                                            searchKey = "search",
-                                            searchLabel = stringResource(R.string.nav_search),
                                             onSidebarToggle = { adaptiveNavigation.toggleSidebar() },
                                             sidebarToggleLabel = stringResource(R.string.nav_sidebar_toggle),
-                                            modifier = Modifier.widthIn(max = availableWidth.coerceAtMost(760.dp)),
+                                            modifier = Modifier
+                                                .widthIn(max = availableWidth.coerceAtMost(760.dp))
+                                                .fillMaxWidth(),
                                         )
                                     }
                                 }
@@ -381,44 +362,47 @@ fun ShellApp() {
                                 }
                             },
                         ) { padding ->
-                            Box(
-                                Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                            CompositionLocalProvider(
+                                LocalShellTopContentPadding provides padding.calculateTopPadding(),
                             ) {
-                                val tabEntries = Screen.entries.associate { screen ->
-                                    screen.name to key(screen.name) {
-                                        rememberDecoratedNavEntries(
-                                            backStack = tabStacks.getValue(screen.name),
-                                            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
-                                            entryProvider = entryProvider,
-                                        )
+                                Box(Modifier.fillMaxSize()) {
+                                    val tabEntries = Screen.entries.associate { screen ->
+                                        screen.name to key(screen.name) {
+                                            rememberDecoratedNavEntries(
+                                                backStack = tabStacks.getValue(screen.name),
+                                                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                                entryProvider = entryProvider,
+                                            )
+                                        }
                                     }
+                                    // 五根 tab 单层栈占位期不垫底（批 CD detail push 深化起评估共享
+                                    // 元素基准垫底——sample 范式 listOf(Home 栈末位)+selected）。
+                                    GlasmioDecoratedNavDisplay<String>(
+                                        motion = headerMotion,
+                                        entries = tabEntries.getValue(selectedRoot),
+                                        modifier = Modifier.fillMaxSize(),
+                                        retainedTabKeys = retainedKeys,
+                                        onBack = navigateBack,
+                                        transitionSpec = {
+                                            if (crossesRoot()) rootFade()
+                                            else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
+                                        },
+                                        popTransitionSpec = {
+                                            if (crossesRoot()) rootFade()
+                                            else iosPopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
+                                        },
+                                        predictivePopTransitionSpec = { swipeEdge ->
+                                            if (crossesRoot()) rootFade()
+                                            else iosPredictivePopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this, swipeEdge)
+                                        },
+                                    )
                                 }
-                                // 五根 tab 单层栈占位期不垫底（批 CD detail push 深化起评估共享
-                                // 元素基准垫底——sample 范式 listOf(Home 栈末位)+selected）。
-                                GlasmioDecoratedNavDisplay<String>(
-                                    motion = headerMotion,
-                                    entries = tabEntries.getValue(selectedRoot),
-                                    modifier = Modifier.fillMaxSize(),
-                                    retainedTabKeys = retainedKeys,
-                                    onBack = navigateBack,
-                                    transitionSpec = {
-                                        if (crossesRoot()) rootFade()
-                                        else iosTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
-                                    },
-                                    popTransitionSpec = {
-                                        if (crossesRoot()) rootFade()
-                                        else iosPopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this)
-                                    },
-                                    predictivePopTransitionSpec = { swipeEdge ->
-                                        if (crossesRoot()) rootFade()
-                                        else iosPredictivePopTransitionSpec<String>(layoutDirection, navigationDensity).invoke(this, swipeEdge)
-                                    },
-                                )
                             }
                         }
                     }
+                        }
+                    }
                 }
-            }
             }
         }
     }

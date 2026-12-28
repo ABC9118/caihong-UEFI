@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.flash
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,7 +65,10 @@ import kotlinx.coroutines.delay
  * 框架期占位面：镜像选择/下载引擎/真实执行=批 CD。
  */
 @Composable
-fun FlashWizardScreen(onFinish: () -> Unit) {
+fun FlashWizardScreen(
+    onFinish: () -> Unit,
+    onCancel: () -> Unit,
+) {
     var step by rememberSaveable { mutableStateOf(WizardStep.Intro) }
     var countdown by rememberSaveable { mutableIntStateOf(FlashWizardSteps.CountdownSeconds) }
     var ntfsConfirmed by rememberSaveable { mutableStateOf(false) }
@@ -84,6 +88,15 @@ fun FlashWizardScreen(onFinish: () -> Unit) {
     val userdataBytes = PartitionFixture.PARTITIONS.first { it.index == 14 }.sizeBytes
     val budget = PartitionMath.budget(0, userdataBytes)
     val canAdvance = FlashWizardSteps.canAdvance(step, countdown, ntfsConfirmed, budget.ok)
+    val navigateBack: () -> Unit = {
+        when (step) {
+            WizardStep.Intro -> onCancel()
+            WizardStep.Execute -> Unit
+            WizardStep.Verify -> onFinish()
+            else -> step = FlashWizardSteps.previous(step) ?: WizardStep.Intro
+        }
+    }
+    BackHandler(enabled = true, onBack = navigateBack)
 
     GlasmioPinnedListPage(
         title = stringResource(R.string.flash_title),
@@ -93,6 +106,8 @@ fun FlashWizardScreen(onFinish: () -> Unit) {
             FlashWizardSteps.order(step) + 1,
             FlashWizardSteps.TotalSteps,
         ),
+        onNavigateBack = if (step == WizardStep.Execute) null else navigateBack,
+        navigateBackContentDescription = stringResource(R.string.nav_back),
     ) {
         item { WizardStepIndicator(step) }
         when (step) {

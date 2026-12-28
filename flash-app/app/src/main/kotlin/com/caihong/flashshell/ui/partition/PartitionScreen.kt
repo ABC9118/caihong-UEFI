@@ -18,12 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -75,7 +73,6 @@ import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.scaffold.glasmioAdaptiveContent
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -104,38 +101,36 @@ private fun PartitionListScreen(
     var query by rememberSaveable { mutableStateOf("") }
 
     if (wide) {
-        Column(
-            Modifier.fillMaxSize()
-                .glasmioAdaptiveContent()
-                .padding(horizontal = 24.dp),
+        AtlasPage(
+            title = stringResource(R.string.nav_partition),
+            subtitle = stringResource(R.string.partition_subtitle),
+            actions = {
+                IconButton(onClick = { refreshKey++ }) {
+                    Image(
+                        rememberVectorPainter(Icons.Default.Refresh),
+                        contentDescription = stringResource(R.string.home_refresh),
+                        colorFilter = ColorFilter.tint(colors.content),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
         ) {
-            AtlasPageHeader(
-                title = stringResource(R.string.nav_partition),
-                subtitle = stringResource(R.string.partition_subtitle),
-                actions = {
-                    IconButton(onClick = { refreshKey++ }) {
-                        Image(
-                            rememberVectorPainter(Icons.Default.Refresh),
-                            contentDescription = stringResource(R.string.home_refresh),
-                            colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                },
-            )
             if (reading == null) {
-                PartitionLoading(colors.content, Modifier.weight(1f))
+                item(key = "wide-partition-loading") {
+                    PartitionLoading(colors.content, Modifier.fillMaxWidth())
+                }
             } else {
-                PartitionWorkspace(
-                    reading = reading,
-                    query = query,
-                    onQueryChange = { query = it },
-                    selectedIndex = selectedIndex,
-                    onSelect = { selectedIndex = it },
-                    onRefresh = { refreshKey++ },
-                    onStartFlash = onStartFlash,
-                    modifier = Modifier.weight(1f).padding(bottom = 16.dp),
-                )
+                item(key = "wide-partition-workspace") {
+                    PartitionWorkspace(
+                        reading = reading,
+                        query = query,
+                        onQueryChange = { query = it },
+                        selectedIndex = selectedIndex,
+                        onSelect = { selectedIndex = it },
+                        onRefresh = { refreshKey++ },
+                        onStartFlash = onStartFlash,
+                    )
+                }
             }
         }
     } else {
@@ -158,19 +153,28 @@ private fun PartitionWorkspace(
     onSelect: (Int) -> Unit,
     onRefresh: () -> Unit,
     onStartFlash: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
+    val filtered = remember(reading.groups, query) {
+        filterGroups(reading.groups, query)
+    }
+    val estimatedListHeight = (
+        112 +
+            filtered.size * 34 +
+            filtered.sumOf { it.rows.size } * 62
+        ).dp
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PartitionRailPanel(
             reading = reading,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth(),
         )
         Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(maxOf(520.dp, estimatedListHeight)),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             PartitionPicker(
@@ -214,12 +218,12 @@ private fun PartitionRailPanel(
     }
 
     GlasmioCard(modifier) {
-        Column(Modifier.fillMaxSize().padding(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.partition_rail_title),
-                        style = GlasmioTheme.typography.titleLarge,
+                        style = GlasmioTheme.typography.titleMedium,
                         color = colors.content,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -246,48 +250,51 @@ private fun PartitionRailPanel(
                     }
                 }
             }
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                PartitionRail(
-                    reading = reading,
-                    modifier = Modifier.fillMaxWidth().height(104.dp),
-                )
-            }
+            Spacer(Modifier.height(7.dp))
+            PartitionRail(
+                reading = reading,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            )
+            Spacer(Modifier.height(7.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (role in roles) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(8.dp)
-                                .clip(CircleShape)
-                                .background(atlasRoleColor(role)),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = atlasRoleLabel(role),
-                            style = GlasmioTheme.typography.bodySmall,
-                            color = colors.secondaryContent,
-                        )
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (role in roles) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(atlasRoleColor(role)),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = atlasRoleLabel(role),
+                                style = GlasmioTheme.typography.labelSmall,
+                                color = colors.secondaryContent,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = if (live) {
+                        stringResource(R.string.partition_live_sizes)
+                    } else {
+                        stringResource(R.string.partition_live_fallback)
+                    },
+                    style = GlasmioTheme.typography.labelSmall,
+                    color = if (live) colors.secondaryContent else AtlasColors.Warning,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (live) {
-                    stringResource(R.string.partition_live_sizes)
-                } else {
-                    stringResource(R.string.partition_live_fallback)
-                },
-                style = GlasmioTheme.typography.bodySmall,
-                color = if (live) colors.secondaryContent else AtlasColors.Warning,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -383,39 +390,33 @@ private fun PartitionPicker(
                 onQueryChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
             if (filtered.isEmpty()) {
                 PartitionNoMatches(
                     onClear = { onQueryChange("") },
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth().height(190.dp),
                 )
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 ) {
                     for (group in filtered) {
-                        item(key = "partition-group-${group.group}") {
-                            Text(
-                                text = HomeMath.label(group.group),
-                                style = GlasmioTheme.typography.labelMedium,
-                                color = colors.secondaryContent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(
-                                    start = 6.dp,
-                                    top = 8.dp,
-                                    bottom = 4.dp,
-                                ),
-                            )
-                        }
+                        Text(
+                            text = HomeMath.label(group.group),
+                            style = GlasmioTheme.typography.labelMedium,
+                            color = colors.secondaryContent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(
+                                start = 6.dp,
+                                top = 10.dp,
+                                bottom = 4.dp,
+                            ),
+                        )
                         for (row in group.rows) {
-                            item(key = "partition-row-${row.index}") {
-                                PartitionListRow(
-                                    row = row,
-                                    selected = row.index == selectedIndex,
-                                    onClick = { onSelect(row.index) },
-                                )
-                            }
+                            PartitionListRow(
+                                row = row,
+                                selected = row.index == selectedIndex,
+                                onClick = { onSelect(row.index) },
+                            )
                         }
                     }
                 }
@@ -631,11 +632,7 @@ private fun PartitionDetailCard(
             }
             Spacer(Modifier.height(14.dp))
             Column(
-                modifier = if (fillHeight) {
-                    Modifier.weight(1f).verticalScroll(rememberScrollState())
-                } else {
-                    Modifier.fillMaxWidth()
-                },
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = PartitionMath.formatGiB(row.sizeBytes),
@@ -779,7 +776,7 @@ private fun PartitionCompactCatalog(
                 PartitionRailPanel(
                     reading = reading,
                     onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxWidth().height(286.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             item {
