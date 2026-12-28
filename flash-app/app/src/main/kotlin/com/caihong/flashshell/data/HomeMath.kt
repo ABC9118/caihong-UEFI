@@ -46,10 +46,16 @@ object HomeMath {
     fun typeGroup(byName: String?, name: String, typeCode: String): PartitionTypeGroup {
         val key = (byName ?: name).lowercase()
         val code = typeCode.uppercase()
+        val kind = PartitionCatalog.meaning(name, listOfNotNull(byName), code).kind
         return when {
             code == "EF00" || key == "esp" -> PartitionTypeGroup.Esp
-            key == "windows" || key == "msr" || code == "0700" -> PartitionTypeGroup.Windows
-            key == "super" || key == "userdata" || code == "A03A" -> PartitionTypeGroup.Android
+            key == "windows" || key == "msr" || kind == PartitionKind.Windows ||
+                (code == "0700" && kind == PartitionKind.Other) ->
+                PartitionTypeGroup.Windows
+            key == "super" || key == "userdata" || code == "A03A" ||
+                code.startsWith("A") ||
+                (kind != PartitionKind.Other && kind != PartitionKind.Reserved) ->
+                PartitionTypeGroup.Android
             else -> PartitionTypeGroup.Other
         }
     }
@@ -108,15 +114,20 @@ object HomeMath {
     fun partRole(byName: String?, name: String, typeCode: String): PartRole {
         val key = (byName ?: name).lowercase()
         val code = typeCode.uppercase()
+        val kind = PartitionCatalog.meaning(name, listOfNotNull(byName), code).kind
         return when {
             code == "EF00" || key == "esp" -> PartRole.Esp
-            key == "windows" || key == "msr" || code == "0700" -> PartRole.Windows
+            key == "windows" || key == "msr" || kind == PartitionKind.Windows ||
+                (code == "0700" && kind == PartitionKind.Other) ->
+                PartRole.Windows
             key == "super" -> PartRole.Super
             key == "userdata" -> PartRole.Userdata
             code in LINUX_TYPE_CODES || key.contains("linux") -> PartRole.Linux
             code in MACOS_TYPE_CODES ||
                 key.contains("mac") || key.contains("apple") || key.contains("hfs") -> PartRole.Macos
-            code == "A03A" -> PartRole.AndroidSmall
+            code == "A03A" || (code.startsWith("A") && code != "A03A") ||
+                (kind != PartitionKind.Other && kind != PartitionKind.Reserved) ->
+                PartRole.AndroidSmall
             else -> PartRole.Other
         }
     }

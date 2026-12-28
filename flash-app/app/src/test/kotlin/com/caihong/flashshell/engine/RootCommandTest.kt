@@ -13,6 +13,8 @@ class RootCommandTest {
         listOf(
             RootCommand.SuId,
             RootCommand.SgdiskPrint,
+            RootCommand.SgdiskPrintDisk("/dev/block/sde"),
+            RootCommand.ListBlockByName,
             RootCommand.ReadProcPartitions,
             RootCommand.GetpropOem,
         ).forEach {
@@ -32,6 +34,23 @@ class RootCommandTest {
     @Test
     fun sgdiskPrint_readonly_flag_present() {
         assertEquals(true, RootCommand.SgdiskPrint.argv.contains("--print"))
+        assertEquals(true, RootCommand.SgdiskPrintDisk("/dev/block/sdf").argv.contains("--print"))
+    }
+
+    @Test
+    fun sgdiskDisk_rejectsShellInjectionPath() {
+        val rejected = runCatching {
+            RootCommand.SgdiskPrintDisk("/dev/block/sda; reboot")
+        }.isFailure
+        assertEquals(true, rejected)
+    }
+
+    @Test
+    fun listBlockByName_isExactReadonlyCommand() {
+        assertEquals(
+            listOf("su", "-c", "ls -l /dev/block/by-name"),
+            RootCommand.ListBlockByName.argv,
+        )
     }
 
     @Test

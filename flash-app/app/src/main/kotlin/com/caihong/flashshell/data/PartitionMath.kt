@@ -37,6 +37,15 @@ object PartitionMath {
     /** 字节 → GiB 字符串（1 位小数；负数=口径错误调用方守卫）。 */
     fun formatGiB(bytes: Long): String = if (bytes < 0) "—" else "%.1f GiB".format(bytes / 1073741824.0)
 
+    /** 自动选择 KiB/MiB/GiB；小分区不再全部显示成 0.0 GiB。 */
+    fun formatSize(bytes: Long): String = when {
+        bytes < 0 -> "—"
+        bytes < 1024L -> "$bytes B"
+        bytes < MiB -> "%.1f KiB".format(bytes / 1024.0)
+        bytes < GiB -> "%.1f MiB".format(bytes / MiB.toDouble())
+        else -> "%.2f GiB".format(bytes / GiB.toDouble())
+    }
+
     /** 1 MiB 上取整对齐（布局对齐纪律）。 */
     fun alignMiB(bytes: Long): Long = (bytes + MiB - 1) / MiB * MiB
 }

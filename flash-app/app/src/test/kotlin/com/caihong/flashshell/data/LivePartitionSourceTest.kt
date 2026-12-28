@@ -66,4 +66,55 @@ class LivePartitionSourceTest {
         )
         assertEquals(listOf("sda2"), rows.map { it.name })
     }
+
+    @Test
+    fun physical_disk_regex_excludes_partition_nodes() {
+        val re = LivePartitionSource.PHYSICAL_DISK_NAME_RE
+        assertTrue(re.matches("sda"))
+        assertTrue(re.matches("sdf"))
+        assertTrue(re.matches("mmcblk0"))
+        assertFalse(re.matches("sde13"))
+        assertFalse(re.matches("dm-0"))
+    }
+
+    @Test
+    fun byName_listing_maps_every_alias_to_canonical_partition() {
+        val sample = """
+            lrwxrwxrwx 1 root root 15 1970-01-06 10:20 abl_a -> /dev/block/sde10
+            lrwxrwxrwx 1 root root 15 1970-01-06 10:20 boot_a -> /dev/block/sde13
+            lrwxrwxrwx 1 root root 15 1970-01-06 10:20 sde -> /dev/block/sde
+        """.trimIndent()
+        val map = LivePartitionSource.parseByNameListing(sample)
+        assertEquals(listOf("abl_a"), map["sde10"])
+        assertEquals(listOf("boot_a"), map["sde13"])
+        assertFalse(map.containsKey("sde"))
+    }
+
+    @Test
+    fun sgdisk_parser_reads_all_geometry_fields_and_exact_bytes() {
+        val sample = """
+            Disk /dev/block/sde: 1013760 sectors, 3.9 GiB
+            Sector size (logical/physical): 4096/4096 bytes
+            Partition table holds up to 96 entries
+            Main partition table begins at sector 2 and ends at sector 4
+            First usable sector is 6, last usable sector is 1013754
+            Total free space is 0 sectors (0 bytes)
+
+            Number  Start (sector)    End (sector)  Size       Code  Name
+               1               6            1285   5.0 MiB    FFFF  uefi_a
+              13          121734          170885   192.0 MiB  FFFF  boot_a
+        """.trimIndent()
+        val table = LivePartitionSource.parseSgdiskPrint(sample)
+        assertTrue(table != null)
+        table!!
+        assertEquals("sde", table.diskName)
+        assertEquals(1013760L, table.totalSectors)
+        assertEquals(4096L, table.sectorBytes)
+        assertEquals(6L, table.firstUsableSector)
+        assertEquals(1013754L, table.lastUsableSector)
+        assertEquals(2, table.entries.size)
+        assertEquals("boot_a", table.entries[1].name)
+        assertEquals("FFFF", table.entries[1].code)
+        assertEquals(49152L * 4096L, table.bytesOf(table.entries[1]))
+    }
 }

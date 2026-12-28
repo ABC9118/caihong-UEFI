@@ -24,6 +24,18 @@ sealed class RootCommand(val argv: List<String>) {
     /** GPT 只读解析：sgdisk --print /dev/block/sda（读探针；sda=本盘实测口径）。 */
     object SgdiskPrint : RootCommand(listOf("su", "-c", "sgdisk", "--print", "/dev/block/sda"))
 
+    /** 任意物理磁盘的 GPT 只读解析；路径经构造器白名单守卫，禁止 shell 元字符。 */
+    data class SgdiskPrintDisk(val diskPath: String) : RootCommand(
+        listOf("su", "-c", "sgdisk", "--print", diskPath),
+    ) {
+        init {
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported block device path: $diskPath" }
+        }
+    }
+
+    /** by-name 目录只读枚举；直接目录 API 不可用时由 root 通道取符号链接清单。 */
+    object ListBlockByName : RootCommand(listOf("su", "-c", "ls -l /dev/block/by-name"))
+
     /** 分区尺寸只读后备：部分 ROM 阻止 app 域直接读取 proc 时由已授权 root 读同一文件。 */
     object ReadProcPartitions : RootCommand(listOf("su", "-c", "cat /proc/partitions"))
 
@@ -34,6 +46,10 @@ sealed class RootCommand(val argv: List<String>) {
      * （run-as getprop 返回空，shell 视角=OPD2404）——root 通道是唯一权威读取路径。
      */
     object GetpropOem : RootCommand(listOf("su", "-c", "getprop ro.vendor.product.oem"))
+
+    private companion object {
+        val DISK_PATH_RE = Regex("^/dev/block/(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)$")
+    }
 }
 
 sealed class RootResult {

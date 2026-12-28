@@ -11,8 +11,8 @@ import java.io.File
  * ① [/proc/partitions]——优先世界可读；部分 ROM 的 app SELinux 域拒绝直接读取时，
  *   经已授权 RootGate 走只读 `su -c cat /proc/partitions` 后备；
  * ② by-name 枚举——/dev/block/by-name 目录读取，无 root 可能失败→优雅降级标注；
- * ③ GPT 详情（类型码/名称/起止扇区）——需 root，经 [com.caihong.flashshell.engine.RootExec]
- *   白名单命令 `sgdisk --print`（设备自带 sgdisk 权威读，探测报告 §5.1 实证）。
+ * ③ 全盘 GPT 详情（类型码/名称/起止扇区）——需 root，对 /sys/class/block 枚举出的每张
+ *   物理盘执行 `sgdisk --print`。本机校准为 sda..sdf 六张表，共 142 个物理分区。
  *
  * 全部为只读探针，无任何写/挂载/格式化语义。
  */
@@ -21,10 +21,17 @@ object LivePartitionSource {
     data class ProcRow(val name: String, val sizeBytes: Long)
 
     /** 分区数据源：直接 proc → sysfs → root proc → fixture 回落。 */
-    enum class PartitionSource { Proc, Sysfs, RootProc, Fixture }
+    enum class PartitionSource { Proc, Sysfs, RootProc, RootGpt, Fixture }
 
     /** live 读失败诊断（fail 上屏用，如实计数不编造）。 */
-    data class LiveDiagnostic(val procRows: Int, val sysfsRows: Int, val byNameOk: Boolean)
+    data class LiveDiagnostic(
+        val procRows: Int,
+        val sysfsRows: Int,
+        val byNameOk: Boolean,
+        val blockDevices: Int = 0,
+        val gptTables: Int = 0,
+        val gptPartitions: Int = 0,
+    )
 
     /**
      * sda 分区名形态（sd + 盘字母 + 分区号 = sda1；实测名写死守卫）。
@@ -33,6 +40,12 @@ object LivePartitionSource {
      * 三通道（proc/sysfs/by-name）共用此常量，形态假设不再漂移。
      */
     val SDA_NAME_RE = Regex("^sd[a-z]\\d+$")
+
+    /** 物理整盘名（不含 sda1 这类分区）；同时覆盖常见 eMMC/NVMe 命名。 */
+    val PHYSICAL_DISK_NAME_RE = Regex("^(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)$")
+
+    /** by-name 指向的物理分区，captures 1=整盘、2=可选 p 前缀、3=分区号。 */
+    private val PARTITION_TARGET_RE = Regex("^(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)(p?)(\\d+)$")
 
     /** 纯函数：/proc/partitions 解析（major minor #blocks name；#blocks×1024=字节）。 */
     fun parseProcPartitions(text: String): List<ProcRow> {
@@ -93,17 +106,65 @@ object LivePartitionSource {
         return emptyList<ProcRow>() to PartitionSource.Fixture
     }
 
-    /** live 读失败诊断（三行上屏：proc 行数/sysfs 行数/by-name 在位）。 */
-    fun diagnose(): LiveDiagnostic =
-        LiveDiagnostic(procRows = sdaPartitions().size, sysfsRows = sysfsSdaPartitions().size, byNameOk = byNameMap() != null)
+    /** /sys/class/block 中的物理整盘；分区项名字带数字，不会混入。 */
+    fun physicalDiskNames(): List<String> = runCatching {
+        File("/sys/class/block").listFiles()
+            ?.map { it.name }
+            ?.filter { PHYSICAL_DISK_NAME_RE.matches(it) }
+            ?.sortedWith(compareBy<String> { it.takeWhile(Char::isLetter).length }.thenBy { it })
+            .orEmpty()
+    }.getOrDefault(emptyList())
 
-    /** by-name 枚举（无 root 可能失败→null=降级标注；目标名形态 sdaN，同 SDA_NAME_RE）。 */
-    fun byNameMap(): Map<String, String>? = runCatching {
-        File("/dev/block/by-name").listFiles()
-            ?.filter { it.isDirectory.not() }
-            ?.associate { it.name to (it.canonicalFile.name.takeIf { n -> n != it.name } ?: it.name) }
-            ?.filterValues { SDA_NAME_RE.matches(it) }
-    }.getOrNull()
+    /** live 读失败诊断（proc/sysfs/by-name 与全盘 GPT 计数）。 */
+    fun diagnose(
+        byName: Map<String, List<String>>? = byNameMap(),
+        tables: List<GptSummary> = emptyList(),
+    ): LiveDiagnostic = LiveDiagnostic(
+        procRows = sdaPartitions().size,
+        sysfsRows = sysfsSdaPartitions().size,
+        byNameOk = byName != null,
+        blockDevices = physicalDiskNames().size,
+        gptTables = tables.size,
+        gptPartitions = tables.sumOf { it.entries.size },
+    )
+
+    /** by-name 直接目录枚举 → 每张物理分区节点的全部别名。 */
+    fun byNameMap(): Map<String, List<String>>? {
+        val direct = runCatching {
+            File("/dev/block/by-name").listFiles()
+                ?.filter { it.isDirectory.not() }
+                ?.mapNotNull { node ->
+                    val target = runCatching { node.canonicalFile.name }.getOrNull()
+                    if (target != null && PARTITION_TARGET_RE.matches(target)) {
+                        target to node.name
+                    } else {
+                        null
+                    }
+                }
+                ?.groupBy({ it.first }, { it.second })
+                ?.mapValues { (_, names) -> names.sorted() }
+        }.getOrNull()
+        if (!direct.isNullOrEmpty()) return direct
+
+        return when (val result = RootExec.run(RootCommand.ListBlockByName)) {
+            is RootResult.Ok -> parseByNameListing(result.stdout).takeIf { it.isNotEmpty() }
+            else -> null
+        }
+    }
+
+    /** 纯函数：解析 `ls -l /dev/block/by-name`；返回 target(sde13) → aliases。 */
+    fun parseByNameListing(text: String): Map<String, List<String>> {
+        val link = Regex("^\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(\\S+)\\s+->\\s+/dev/block/([^\\s/]+)\\s*$")
+        return text.lineSequence().mapNotNull { line ->
+            link.matchEntire(line.trim())?.let { match ->
+                val alias = match.groupValues[1]
+                val target = match.groupValues[2]
+                if (PARTITION_TARGET_RE.matches(target)) target to alias else null
+            }
+        }.toList()
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, names) -> names.sorted() }
+    }
 
     data class GptEntry(
         val index: Int,
@@ -120,20 +181,43 @@ object LivePartitionSource {
         val totalEntries: Int,
         val freeTailText: String,
         val entries: List<GptEntry>,
-    )
+        val diskName: String = "sda",
+        val totalSectors: Long = 0L,
+        val sectorBytes: Long = 4096L,
+        val firstUsableSector: Long = 0L,
+        val lastUsableSector: Long = 0L,
+        val freeSectors: Long = 0L,
+    ) {
+        fun bytesOf(entry: GptEntry): Long =
+            (entry.endSector - entry.startSector + 1L).coerceAtLeast(0L) * sectorBytes
+    }
 
-    /** sgdisk --print 输出解析（行形态："15 84205340 84467483 1024 MiB EF00 esp"）。 */
-    fun parseSgdiskPrint(text: String): GptSummary? {
+    /**
+     * sgdisk --print 输出解析（六张表均走同一解析器）。
+     * 精确大小由起止扇区 × GPT 逻辑扇区实时计算，不采用显示值四舍五入后的文本。
+     */
+    fun parseSgdiskPrint(text: String, fallbackDiskName: String = "sda"): GptSummary? {
         val entries = mutableListOf<GptEntry>()
         var diskSizeText = "—"
         var sectorSizeText = "—"
         var freeTailText = "—"
-        text.lineSequence().forEach { line ->
+        var diskName = fallbackDiskName
+        var totalSectors = 0L
+        var sectorBytes = 4096L
+        var firstUsableSector = 0L
+        var lastUsableSector = 0L
+        var freeSectors = 0L
+        val diskLine = Regex("^Disk /dev/block/([^:]+):\\s+(\\d+)\\s+sectors,\\s+(.+)$")
+        val usableLine = Regex("^First usable sector is\\s+(\\d+),\\s+last usable sector is\\s+(\\d+)")
+        val freeLine = Regex("^Total free space is\\s+(\\d+)\\s+sectors\\s+\\((.+)\\)$")
+        text.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            val disk = diskLine.matchEntire(line)
             val row = Regex(
-                "^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+([\\d.]+)\\s+(KiB|MiB|GiB|TiB)\\s+([0-9A-Fa-f]{4})\\s+(.+?)\\s*$",
-            ).matchEntire(line)
-            if (row != null) {
-                entries += GptEntry(
+                "^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+([\\d.]+)\\s+(bytes|KiB|MiB|GiB|TiB)\\s+([0-9A-Fa-f]{4})\\s+(.+?)\\s*$",
+            ).matchEntire(rawLine)
+            when {
+                row != null -> entries += GptEntry(
                     row.groupValues[1].toInt(),
                     row.groupValues[2].toLong(),
                     row.groupValues[3].toLong(),
@@ -141,16 +225,52 @@ object LivePartitionSource {
                     row.groupValues[6].uppercase(),
                     row.groupValues[7],
                 )
-            } else if (line.startsWith("Disk /dev/")) {
-                diskSizeText = line.substringAfter(":", "").trim()
-            } else if (line.contains("Sector size")) {
-                sectorSizeText = line.substringAfter(":").trim()
-            } else if (line.startsWith("Total free space")) {
-                freeTailText = line.substringAfter("is").trim()
+                disk != null -> {
+                    diskName = disk.groupValues[1]
+                    totalSectors = disk.groupValues[2].toLong()
+                    diskSizeText = disk.groupValues[3].trim()
+                }
+                line.contains("Sector size") -> {
+                    sectorSizeText = line.substringAfter(":").trim()
+                    sectorBytes = Regex("\\d+").find(sectorSizeText)?.value?.toLongOrNull()
+                        ?.coerceAtLeast(512L) ?: 4096L
+                }
+                usableLine.containsMatchIn(line) -> {
+                    val m = usableLine.matchEntire(line)!!
+                    firstUsableSector = m.groupValues[1].toLong()
+                    lastUsableSector = m.groupValues[2].toLong()
+                }
+                freeLine.containsMatchIn(line) -> {
+                    val m = freeLine.matchEntire(line)!!
+                    freeSectors = m.groupValues[1].toLong()
+                    freeTailText = m.groupValues[1] + " sectors (" + m.groupValues[2].trim() + ")"
+                }
             }
         }
         return entries.takeIf { it.isNotEmpty() }?.let {
-            GptSummary(diskSizeText, sectorSizeText, it.size, freeTailText, it)
+            GptSummary(
+                diskSizeText = diskSizeText,
+                sectorSizeText = sectorSizeText,
+                totalEntries = it.size,
+                freeTailText = freeTailText,
+                entries = it,
+                diskName = diskName,
+                totalSectors = totalSectors,
+                sectorBytes = sectorBytes,
+                firstUsableSector = firstUsableSector,
+                lastUsableSector = lastUsableSector,
+                freeSectors = freeSectors,
+            )
         }
     }
+
+    /** 读取全部物理盘 GPT；单盘失败不吞掉其他五张表。 */
+    fun readAllGpt(disks: List<String> = physicalDiskNames()): List<GptSummary> =
+        disks.mapNotNull { disk ->
+            val path = "/dev/block/$disk"
+            when (val result = RootExec.run(RootCommand.SgdiskPrintDisk(path))) {
+                is RootResult.Ok -> parseSgdiskPrint(result.stdout, disk)
+                else -> null
+            }
+        }
 }

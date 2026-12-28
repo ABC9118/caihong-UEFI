@@ -67,11 +67,9 @@ fun ManageScreen() {
     fun gptReadback() {
         coroutineScope.launch {
             val count = withContext(Dispatchers.IO) {
-                when (val result = RootExec.run(RootCommand.SgdiskPrint)) {
-                    is RootResult.Ok ->
-                        LivePartitionSource.parseSgdiskPrint(result.stdout)?.entries?.size
-                    else -> null
-                }
+                LivePartitionSource.readAllGpt()
+                    .takeIf { it.isNotEmpty() }
+                    ?.sumOf { it.entries.size }
             }
             gptSummary = if (count == null) gptReadback else gptCountFmt.format(count)
         }

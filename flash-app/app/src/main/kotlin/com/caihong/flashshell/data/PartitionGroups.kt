@@ -23,6 +23,12 @@ object PartitionGroups {
     /** detail entry key（Partition#<分区号>；根归属 Partition=ShellApp Screen.Partition.name）。 */
     fun detailKeyOf(partitionIndex: Int): String = "Partition#$partitionIndex"
 
+    /** 跨磁盘唯一 key（如 Partition#sde13）；避免六张 GPT 表重复使用 1..N。 */
+    fun detailKeyOf(partitionId: String): String = "Partition#$partitionId"
+
+    fun partitionIdOf(detailKey: String): String? =
+        detailKey.substringAfter('#', "").takeIf { it.isNotBlank() }
+
     /** detail key→分区号（非法/缺失=null，调用方回落空态）。 */
     fun partitionIndexOf(detailKey: String): Int? =
         detailKey.substringAfter('#', "").toIntOrNull()

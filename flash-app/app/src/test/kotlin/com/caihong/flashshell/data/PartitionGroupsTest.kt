@@ -10,22 +10,20 @@ import org.junit.Test
 class PartitionGroupsTest {
 
     @Test
-    fun groupRows_fixtureSeventeenRows_fourGroupsInOrder() {
+    fun groupRows_fixtureSeventeenRows_areCalibratedThreeGroups() {
         val groups = PartitionGroups.groupRows(PartitionFixture.PARTITIONS)
         assertEquals(
             listOf(
                 HomeMath.PartitionTypeGroup.Esp,
                 HomeMath.PartitionTypeGroup.Windows,
                 HomeMath.PartitionTypeGroup.Android,
-                HomeMath.PartitionTypeGroup.Other,
             ),
             groups.map { it.group },
         )
-        // 组内 fixture 索引序保持；oem01-12 名称未核归 Other
+        // 真值校准后 1..12 是 Android/OEM 小分区，13/14 为 super/userdata。
         assertEquals(listOf(15), groups[0].rows.map { it.index })
         assertEquals(listOf(16, 17), groups[1].rows.map { it.index })
-        assertEquals(listOf(13, 14), groups[2].rows.map { it.index })
-        assertEquals((1..12).toList(), groups[3].rows.map { it.index })
+        assertEquals((1..14).toList(), groups[2].rows.map { it.index })
     }
 
     @Test

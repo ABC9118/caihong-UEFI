@@ -80,9 +80,9 @@ import kotlin.math.max
 
 @Composable
 fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit, onStartFlash: () -> Unit) {
-    val index = PartitionGroups.partitionIndexOf(entryKey)
-    if (index != null) {
-        PartitionDetailScreen(index, onStartFlash)
+    val partitionId = PartitionGroups.partitionIdOf(entryKey)
+    if (partitionId != null) {
+        PartitionDetailScreen(partitionId, onStartFlash)
     } else {
         PartitionListScreen(onNavigate, onStartFlash)
     }
@@ -97,7 +97,7 @@ private fun PartitionListScreen(
     val reading = rememberPartitionReading(refreshKey)
     val colors = LocalGlassColors.current
     val wide = LocalConfiguration.current.screenWidthDp >= 900
-    var selectedIndex by rememberSaveable { mutableIntStateOf(15) }
+    var selectedId by rememberSaveable { mutableStateOf("sda15") }
     var query by rememberSaveable { mutableStateOf("") }
 
     if (wide) {
@@ -125,8 +125,8 @@ private fun PartitionListScreen(
                         reading = reading,
                         query = query,
                         onQueryChange = { query = it },
-                        selectedIndex = selectedIndex,
-                        onSelect = { selectedIndex = it },
+                        selectedId = selectedId,
+                        onSelect = { selectedId = it },
                         onRefresh = { refreshKey++ },
                         onStartFlash = onStartFlash,
                     )
@@ -149,8 +149,8 @@ private fun PartitionWorkspace(
     reading: PartitionReading,
     query: String,
     onQueryChange: (String) -> Unit,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
+    selectedId: String,
+    onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onStartFlash: () -> Unit,
 ) {
@@ -160,7 +160,7 @@ private fun PartitionWorkspace(
     val estimatedListHeight = (
         112 +
             filtered.size * 34 +
-            filtered.sumOf { it.rows.size } * 62
+            filtered.sumOf { it.rows.size } * 86
         ).dp
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -181,13 +181,13 @@ private fun PartitionWorkspace(
                 reading = reading,
                 query = query,
                 onQueryChange = onQueryChange,
-                selectedIndex = selectedIndex,
+                selectedId = selectedId,
                 onSelect = onSelect,
                 modifier = Modifier.weight(0.48f).fillMaxHeight(),
             )
             PartitionDetailCard(
                 reading = reading,
-                index = selectedIndex,
+                partitionId = selectedId,
                 onStartFlash = onStartFlash,
                 fillHeight = true,
                 modifier = Modifier.weight(0.52f).fillMaxHeight(),
@@ -230,7 +230,7 @@ private fun PartitionRailPanel(
                     Text(
                         text = stringResource(
                             R.string.partition_rail_meta,
-                            PartitionMath.formatGiB(reading.diskTotalBytes),
+                            PartitionMath.formatGiB(reading.disks.sumOf { it.totalBytes }),
                             reading.alignedRows.size,
                         ),
                         style = GlasmioTheme.typography.bodySmall,
@@ -357,8 +357,8 @@ private fun PartitionPicker(
     reading: PartitionReading,
     query: String,
     onQueryChange: (String) -> Unit,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
+    selectedId: String,
+    onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
@@ -414,8 +414,8 @@ private fun PartitionPicker(
                         for (row in group.rows) {
                             PartitionListRow(
                                 row = row,
-                                selected = row.index == selectedIndex,
-                                onClick = { onSelect(row.index) },
+                                selected = row.id == selectedId,
+                                onClick = { onSelect(row.id) },
                             )
                         }
                     }
@@ -488,6 +488,16 @@ private fun PartitionListRow(
 ) {
     val colors = LocalGlassColors.current
     val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+    val meaning = com.caihong.flashshell.data.PartitionCatalog.meaning(
+        row.name,
+        row.aliases,
+        row.typeCode,
+    )
+    val typeLabel = com.caihong.flashshell.data.PartitionCatalog.typeLabel(
+        row.name,
+        row.aliases,
+        row.typeCode,
+    )
     Row(
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
@@ -508,7 +518,7 @@ private fun PartitionListRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = row.name,
+                text = "${row.id} · ${row.name}",
                 style = GlasmioTheme.typography.bodyMedium,
                 color = colors.content,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -516,16 +526,25 @@ private fun PartitionListRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${atlasRoleLabel(role)} · ${row.typeCode}",
+                text = "$typeLabel · ${row.typeCode}",
                 style = GlasmioTheme.typography.labelMedium,
                 color = colors.secondaryContent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            row.note?.let { note ->
+                Text(
+                    text = note,
+                    style = GlasmioTheme.typography.labelSmall,
+                    color = colors.secondaryContent.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            text = PartitionMath.formatGiB(row.sizeBytes),
+            text = PartitionMath.formatSize(row.sizeBytes),
             style = GlasmioTheme.typography.bodySmall.copy(
                 fontFamily = FontFamily.Monospace,
                 fontFeatureSettings = "tnum",
@@ -575,23 +594,29 @@ private fun PartitionNoMatches(
 @Composable
 private fun PartitionDetailCard(
     reading: PartitionReading,
-    index: Int,
+    partitionId: String,
     onStartFlash: () -> Unit,
     fillHeight: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
-    val row = reading.alignedRows.firstOrNull { it.index == index }
+    val row = reading.alignedRows.firstOrNull { it.id == partitionId }
     if (row == null) {
         GlasmioCard(modifier) {
             PartitionEmpty(colors.content, Modifier.fillMaxSize())
         }
         return
     }
-    val gpt = reading.gptSummary?.entries?.firstOrNull { it.index == index }
+    val diskReading = reading.disks.firstOrNull { it.diskName == row.disk }
+    val gpt = diskReading?.gpt?.entries?.firstOrNull { it.index == row.partitionNumber }
     val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
-    val fraction = HomeMath.fraction(row.sizeBytes, reading.diskTotalBytes)
+    val fraction = HomeMath.fraction(row.sizeBytes, diskReading?.totalBytes ?: reading.diskTotalBytes)
     val roleLabel = atlasRoleLabel(role)
+    val meaning = com.caihong.flashshell.data.PartitionCatalog.meaning(
+        row.name,
+        row.aliases,
+        row.typeCode,
+    )
 
     GlasmioCard(modifier) {
         Column(
@@ -616,14 +641,14 @@ private fun PartitionDetailCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "$roleLabel · ${row.typeCode}",
+                        text = "${meaning.typeLabel} · ${row.typeCode}",
                         style = GlasmioTheme.typography.bodySmall,
                         color = colors.secondaryContent,
                         maxLines = 1,
                     )
                 }
                 Text(
-                    text = "#${row.index}",
+                    text = "#${row.partitionNumber}",
                     style = GlasmioTheme.typography.titleMedium.copy(
                         fontFamily = FontFamily.Monospace,
                     ),
@@ -635,7 +660,7 @@ private fun PartitionDetailCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = PartitionMath.formatGiB(row.sizeBytes),
+                    text = PartitionMath.formatSize(row.sizeBytes),
                     style = GlasmioTheme.typography.headlineLarge.copy(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
@@ -652,6 +677,31 @@ private fun PartitionDetailCard(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
                 Spacer(Modifier.height(8.dp))
                 GlassReadoutRow(
+                    "物理位置",
+                    "${row.disk} · 分区 #${row.partitionNumber}",
+                    colors,
+                )
+                GlassReadoutRow(
+                    "GPT 名称",
+                    row.name,
+                    colors,
+                )
+                GlassReadoutRow(
+                    "by-name 别名",
+                    row.aliases.joinToString().ifBlank { row.byName ?: "—" },
+                    colors,
+                )
+                GlassReadoutRow(
+                    "分区类型",
+                    "${meaning.typeLabel}（${row.typeCode}）",
+                    colors,
+                )
+                GlassReadoutRow(
+                    "用途",
+                    meaning.description,
+                    colors,
+                )
+                GlassReadoutRow(
                     stringResource(R.string.partition_detail_fraction),
                     "${(fraction * 100f).toInt()}%",
                     colors,
@@ -662,8 +712,8 @@ private fun PartitionDetailCard(
                     colors,
                 )
                 GlassReadoutRow(
-                    stringResource(R.string.label_type_code),
-                    row.typeCode,
+                    "精确大小",
+                    "${row.sizeBytes} B",
                     colors,
                 )
                 GlassReadoutRow(
@@ -677,12 +727,14 @@ private fun PartitionDetailCard(
                     colors,
                 )
                 GlassReadoutRow(
+                    "起始字节偏移",
+                    gpt?.let { "${it.startSector * (diskReading?.sectorBytes ?: 4096L)} B" } ?: "—",
+                    colors,
+                )
+                GlassReadoutRow(
                     stringResource(R.string.partition_geometry_source),
-                    if (gpt != null) {
-                        stringResource(R.string.partition_gpt_root)
-                    } else {
-                        stringResource(R.string.partition_gpt_fixture)
-                    },
+                    if (gpt != null) stringResource(R.string.partition_gpt_root)
+                    else stringResource(R.string.partition_gpt_fixture),
                     colors,
                 )
             }
@@ -711,13 +763,13 @@ private fun PartitionDetailCard(
 }
 
 @Composable
-private fun PartitionDetailScreen(index: Int, onStartFlash: () -> Unit) {
+private fun PartitionDetailScreen(partitionId: String, onStartFlash: () -> Unit) {
     val reading = rememberPartitionReading(0)
-    val row = reading?.alignedRows?.firstOrNull { it.index == index }
+    val row = reading?.alignedRows?.firstOrNull { it.id == partitionId }
     val role = row?.let { HomeMath.partRole(it.byName, it.name, it.typeCode) }
     val roleLabel = atlasRoleLabel(role)
     val subtitle = if (row != null) {
-        "$roleLabel · ${PartitionMath.formatGiB(row.sizeBytes)}"
+        "${row.id} · $roleLabel · ${PartitionMath.formatSize(row.sizeBytes)}"
     } else {
         null
     }
@@ -731,7 +783,7 @@ private fun PartitionDetailScreen(index: Int, onStartFlash: () -> Unit) {
             else -> item {
                 PartitionDetailCard(
                     reading = reading,
-                    index = index,
+                    partitionId = partitionId,
                     onStartFlash = onStartFlash,
                     fillHeight = false,
                     modifier = Modifier.fillMaxWidth(),
@@ -747,7 +799,7 @@ private fun PartitionCompactCatalog(
     query: String,
     onQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
-    onOpenPartition: (Int) -> Unit,
+    onOpenPartition: (String) -> Unit,
 ) {
     val filtered = if (reading != null) {
         remember(reading.groups, query) { filterGroups(reading.groups, query) }
@@ -810,7 +862,7 @@ private fun PartitionCompactCatalog(
                                 PartitionCompactRow(
                                     row = row,
                                     showTopSeparator = i > 0,
-                                    onClick = { onOpenPartition(row.index) },
+                                    onClick = { onOpenPartition(row.id) },
                                 )
                             }
                         }
@@ -829,6 +881,11 @@ private fun PartitionCompactRow(
 ) {
     val colors = LocalGlassColors.current
     val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+    val meaning = com.caihong.flashshell.data.PartitionCatalog.meaning(
+        row.name,
+        row.aliases,
+        row.typeCode,
+    )
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp),
     ) {
@@ -847,21 +904,28 @@ private fun PartitionCompactRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = row.name,
+                    text = "${row.id} · ${row.name}",
                     style = GlasmioTheme.typography.bodyLarge,
                     color = colors.content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${atlasRoleLabel(role)} · ${row.typeCode}",
+                    text = "${meaning.typeLabel} · ${row.typeCode}",
                     style = GlasmioTheme.typography.bodySmall,
                     color = colors.secondaryContent,
                     maxLines = 1,
                 )
+                Text(
+                    text = meaning.description,
+                    style = GlasmioTheme.typography.labelSmall,
+                    color = colors.secondaryContent.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Text(
-                text = PartitionMath.formatGiB(row.sizeBytes),
+                text = PartitionMath.formatSize(row.sizeBytes),
                 style = GlasmioTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     fontFeatureSettings = "tnum",
@@ -881,9 +945,18 @@ private fun filterGroups(
     return groups.mapNotNull { group ->
         val rows = group.rows.filter { row ->
             val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+            val meaning = com.caihong.flashshell.data.PartitionCatalog.meaning(
+                row.name,
+                row.aliases,
+                row.typeCode,
+            )
             row.name.lowercase().contains(needle) ||
                 row.byName.orEmpty().lowercase().contains(needle) ||
+                row.aliases.any { it.lowercase().contains(needle) } ||
+                row.disk.lowercase().contains(needle) ||
                 row.typeCode.lowercase().contains(needle) ||
+                meaning.typeLabel.lowercase().contains(needle) ||
+                meaning.description.lowercase().contains(needle) ||
                 role.name.lowercase().contains(needle)
         }
         if (rows.isEmpty()) null else group.copy(rows = rows)

@@ -21,6 +21,19 @@ class HomeMathTest {
     }
 
     @Test
+    fun knownFirmwareName_winsOverLegacy0700CodeMismatch() {
+        // 真机 sde41 是 modem_b，但 GPT code 被厂商标成 0700；不能误判成 Windows。
+        assertEquals(
+            HomeMath.PartitionTypeGroup.Android,
+            HomeMath.typeGroup("modem_b", "modem_b", "0700"),
+        )
+        assertEquals(
+            PartRole.AndroidSmall,
+            HomeMath.partRole("modem_b", "modem_b", "0700"),
+        )
+    }
+
+    @Test
     fun typeGroup_android_family() {
         assertEquals(HomeMath.PartitionTypeGroup.Android, HomeMath.typeGroup("super", "super", "FFFF"))
         assertEquals(HomeMath.PartitionTypeGroup.Android, HomeMath.typeGroup("userdata", "userdata", "A03A"))
