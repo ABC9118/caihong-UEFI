@@ -13,16 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -32,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,8 +49,6 @@ import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.partition.PartitionScreen
 import com.caihong.flashshell.ui.settings.SettingsScreen
-import com.caihong.flashshell.ui.shell.GlassTabBar
-import com.caihong.flashshell.ui.shell.GlassTabBarTopSlot
 import com.caihong.flashshell.ui.shell.RootGate
 import com.caihong.flashshell.ui.shell.ShellSidebar
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
@@ -78,10 +74,13 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosPredictivePopTransitionS
 import io.github.neoruaa.glasmio.scaffold.navigation.iosPopTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
 /**
- * 平板壳（v0.2 批 BC 形态：nav3 场景模型+自绘胶囊 tab bar 顶/底两落位+侧栏切换贯通）。
+ * 平板壳（v0.2 批 BC 形态：nav3 场景模型+上游 GlasmioNavigationBar 顶/底两落位+侧栏切换贯通）。
  *
  * 导航=GlasmioAdaptiveNavigationScaffold 全自适应（D6）+nav3 场景模型（sample 范式裁剪）：
  * 每根 tab 独立 SnapshotStateList 栈+entry key 持久化；根 tab 切换=Tab fade；detail push
@@ -90,12 +89,13 @@ import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
  * header（detail 形态 leading=自绘返回动作；根 tab 形态标题空——页内 PinnedListPage 大标题
  * 承担，去双标题；scrollState 联动注册表化随批 CD 精修）。
  *
- * tab bar=自绘 GlassTabBar（顶 TopTabs/底 BottomBar 两落位，首位 sidebar-toggle 槽接
- * GlasmioAdaptiveNavigationState.toggleSidebar——横屏侧栏+顶栏共存随时切换纪律；GlasmioTabBar
- * 上游 symbol=SfSymbol SfIcon 链 R12 规避）；content 顶 padding 消费（topBar 72dp 让位）。
+ * tab bar=GlasmioNavigationBar 上游原生（顶 TopTabs/底 BottomBar 两落位，GlasmioTabItem+
+ * SfSymbol 五目的地；onExpand=内置汉堡槽接 toggleSidebar——横屏侧栏+顶栏共存随时切换纪律；
+ * 按住液态玻璃切换/indicator 滑动=上游原生）；content 顶 padding 消费（topBar 72dp 让位）。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
- * 图标=material 向量直接渲染（D2-B；SfIcon 链 stripped assets 首帧崩规避 R12）。
+ * 图标=SfSymbol 上游原生（BC 上游化：完整 glasmio-icons 中央原版件恢复，SfIcon 链原生工作；
+ * 仅 detail header leading 返回键保留自绘 material 向量——GlasmioHeaderAction content lambda 自控）。
  */
 @Composable
 fun ShellApp() {
@@ -108,6 +108,14 @@ fun ShellApp() {
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = true)
     val navigationLayout = glasmioNavigationLayout()
     val barStyle = glasmioNavigationBarStyle()
+    val compactProgress = remember { mutableFloatStateOf(0f) }
+    // tabItems 组装用 for 语句（ShellApp @Composable 体内）——screen.label() 是
+    // @Composable(stringResource)，map/buildList 等 inline 高阶 lambda 不继承
+    // Composable 上下文，其内直接调 @Composable 函数会挂编译门。
+    val tabItems = mutableListOf<GlasmioTabItem<String>>()
+    for (screen in Screen.entries) {
+        tabItems.add(GlasmioTabItem(screen.name, screen.label(), screen.sfSymbol))
+    }
 
     val topLevelKeys = rememberSaveable(
         saver = listSaver<Map<String, String>, String>(
@@ -225,23 +233,38 @@ fun ShellApp() {
                                     },
                                 )
                             },
+                            // 顶/底导航=GlasmioNavigationBar 原生（GlasmioTabItem+SfSymbol——
+                            // 完整 glasmio-icons 中央原版件恢复后 SfIcon 链原生工作；按住液态
+                            // 玻璃切换/indicator 滑动/玻璃胶囊=上游原生，自绘 GlassTabBar 退役）
                             topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
                                 { availableWidth ->
-                                    GlassTabBarTopSlot(
-                                        selectedRoot,
-                                        ::selectTab,
-                                        availableWidth,
-                                        onToggleSidebar = { adaptiveNavigation.toggleSidebar() },
-                                    )
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                        GlasmioNavigationBar(
+                                            items = tabItems,
+                                            selectedKey = selectedRoot,
+                                            onSelected = ::selectTab,
+                                            onReselect = ::selectTab,
+                                            onExpand = { adaptiveNavigation.toggleSidebar() },
+                                            compactProgress = compactProgress,
+                                            compactSize = 44.dp,
+                                            style = GlasmioNavigationBarStyle.Horizontal,
+                                            modifier = Modifier.widthIn(max = availableWidth.coerceAtMost(760.dp)),
+                                        )
+                                    }
                                 }
                             } else null,
                             bottomBar = {
                                 if (navigationLayout == GlasmioNavigationLayout.BottomBar) {
-                                    GlassTabBar(
-                                        selectedRoot,
-                                        ::selectTab,
-                                        horizontal = barStyle == GlasmioNavigationBarStyle.Horizontal,
-                                        onToggleSidebar = { adaptiveNavigation.toggleSidebar() },
+                                    GlasmioNavigationBar(
+                                        items = tabItems,
+                                        selectedKey = selectedRoot,
+                                        onSelected = ::selectTab,
+                                        onReselect = ::selectTab,
+                                        onExpand = { adaptiveNavigation.toggleSidebar() },
+                                        compactProgress = compactProgress,
+                                        compactSize = 44.dp,
+                                        style = GlasmioNavigationBarStyle.Portrait,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                                     )
                                 }
                             },
@@ -288,13 +311,13 @@ fun ShellApp() {
     }
 }
 
-/** 五目的地（批 B 起逐屏迁移内容；数据/引擎层零动）。图标=material 向量直接渲染（D2-B）。 */
-enum class Screen(val icon: ImageVector) {
-    Home(Icons.Default.Home),
-    Partition(Icons.Default.Layers),
-    Flash(Icons.Default.Download),
-    Manage(Icons.Default.Build),
-    Settings(Icons.Default.Settings);
+/** 五目的地（批 B 起逐屏迁移内容；数据/引擎层零动）。导航符号=SfSymbol 上游原生（BC 上游化）。 */
+enum class Screen(val sfSymbol: SfSymbol) {
+    Home(SfSymbol.House),
+    Partition(SfSymbol.Layers),
+    Flash(SfSymbol.Download),
+    Manage(SfSymbol.Ellipsis),
+    Settings(SfSymbol.Gearshape);
 
     @Composable
     fun label(): String = when (this) {

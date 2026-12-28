@@ -67,14 +67,12 @@ dependencies {
     // 不再钉 1.11.1（批 1 钉是为对齐 coui 编译基线，coui 已撤）。
     implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7")
     implementation("io.github.neoruaa.glasmio:glasmio-preference:0.1.7")
-    // D2-B 修正（批 A 真机闪退根因）：上游 0.1.7 打包缺陷——scaffold 7 类+ui 21 类
-    // 字节码引用 SfIcon/GlasmioIconResolver（icons 模块类），但两 .module 依赖面漏列
-    // glasmio-icons、AAR 也未重定位该类 → 消费者运行期首帧 NoClassDefFoundError
-    // （壳首帧 AdaptiveNavigationScaffold→GlassBottomBar/Sidebar→SfIcon 命中）。
-    // 处置=消费本地 stripped glasmio-icons（repo/ 首位同坐标本地件）：仅 23 个类
-    // （0.24MB），SF Symbols 几何 assets（70MB 级 sfc）与 Apple 美术品 res 全剔；
-    // 默认 MaterialGlasmioIconResolver 以 material-icons-extended 向量兜底渲染符号名
-    // （上游注释：无需捆绑字体即可解析符号名）——正合 D2-B 精神，批 B 换我方自有向量 resolver。
+    // glasmio-icons（批 BC 上游化）：批 A 曾消费本地 stripped 件（23 类 0.24MB，sfc
+    // 几何 assets 70MB 级全剔）规避 SfIcon 链首帧崩；BC 用户裁定「凡能用 glasmio
+    // 控件的就用 glasmio 控件」——stripped 本地件已 git rm，同坐标解析回中央原版
+    // 完整件，SfSymbol 原生面（GlasmioNavigationBar/GlasmioSidebarRow 的 symbol
+    // 渲染）自此原生工作；体积口径放宽（用户 2026-12-27「先不强求 30MB」——workflow
+    // size audit 步为信息性 du -m 无 fail-fast 阈值，release 增大不挂 CI）。
     implementation("io.github.neoruaa.glasmio:glasmio-icons:0.1.7")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
 
@@ -83,10 +81,11 @@ dependencies {
     // 导出 1.4.0），宿主同线保留。window-size-class 不再显式钉（coui 时代为补
     // JB 排除剪刀差；Glasmio 纯 androidx 系无此问题，随 material3 传递解析）。
     implementation("androidx.compose.material3:material3:1.4.0")
-    // 批 B1 实证：上游 stripped glasmio-icons 的 .module 把 material-icons-extended 声明为
-    // runtime-only（api 面未列）——consumer 编译 classpath 不可见，其 MaterialGlasmioIconResolver
-    // 字节码引用的 Icons.Default.* 对我方源码不可解析。显式声明补编译面（版本随 compose-bom
-    // 2026.09.00 仲裁）。
+    // icons 渲染链口径：GlasmioNavigationBar/GlasmioSidebarRow 的 symbol=SfSymbol→SfIcon→
+    // MaterialGlasmioIconResolver→material-icons-extended 向量兜底（默认 resolver 无需捆绑
+    // 字体资产即可解析符号名）。icons 件 .module 对 material-icons-extended 的依赖面口径不
+    // 显式稳定（stripped 件时代实证 runtime-only；中央原版件同风险未核）——consumer 编译
+    // classpath 显式补齐（版本随 compose-bom 2026.09.00 仲裁）。
     implementation("androidx.compose.material:material-icons-extended")
 
     testImplementation("junit:junit:4.13.2")
