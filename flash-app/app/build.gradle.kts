@@ -33,18 +33,6 @@ android {
         versionName = "0.2"
     }
 
-    packaging {
-        resources {
-            // 体积口径（用户 2026-12-28 裁定 30-40MB）：glasmio-icons 中央完整件携带
-            // ~76MB SF Symbols 几何 sfc assets（assets/glasmio/sfcompose/*.sfc×73，
-            // AAR 71.4MB 中绝大部分）——默认 MaterialGlasmioIconResolver 走
-            // material-icons-extended 向量兜底渲染符号名，运行时无路径读 sfc——打包
-            // 排除（类链完整保留，上游控件效果不变）。体积回落以 CI size audit 步
-            // du 审计实证（批 A stripped 时代 debug 19.93MB 口径+五屏内容增量）。
-            excludes += "assets/glasmio/sfcompose/**"
-        }
-    }
-
     buildTypes {
         release {
             // 30MB 口径（用户裁定）：R8 全树剪枝 + 资源收缩。debug 诊断件为未优化
@@ -79,12 +67,12 @@ dependencies {
     // 不再钉 1.11.1（批 1 钉是为对齐 coui 编译基线，coui 已撤）。
     implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7")
     implementation("io.github.neoruaa.glasmio:glasmio-preference:0.1.7")
-    // glasmio-icons（批 BC 上游化）：批 A 曾消费本地 stripped 件（23 类 0.24MB，sfc
-    // 几何 assets 70MB 级全剔）规避 SfIcon 链首帧崩；BC 用户裁定「凡能用 glasmio
-    // 控件的就用 glasmio 控件」——stripped 本地件已 git rm，同坐标解析回中央原版
-    // 完整件，SfSymbol 原生面（GlasmioNavigationBar/GlasmioSidebarRow 的 symbol
-    // 渲染）自此原生工作；体积口径放宽（用户 2026-12-27「先不强求 30MB」——workflow
-    // size audit 步为信息性 du -m 无 fail-fast 阈值，release 增大不挂 CI）。
+    // glasmio-icons（fixup13 体积专项）：回消费本地 repo stripped 件 0.1.7（AAR
+    // 0.24MB——剔 73 个 sfc 几何 assets（~76MB 未压缩）+4 个 listening/adaptive_audio
+    // png，保留全部类：SfIcon/SfSymbol/resolver 链完整；默认 MaterialGlasmioIconResolver
+    // 走 material-icons-extended 向量兜底渲染符号名，运行时无路径读 sfc）。中央完整件
+    // 71.4MB 随包致 debug 143MB 的根因解除；体积交付口径=release 件（workflow 双
+    // artifact 上传，debug 件保留诊断面）。
     implementation("io.github.neoruaa.glasmio:glasmio-icons:0.1.7")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
 

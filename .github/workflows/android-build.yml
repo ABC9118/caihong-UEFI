@@ -278,3 +278,12 @@ jobs:
           name: caihong-app-shell-debug
           path: flash-app/app/build/outputs/apk/debug/*.apk
           retention-days: 14
+
+      # fixup13 体积专项：交付口径=release 件（R8 全树剪枝+资源收缩+arm64 单 ABI——
+      # debug 件未 minify，dex 73MB 主体无法达 30-40MB 裁定；release 复用入库 debug
+      # keystore 签名=持久签名覆盖安装不重授权）。debug 件保留作诊断面。
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caihong-app-shell-release
+          path: flash-app/app/build/outputs/apk/release/*.apk
+          retention-days: 14

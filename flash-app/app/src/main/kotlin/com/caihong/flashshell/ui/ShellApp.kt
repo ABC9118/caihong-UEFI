@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -33,6 +35,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +77,9 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosPredictivePopTransitionS
 import io.github.neoruaa.glasmio.scaffold.navigation.iosPopTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
+import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
@@ -90,9 +96,11 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
  * header（detail 形态 leading=自绘返回动作；根 tab 形态标题空——页内 PinnedListPage 大标题
  * 承担，去双标题；scrollState 联动注册表化随批 CD 精修）。
  *
- * tab bar=GlasmioNavigationBar 上游原生（顶 TopTabs/底 BottomBar 两落位，GlasmioTabItem+
- * SfSymbol 五目的地；onExpand=内置汉堡槽接 toggleSidebar——横屏侧栏+顶栏共存随时切换纪律；
- * 按住液态玻璃切换/indicator 滑动=上游原生）；content 顶 padding 消费（topBar 72dp 让位）。
+ * tab bar=上游原生两落位：顶=GlasmioTabBar（GlasmioTabItem+SfSymbol 五目的地+首位
+ * onSidebarToggle 汉堡槽接 toggleSidebar——Automatic 态 morph 展开侧栏的唯一触发源；
+ * 尾随 search 项=上游结构强制，CD 批 header search 接面）+底=GlasmioNavigationBar
+ * （Portrait；onExpand=bar compact 展开语义）；按住液态玻璃切换/indicator 滑动=上游
+ * 原生）；content 顶 padding 消费（topBar 72dp 让位）。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
  * 图标=SfSymbol 上游原生（BC 上游化：完整 glasmio-icons 中央原版件恢复，SfIcon 链原生工作；
@@ -208,7 +216,8 @@ fun ShellApp() {
             sampledColor = LocalGlassColors.current.groupedBackground,
             modifier = Modifier.fillMaxSize(),
         ) {
-            RootGate {
+            GlasmioIconProvider(resolver = ShellIconResolver) {
+                RootGate {
                 Box(
                     Modifier.fillMaxSize()
                         .background(LocalGlassColors.current.groupedBackground),
@@ -319,7 +328,22 @@ fun ShellApp() {
                     }
                 }
             }
+            }
         }
+    }
+}
+
+/**
+ * 壳级图标 resolver（fixup13 体积专项配套）：上游 MaterialGlasmioIconResolver 映射表
+ * 未覆盖 sidebar.*（GlasmioTabBar 首位汉堡槽）与 download（部署 tab）——落 else=
+ * Widgets 四格块观感不符；补两映射（sidebar.*→Menu、download→Download），其余符号
+ * 委托上游 Material 兜底。stripped icons 件无 sfc 几何，全链走向量兜底口径不变。
+ */
+private object ShellIconResolver : GlasmioIconResolver {
+    override fun resolve(systemName: String): ImageVector = when {
+        systemName == "sidebar.left" || systemName.startsWith("sidebar.") -> Icons.Default.Menu
+        systemName.startsWith("download") -> Icons.Default.Download
+        else -> MaterialGlasmioIconResolver.resolve(systemName)
     }
 }
 
