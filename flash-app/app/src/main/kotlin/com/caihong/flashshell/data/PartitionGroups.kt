@@ -57,6 +57,8 @@ object PartitionGroups {
                     entry.startSector,
                     entry.endSector,
                     HomeMath.typeGroup(row.byName, row.name, row.typeCode),
+                    partitionIndex = row.index,
+                    role = HomeMath.partRole(row.byName, row.name, row.typeCode),
                 )
             }
             val lastEnd = gptEntries.maxOfOrNull { it.endSector } ?: (firstUsable - 1L)
@@ -72,6 +74,8 @@ object PartitionGroups {
                     cursor(segments, firstUsable),
                     cursor(segments, firstUsable) + width - 1L,
                     HomeMath.typeGroup(row.byName, row.name, row.typeCode),
+                    partitionIndex = row.index,
+                    role = HomeMath.partRole(row.byName, row.name, row.typeCode),
                 )
             }
             val lastEnd = segments.maxOfOrNull { it.endSector } ?: (firstUsable - 1L)
@@ -88,5 +92,7 @@ object PartitionGroups {
         val endSector: Long,
         /** null=空闲段（灰）；非 null=类型组色。 */
         val group: HomeMath.PartitionTypeGroup?,
+        val partitionIndex: Int? = null,
+        val role: PartRole? = null,
     )
 }

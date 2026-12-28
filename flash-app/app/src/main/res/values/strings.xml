@@ -74,6 +74,7 @@
 
     <!-- partition -->
     <string name="partition_title">Partition table</string>
+    <string name="partition_subtitle">Live disk layout and readable partition details</string>
     <string name="search_hint">Search partitions</string>
     <string name="search_cancel">Cancel</string>
     <string name="partition_empty_title">No partition matches</string>
@@ -89,13 +90,20 @@
     <string name="partition_live_ok">Live /proc/partitions read OK; rows match fixture.</string>
     <string name="partition_live_sysfs">Live /sys/block/sda read OK (secondary channel).</string>
     <string name="partition_live_fallback">Live read failed; showing fixture (measured sizes).</string>
+    <string name="partition_live_failed">Live read failed</string>
+    <string name="partition_live_sizes">Sizes read live from the device</string>
+    <string name="partition_retry">Retry live read</string>
     <string name="partition_diag">channel %1$s · proc rows %2$d · sysfs rows %3$d · by-name %4$s</string>
     <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>
 
     <!-- partition page (batch BC) + common back action -->
     <string name="nav_back">Back</string>
     <string name="partition_overview">Overview</string>
+    <string name="partition_rail_title">Disk layout</string>
+    <string name="partition_rail_meta">%1$s · %2$d partitions</string>
+    <string name="partition_selector">Partitions</string>
     <string name="partition_loading">Reading partition table…</string>
+    <string name="partition_size_caption">Partition size</string>
     <string name="partition_gpt_basis">GPT basis</string>
     <string name="partition_gpt_root">root sgdisk --print</string>
     <string name="partition_gpt_fixture">fixture geometry (labeled)</string>
@@ -105,8 +113,10 @@
     <string name="partition_detail_fraction">Of disk</string>
     <string name="partition_detail_sectors">Start–end sectors</string>
     <string name="partition_detail_sector_count">Sector count</string>
+    <string name="partition_geometry_source">Geometry source</string>
     <string name="partition_flash_image">Flash image</string>
     <string name="partition_backup_image">Backup image</string>
+    <string name="partition_backup_soon">Backup · Coming soon</string>
 
     <!-- flash wizard -->
     <string name="flash_title">Deploy</string>
@@ -149,32 +159,54 @@
 
     <!-- manage -->
     <string name="manage_title">Manage</string>
+    <string name="manage_subtitle">Run device checks and manage available tools</string>
     <string name="tab_probe">Probes</string>
     <string name="tab_ops">Actions</string>
     <string name="manage_group_android">Android ops</string>
     <string name="manage_group_windows">Windows ops</string>
+    <string name="manage_available">Available now</string>
+    <string name="manage_reference">Read-only &amp; upcoming</string>
+    <string name="manage_run">Run</string>
+    <string name="manage_ok">OK</string>
+    <string name="manage_review">Review</string>
+    <string name="manage_read_only">Read only</string>
+    <string name="manage_coming_soon">Coming soon</string>
+    <string name="manage_root_title">Root access</string>
+    <string name="manage_root_summary">Run a manual su check and inspect the result</string>
+    <string name="manage_gpt_title">GPT details</string>
+    <string name="manage_gpt_summary">Read the partition table with sgdisk</string>
+    <string name="manage_uefi_title">UEFI boot entries</string>
+    <string name="manage_uefi_summary">Inspect firmware boot entries without writing variables</string>
+    <string name="manage_gpt_backup_summary_short">Backup and restore tools are not wired in this build</string>
     <string name="manage_gpt_backup">GPT backup guide</string>
     <string name="manage_gpt_backup_summary">Backup before any carve: gptwrite --backup (primary + backup table, 2 × 10 MiB) → verify sha256 → adb pull to PC. Restore = gptwrite --restore (root). v0.2 = read-only guide; execution ships with the flash channel.</string>
     <string name="manage_mirror_test">Mirror latency test</string>
     <string name="manage_mirror_test_btn">Test</string>
     <string name="mirror_results_count">%1$d endpoints tested</string>
     <string name="manage_ntfs_fix">Repair NTFS (ntfsfix)</string>
+    <string name="manage_ntfs_title">NTFS recovery</string>
+    <string name="manage_ntfs_summary_short">Repair checks are unavailable in this build</string>
     <string name="manage_ntfs_done">ntfsfix queued (mock)</string>
     <string name="manage_9008">9008 / EDL recovery</string>
+    <string name="manage_9008_summary_short">Firmware download mode guidance is not available yet</string>
     <string name="manage_uefi_items">UEFI boot entries</string>
     <string name="manage_uefi_readonly">Read-only in v1 (no UEFI variable runtime on device; uefivarstore 0.5 MiB).</string>
     <string name="ntfs_statement">ntfsfix on a dirty volume is a recovery action, not a repair guarantee. Back up first.</string>
 
     <!-- settings -->
     <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Download, interface and app information</string>
     <string name="group_download">Download</string>
     <string name="group_interface">Interface</string>
     <string name="group_about">About</string>
     <string name="pref_mirror_mode">Default channel</string>
     <string name="pref_mirrors">Mirror list</string>
+    <string name="pref_mirror_test_title">Mirror latency</string>
+    <string name="pref_mirror_test_summary">Measure connection time to GitHub</string>
+    <string name="pref_mirror_test_action">Test</string>
     <string name="pref_autospeed">Auto speed test</string>
     <string name="pref_screen_on">Keep screen on while flashing</string>
-    <string name="pref_screen_on_summary">Framework-period local toggle; persistence ships with the wizard settings surface (batch CD).</string>
+    <string name="pref_screen_on_summary">Keep the display awake across the app</string>
     <string name="settings_effect_note">Liquid glass by Glasmio native pipeline (shader-based, no third-party blur). HDR refraction effects not migrated (D7).</string>
     <string name="pref_theme_mode">Theme</string>
     <string name="pref_dark_style">Dark style</string>
@@ -182,6 +214,7 @@
     <string name="pref_effect_layer">Effect layer</string>
     <string name="effect_layer_note">Material blur (coui-blur) needs API 33+ runtime shaders; unsupported devices fall back to opaque automatically.</string>
     <string name="nav_mode_rail">Sidebar</string>
+    <string name="nav_mode_top">Top tabs</string>
     <string name="nav_mode_floating">Floating bar</string>
     <string name="nav_mode_auto">Auto (window-driven)</string>
     <string name="effect_none">Off (opaque)</string>
@@ -193,6 +226,13 @@
     <string name="dark_medium">Medium</string>
     <string name="dark_gentle">Gentle</string>
     <string name="about_version">Version</string>
+    <string name="about_repository">GitHub repository</string>
+    <string name="about_repository_summary">ABC9118/caihong-UEFI</string>
+    <string name="about_author">Author</string>
+    <string name="about_author_name">ABC9118</string>
+    <string name="about_check_update">Check for updates</string>
+    <string name="about_check_update_summary">Open GitHub Releases</string>
+    <string name="about_open">Open</string>
     <string name="about_license">Licenses</string>
     <string name="about_demo">About demo mode</string>
     <string name="about_demo_text">This shell mocks every dangerous action. No root, no partition access, no network.</string>
@@ -264,14 +304,17 @@
 
     <!-- deploy landing (fixup15) -->
     <string name="deploy_boot_patch">Unified boot patch</string>
-    <string name="deploy_boot_patch_summary">Patch the unified boot image</string>
+    <string name="deploy_subtitle">Boot images and operating systems</string>
+    <string name="deploy_boot_patch_summary">Patch and repack the unified boot image</string>
     <string name="deploy_pending">Page ships with batch CD</string>
     <string name="deploy_windows">Deploy Windows</string>
-    <string name="deploy_windows_summary">Flash wizard flow</string>
+    <string name="deploy_windows_summary">Prepare partitions, download and write Windows</string>
     <string name="deploy_linux">Deploy Linux</string>
     <string name="deploy_macos">Deploy macOS</string>
-    <string name="deploy_reserved">Entry reserved</string>
-    <string name="deploy_start">Start</string>
+    <string name="deploy_reserved">Planned deployment entry</string>
+    <string name="deploy_start">Start deployment</string>
+    <string name="deploy_ready">Ready</string>
+    <string name="deploy_coming_soon">Coming soon</string>
 
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT readback: %1$d entries</string>

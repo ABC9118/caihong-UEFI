@@ -73,6 +73,8 @@ class PartitionGroupsTest {
         assertEquals(2047L, segs[0].endSector)
         // 两行真实扇区区间（gpt 优先于尺寸映射）
         assertEquals(HomeMath.PartitionTypeGroup.Esp, segs[1].group)
+        assertEquals(PartRole.Esp, segs[1].role)
+        assertEquals(1, segs[1].partitionIndex)
         assertEquals(2048L, segs[1].startSector)
         assertEquals(4095L, segs[1].endSector)
         assertEquals(HomeMath.PartitionTypeGroup.Windows, segs[2].group)
@@ -100,6 +102,7 @@ class PartitionGroupsTest {
         // usable=11264；两行等尺寸→各 5632 扇区连续铺满；末段尾端=lastUsable-1 无尾闲段
         assertEquals(2, segs.size)
         assertEquals(HomeMath.PartitionTypeGroup.Esp, segs[0].group)
+        assertEquals(PartRole.Esp, segs[0].role)
         assertEquals(0L, segs[0].startSector)
         assertEquals(5631L, segs[0].endSector)
         assertEquals(HomeMath.PartitionTypeGroup.Windows, segs[1].group)

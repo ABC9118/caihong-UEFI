@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui
 
+import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -20,6 +21,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,8 +41,10 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
@@ -47,6 +52,8 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
+import com.caihong.flashshell.ui.designsystem.AppNavigationMode
+import com.caihong.flashshell.ui.designsystem.AppThemeMode
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.home.HomeScreen
@@ -114,8 +121,37 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 @Composable
 fun ShellApp() {
     val configuration = LocalConfiguration.current
+    val context = LocalContext.current
+    val view = LocalView.current
+    val preferences = remember(context) {
+        context.getSharedPreferences("caihong_ui", Context.MODE_PRIVATE)
+    }
+    var themeModeName by rememberSaveable {
+        mutableStateOf(
+            preferences.getString("theme_mode", AppThemeMode.System.name)
+                ?: AppThemeMode.System.name,
+        )
+    }
+    var navigationModeName by rememberSaveable {
+        mutableStateOf(
+            preferences.getString("navigation_mode", AppNavigationMode.Auto.name)
+                ?: AppNavigationMode.Auto.name,
+        )
+    }
+    var keepScreenOn by rememberSaveable {
+        mutableStateOf(preferences.getBoolean("keep_screen_on", false))
+    }
+    val themeMode = runCatching { AppThemeMode.valueOf(themeModeName) }
+        .getOrDefault(AppThemeMode.System)
+    val navigationMode = runCatching { AppNavigationMode.valueOf(navigationModeName) }
+        .getOrDefault(AppNavigationMode.Auto)
     val systemDark =
         (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val darkTheme = when (themeMode) {
+        AppThemeMode.System -> systemDark
+        AppThemeMode.Light -> false
+        AppThemeMode.Dark -> true
+    }
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
     val navigationBackdrop = rememberLayerBackdrop()
@@ -123,9 +159,20 @@ fun ShellApp() {
     // 启动=顶栏常态五 tab，汉堡/compact 拖动触发 onExpand→toggleSidebar→morph 展开
     // 侧栏覆盖层；SplitView 时代的 initiallyExpanded=true 常显口径随 fixup8 一并撤。
     val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = false)
-    val navigationLayout = glasmioNavigationLayout()
+    val navigationLayout = when (navigationMode) {
+        AppNavigationMode.Auto -> glasmioNavigationLayout()
+        AppNavigationMode.Sidebar -> GlasmioNavigationLayout.TopTabs
+        AppNavigationMode.FloatingBar -> GlasmioNavigationLayout.BottomBar
+    }
     val barStyle = glasmioNavigationBarStyle()
     val compactProgress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(navigationMode) {
+        adaptiveNavigation.sidebarExpanded = navigationMode == AppNavigationMode.Sidebar
+    }
+    DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
     // tabItems 组装用 for 语句（ShellApp @Composable 体内）——screen.label() 是
     // @Composable(stringResource)，map/buildList 等 inline 高阶 lambda 不继承
     // Composable 上下文，其内直接调 @Composable 函数会挂编译门。
@@ -213,9 +260,7 @@ fun ShellApp() {
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
-                Screen.Home.name -> HomeScreen(
-                    drawUnderTopBar = navigationLayout == GlasmioNavigationLayout.TopTabs,
-                )
+                Screen.Home.name -> HomeScreen()
                 Screen.Partition.name -> PartitionScreen(
                     entryKey,
                     onNavigate = ::navigate,
@@ -231,13 +276,29 @@ fun ShellApp() {
                     DeployScreen(onStartWindows = { openFlashWizard() })
                 }
                 Screen.Manage.name -> ManageScreen()
-                Screen.Settings.name -> SettingsScreen()
+                Screen.Settings.name -> SettingsScreen(
+                    themeMode = themeMode,
+                    onThemeModeChange = { mode ->
+                        themeModeName = mode.name
+                        preferences.edit().putString("theme_mode", mode.name).apply()
+                    },
+                    navigationMode = navigationMode,
+                    onNavigationModeChange = { mode ->
+                        navigationModeName = mode.name
+                        preferences.edit().putString("navigation_mode", mode.name).apply()
+                    },
+                    keepScreenOn = keepScreenOn,
+                    onKeepScreenOnChange = { enabled ->
+                        keepScreenOn = enabled
+                        preferences.edit().putBoolean("keep_screen_on", enabled).apply()
+                    },
+                )
             }
         }
     }
 
     GlasmioTheme(
-        isDark = systemDark,
+        isDark = darkTheme,
         typography = glasmioTypography(),
         appearance = GlassAppearance(reduceTransparency = false, glassDiffusion = DefaultGlassDiffusion),
     ) {
@@ -320,16 +381,8 @@ fun ShellApp() {
                                 }
                             },
                         ) { padding ->
-                            // 非首页消费顶栏 72dp；首页把暖色材质头部延伸到顶栏下方供玻璃采样。
-                            // 顶 padding 口径（scaffold 已算 headerTop+72）；
-                            // 水平 inset 页内自管（各屏 contentPadding 口径），避免双倍。
-                            val drawHomeUnderTopBar =
-                                selectedRoot == Screen.Home.name &&
-                                    navigationLayout == GlasmioNavigationLayout.TopTabs
                             Box(
-                                Modifier.fillMaxSize().padding(
-                                    top = if (drawHomeUnderTopBar) 0.dp else padding.calculateTopPadding(),
-                                ),
+                                Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
                             ) {
                                 val tabEntries = Screen.entries.associate { screen ->
                                     screen.name to key(screen.name) {

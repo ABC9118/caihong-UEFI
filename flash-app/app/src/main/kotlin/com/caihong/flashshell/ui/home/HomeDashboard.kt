@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -56,21 +57,16 @@ import com.caihong.flashshell.data.HomeBandMath
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.PartRole
 import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.StaggerItem
+import com.caihong.flashshell.ui.designsystem.atlasRoleColor
+import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
 import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import kotlin.math.roundToInt
 
-/**
- * 首页完整构图：
- * · 横屏 4/8 不对称双栏：左=状态+Android，右=部署卷容量；
- * · 竖屏仍维持 3/5 关系，窗口过窄才改成单栏；
- * · 分区角色带跨全宽，以角色字形、尺寸和选中抬升表达内容，不显示整盘百分比。
- *
- * 用量不可读时展示真实分区容量，不用空环占据视觉面积。
- */
 @Composable
 internal fun HomeDashboard(reading: HomeReading) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -87,27 +83,27 @@ internal fun HomeDashboard(reading: HomeReading) {
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(
-                            modifier = Modifier.weight(0.36f),
+                            modifier = Modifier.weight(0.38f),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             DeploymentStatusCard(
                                 reading = reading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 136.dp),
                             )
                             AndroidSystemCard(
                                 reading = reading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 272.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 286.dp),
                             )
                         }
                         WindowsStorageCard(
                             reading = reading,
-                            modifier = Modifier.weight(0.64f).heightIn(min = 444.dp),
+                            modifier = Modifier.weight(0.62f).heightIn(min = 438.dp),
                         )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        DeploymentStatusCard(reading, Modifier.fillMaxWidth().heightIn(min = 140.dp))
-                        AndroidSystemCard(reading, Modifier.fillMaxWidth().heightIn(min = 272.dp))
+                        DeploymentStatusCard(reading, Modifier.fillMaxWidth().heightIn(min = 136.dp))
+                        AndroidSystemCard(reading, Modifier.fillMaxWidth().heightIn(min = 286.dp))
                         WindowsStorageCard(reading, Modifier.fillMaxWidth().heightIn(min = 380.dp))
                     }
                 }
@@ -125,14 +121,23 @@ private fun DeploymentStatusCard(
     modifier: Modifier = Modifier,
 ) {
     val detected = reading.windowsPartitionDetected
-    val fill by animateColorAsState(
-        targetValue = if (detected) DashboardPalette.StatusDetected else DashboardPalette.StatusMissing,
-        animationSpec = tween(320),
-        label = "deploymentStatusFill",
+    val fillStart by animateColorAsState(
+        targetValue = if (detected) AtlasColors.StatusReadyStart else AtlasColors.StatusIdleStart,
+        animationSpec = tween(280),
+        label = "deploymentStatusStart",
     )
-    val ink = if (detected) DashboardPalette.StatusDetectedInk else DashboardPalette.StatusMissingInk
+    val fillEnd by animateColorAsState(
+        targetValue = if (detected) AtlasColors.StatusReadyEnd else AtlasColors.StatusIdleEnd,
+        animationSpec = tween(280),
+        label = "deploymentStatusEnd",
+    )
+    val accent by animateColorAsState(
+        targetValue = if (detected) AtlasColors.Success else AtlasColors.Warning,
+        animationSpec = tween(280),
+        label = "deploymentStatusAccent",
+    )
     val status = stringResource(
-        if (detected) R.string.home_status_partition_detected else R.string.home_status_partition_missing,
+        if (detected) R.string.status_installed else R.string.status_not_installed,
     )
     val detail = stringResource(
         if (detected) R.string.home_status_detected_detail else R.string.home_status_missing_detail,
@@ -141,41 +146,49 @@ private fun DeploymentStatusCard(
 
     Box(
         modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(fill),
+            .clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(fillStart, fillEnd))),
     ) {
         WindowsMark(
-            color = ink,
+            color = AtlasColors.StatusInk,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
                 .size(76.dp)
-                .alpha(0.12f),
+                .alpha(0.08f),
         )
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                WindowsMark(color = ink, modifier = Modifier.size(18.dp))
+                WindowsMark(color = AtlasColors.StatusInk, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.home_deploy_status).uppercase(),
+                    text = stringResource(R.string.home_deploy_status),
                     style = GlasmioTheme.typography.labelLarge,
-                    color = ink.copy(alpha = 0.74f),
+                    color = AtlasColors.StatusInk.copy(alpha = 0.72f),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = status,
-                style = GlasmioTheme.typography.headlineLarge,
-                color = ink,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(8.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = status,
+                    style = GlasmioTheme.typography.headlineLarge,
+                    color = AtlasColors.StatusInk,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = detail,
                 style = GlasmioTheme.typography.bodyMedium,
-                color = ink.copy(alpha = 0.82f),
+                color = AtlasColors.StatusInk.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -229,11 +242,11 @@ private fun AndroidSystemCard(
                 Box(
                     Modifier.size(8.dp)
                         .clip(CircleShape)
-                        .background(RolePalette.Userdata),
+                        .background(AtlasColors.Android),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.home_android_system).uppercase(),
+                    text = stringResource(R.string.home_android_system),
                     style = GlasmioTheme.typography.labelLarge,
                     color = colors.secondaryContent,
                     fontWeight = FontWeight.SemiBold,
@@ -256,8 +269,8 @@ private fun AndroidSystemCard(
                             Modifier.size(6.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (reading.charging) RolePalette.Userdata
-                                    else RolePalette.Linux,
+                                    if (reading.charging) AtlasColors.Success
+                                    else AtlasColors.Other,
                                 ),
                         )
                         Spacer(Modifier.width(5.dp))
@@ -313,7 +326,7 @@ private fun AndroidSystemCard(
                         Modifier.fillMaxWidth(fraction)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(RolePalette.Userdata),
+                            .background(AtlasColors.Android),
                     )
                 }
             }
@@ -396,31 +409,38 @@ private fun WindowsStorageCard(
 ) {
     Box(
         modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(DashboardPalette.WindowsPanel),
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(AtlasColors.WindowsPanelStart, AtlasColors.WindowsPanelEnd),
+                ),
+            ),
     ) {
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(34.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(DashboardPalette.WindowsInk.copy(alpha = 0.10f)),
+                        .background(AtlasColors.WindowsInk.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    WindowsMark(color = DashboardPalette.WindowsInk, modifier = Modifier.size(18.dp))
+                    WindowsMark(
+                        color = AtlasColors.WindowsInk,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.home_windows_storage),
                         style = GlasmioTheme.typography.titleLarge,
-                        color = DashboardPalette.WindowsInk,
+                        color = AtlasColors.WindowsInk,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = stringResource(R.string.home_windows_storage_summary),
                         style = GlasmioTheme.typography.bodySmall,
-                        color = DashboardPalette.WindowsInk.copy(alpha = 0.64f),
+                        color = AtlasColors.WindowsInk.copy(alpha = 0.62f),
                     )
                 }
             }
@@ -433,14 +453,14 @@ private fun WindowsStorageCard(
                     label = stringResource(R.string.home_capacity_esp),
                     totalBytes = reading.espBytes,
                     usedBytes = reading.espUsedBytes,
-                    accent = DashboardPalette.EspRing,
+                    accent = AtlasColors.Esp,
                     modifier = Modifier.weight(1f),
                 )
                 VolumeCapacityTile(
                     label = stringResource(R.string.home_capacity_windows),
                     totalBytes = reading.windowsBytes,
                     usedBytes = reading.windowsUsedBytes,
-                    accent = DashboardPalette.WindowsRing,
+                    accent = AtlasColors.WindowsBar,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -448,14 +468,14 @@ private fun WindowsStorageCard(
             Box(
                 Modifier.fillMaxWidth()
                     .height(1.dp)
-                    .background(DashboardPalette.WindowsInk.copy(alpha = 0.14f)),
+                    .background(AtlasColors.WindowsInk.copy(alpha = 0.13f)),
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.label_disk_total),
                     style = GlasmioTheme.typography.bodyMedium,
-                    color = DashboardPalette.WindowsInk.copy(alpha = 0.72f),
+                    color = AtlasColors.WindowsInk.copy(alpha = 0.68f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -464,13 +484,13 @@ private fun WindowsStorageCard(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = DashboardPalette.WindowsInk,
+                    color = AtlasColors.WindowsInk,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "${reading.partitionCount} · ${stringResource(R.string.label_partition_count)}",
                     style = GlasmioTheme.typography.bodyMedium,
-                    color = DashboardPalette.WindowsInk.copy(alpha = 0.76f),
+                    color = AtlasColors.WindowsInk.copy(alpha = 0.72f),
                 )
             }
         }
@@ -506,24 +526,25 @@ private fun VolumeCapacityTile(
 
     Column(
         modifier = modifier
-            .heightIn(min = 256.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(DashboardPalette.WindowsInk.copy(alpha = 0.08f))
+            .heightIn(min = 246.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(AtlasColors.WindowsInk.copy(alpha = 0.065f))
             .semantics { contentDescription = description }
             .padding(17.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(9.dp)
-                    .clip(CircleShape)
+                Modifier.width(4.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(percent = 50))
                     .background(accent),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(9.dp))
             Text(
                 text = label,
                 style = GlasmioTheme.typography.titleMedium,
-                color = DashboardPalette.WindowsInk,
+                color = AtlasColors.WindowsInk,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
@@ -533,31 +554,31 @@ private fun VolumeCapacityTile(
                     fontFamily = FontFamily.Monospace,
                     fontFeatureSettings = "tnum",
                 ),
-                color = DashboardPalette.WindowsInk.copy(alpha = if (hasUsage) 0.92f else 0.68f),
+                color = AtlasColors.WindowsInk.copy(alpha = if (hasUsage) 0.92f else 0.64f),
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
         Text(
             text = totalText,
             style = GlasmioTheme.typography.headlineLarge.copy(
                 fontFamily = FontFamily.Monospace,
                 fontFeatureSettings = "tnum",
             ),
-            color = DashboardPalette.WindowsInk,
+            color = AtlasColors.WindowsInk,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
         Text(
             text = stringResource(R.string.home_volume_capacity),
             style = GlasmioTheme.typography.bodySmall,
-            color = DashboardPalette.WindowsInk.copy(alpha = 0.72f),
+            color = AtlasColors.WindowsInk.copy(alpha = 0.68f),
         )
         Spacer(Modifier.height(16.dp))
         Box(
             Modifier.fillMaxWidth()
-                .height(8.dp)
+                .height(7.dp)
                 .clip(RoundedCornerShape(percent = 50))
-                .background(DashboardPalette.WindowsInk.copy(alpha = 0.14f)),
+                .background(AtlasColors.WindowsInk.copy(alpha = 0.13f)),
         ) {
             if (hasUsage && progress > 0f) {
                 Box(
@@ -579,7 +600,7 @@ private fun VolumeCapacityTile(
                 fontFamily = if (hasUsage) FontFamily.Monospace else FontFamily.Default,
                 fontFeatureSettings = if (hasUsage) "tnum" else null,
             ),
-            color = DashboardPalette.WindowsInk.copy(alpha = 0.78f),
+            color = AtlasColors.WindowsInk.copy(alpha = 0.75f),
             maxLines = 1,
         )
     }
@@ -589,10 +610,16 @@ private fun VolumeCapacityTile(
 private fun PartitionAtlasCard(reading: HomeReading) {
     val colors = LocalGlassColors.current
     val segments = reading.roleSegments
-        .filter { it.bytes > 0L }
+        .filter {
+            it.bytes > 0L &&
+                it.role != null &&
+                it.role != PartRole.Other
+        }
         .sortedBy { bandOrder(it.role ?: PartRole.Other) }
     var selectedRoleName by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedRole = selectedRoleName?.let(PartRole::valueOf)
+    val selectedRole = selectedRoleName
+        ?.let { runCatching { PartRole.valueOf(it) }.getOrNull() }
+        ?.takeIf { role -> segments.any { it.role == role } }
     val selectedSegment = segments.firstOrNull { it.role == selectedRole }
     val haptic = LocalHapticFeedback.current
 
@@ -630,10 +657,10 @@ private fun PartitionAtlasCard(reading: HomeReading) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = selectedRole?.let { roleDisplayName(it) }
+                    text = selectedRole?.let { atlasRoleLabel(it) }
                         ?: stringResource(R.string.home_partition_atlas_hint),
                     style = GlasmioTheme.typography.bodyLarge,
-                    color = selectedRole?.let(::roleColor) ?: colors.secondaryContent,
+                    color = selectedRole?.let(::atlasRoleColor) ?: colors.secondaryContent,
                     fontWeight = if (selectedRole != null) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 if (selectedSegment != null) {
@@ -686,13 +713,17 @@ private fun PartitionBand(
             for ((index, segment) in segments.withIndex()) {
                 val role = segment.role ?: PartRole.Other
                 val isSelected = role == selectedRole
-                val roleLabel = roleDisplayName(role)
+                val roleLabel = atlasRoleLabel(role)
                 val sizeLabel = PartitionMath.formatGiB(segment.bytes)
-                val description = stringResource(R.string.home_band_segment_a11y, roleLabel, sizeLabel)
-                val weight by animateFloatAsState(
-                    targetValue = fractions[index] * if (isSelected) 1.10f else 1f,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f),
-                    label = "bandWeight-${role.name}",
+                val description = stringResource(
+                    R.string.home_band_segment_a11y,
+                    roleLabel,
+                    sizeLabel,
+                )
+                val alpha by animateFloatAsState(
+                    targetValue = if (selectedRole == null || isSelected) 1f else 0.72f,
+                    animationSpec = tween(180),
+                    label = "bandAlpha-${role.name}",
                 )
                 val lift by animateDpAsState(
                     targetValue = if (isSelected) 0.dp else 6.dp,
@@ -700,7 +731,7 @@ private fun PartitionBand(
                     label = "bandLift-${role.name}",
                 )
                 Box(
-                    Modifier.weight(weight.coerceAtLeast(0.0001f))
+                    Modifier.weight(fractions[index].coerceAtLeast(0.0001f))
                         .fillMaxHeight()
                         .semantics {
                             contentDescription = description
@@ -708,7 +739,7 @@ private fun PartitionBand(
                         }
                         .clickable { onSelect(role) }
                         .padding(top = lift)
-                        .background(roleColor(role)),
+                        .background(atlasRoleColor(role).copy(alpha = alpha)),
                 )
             }
         }
@@ -730,7 +761,11 @@ private fun RoleLegend(
             val role = segment.role ?: PartRole.Other
             val isSelected = role == selectedRole
             val background by animateColorAsState(
-                targetValue = if (isSelected) roleColor(role).copy(alpha = 0.16f) else Color.Transparent,
+                targetValue = if (isSelected) {
+                    atlasRoleColor(role).copy(alpha = 0.16f)
+                } else {
+                    Color.Transparent
+                },
                 animationSpec = tween(180),
                 label = "legendBackground-${role.name}",
             )
@@ -746,11 +781,11 @@ private fun RoleLegend(
                 Box(
                     Modifier.size(8.dp)
                         .clip(CircleShape)
-                        .background(roleColor(role)),
+                        .background(atlasRoleColor(role)),
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(
-                    text = roleDisplayName(role),
+                    text = atlasRoleLabel(role),
                     style = GlasmioTheme.typography.bodyMedium,
                     color = if (isSelected) colors.content else colors.secondaryContent,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
@@ -760,26 +795,15 @@ private fun RoleLegend(
     }
 }
 
-@Composable
-private fun roleDisplayName(role: PartRole): String = when (role) {
-    PartRole.AndroidSmall -> stringResource(R.string.home_role_android_small)
-    PartRole.Super -> "super"
-    PartRole.Userdata -> "userdata"
-    PartRole.Esp -> "ESP"
-    PartRole.Windows -> "Windows"
-    PartRole.Linux -> "Linux"
-    PartRole.Macos -> "macOS"
-    PartRole.Other -> stringResource(R.string.home_role_system_small)
-}
-
 private fun bandOrder(role: PartRole): Int = when (role) {
-    PartRole.Other, PartRole.AndroidSmall -> 0
+    PartRole.AndroidSmall -> 0
     PartRole.Super -> 1
     PartRole.Userdata -> 2
     PartRole.Esp -> 3
     PartRole.Windows -> 4
     PartRole.Linux -> 5
     PartRole.Macos -> 6
+    PartRole.Other -> 7
 }
 
 @Composable
@@ -817,16 +841,4 @@ private fun WindowsMark(
             cornerRadius = radius,
         )
     }
-}
-
-private object DashboardPalette {
-    val StatusDetected = Color(0xFF68572F)
-    val StatusDetectedInk = Color(0xFFFFF7DD)
-    val StatusMissing = Color(0xFF303A49)
-    val StatusMissingInk = Color(0xFFF0F4FA)
-
-    val WindowsPanel = Color(0xFF123D68)
-    val WindowsInk = Color(0xFFF2F7FF)
-    val EspRing = Color(0xFF76D9CC)
-    val WindowsRing = Color(0xFFA8C8FF)
 }

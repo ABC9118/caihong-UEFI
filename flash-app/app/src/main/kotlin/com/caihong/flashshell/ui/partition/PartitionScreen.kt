@@ -1,7 +1,12 @@
 package com.caihong.flashshell.ui.partition
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,342 +14,465 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
+import com.caihong.flashshell.data.PartRole
+import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionGroups
 import com.caihong.flashshell.data.PartitionMath
-import com.caihong.flashshell.ui.designsystem.StaggerItem
-import com.caihong.flashshell.ui.home.DonutView
-import com.caihong.flashshell.ui.home.groupColor
-import com.caihong.flashshell.ui.shell.GlassListRow
+import com.caihong.flashshell.data.PartitionRow
+import com.caihong.flashshell.ui.designsystem.AtlasColors
+import com.caihong.flashshell.ui.designsystem.AtlasPage
+import com.caihong.flashshell.ui.designsystem.AtlasPageHeader
+import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
+import com.caihong.flashshell.ui.designsystem.atlasRoleColor
+import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
 import com.caihong.flashshell.ui.shell.GlassReadoutRow
-import com.caihong.flashshell.ui.shell.GlassTypeSwatch
-import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassColors
+import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
-import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
-import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
-import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
 import io.github.neoruaa.glasmio.scaffold.glasmioAdaptiveContent
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
-import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import kotlin.math.max
 
-/**
- * 分区页（BC 形态批：三区域+宽屏 split 两区独立滚动+开始刷写入口；概览图形二选一=donut
- * （线性地理条已删——用户裁定）；折叠断点 32dp（渐变过渡上移）；数据/引擎层零动）。
- *
- * 区域 1 概览=GlasmioPinnedListPage 折叠大标题+盘摘要卡（donut 复用首页自绘件+GPT 口径
- * 读数+来源标注+双按钮 fixup15：刷入镜像 Prominent→Flash#wizard 深推/备份镜像 disabled
- * 占位）；区域 2 列表=类型四组分组
- * （GlasmioCardTitle+GlasmioGroupedList+GlassListRow 自绘行）；区域 3 详情=窄屏 nav3
- * detail push（key=Partition#<分区号>，壳 header leading 返回+swipe back 双通道），宽屏
- * （≥1000dp 且高≥700dp）split view 同屏双列（D8 自实现：左列表右详情两区各独立
- * LazyListState 滚动互不干扰，选中即切换不 push；宽屏根 Column 带 glasmioAdaptiveContent
- * （fixup15：自绘布局不经 PageBody=侧栏 inset 未消费=遮挡根因，补消费同其他页自适应）。
- * 空态=ContentUnavailableView
- * image=Painter 自绘向量；live 诊断 footer=partition_diag 串（如实计数）。
- */
 @Composable
 fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit, onStartFlash: () -> Unit) {
     val index = PartitionGroups.partitionIndexOf(entryKey)
     if (index != null) {
-        PartitionDetailScreen(index)
+        PartitionDetailScreen(index, onStartFlash)
     } else {
         PartitionListScreen(onNavigate, onStartFlash)
     }
 }
 
 @Composable
-private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -> Unit) {
+private fun PartitionListScreen(
+    onNavigate: (String) -> Unit,
+    onStartFlash: () -> Unit,
+) {
     var refreshKey by remember { mutableIntStateOf(0) }
     val reading = rememberPartitionReading(refreshKey)
-    val contentColor = LocalGlassColors.current.content
-    val configuration = LocalConfiguration.current
-    val wide = configuration.screenWidthDp >= 1000 && configuration.screenHeightDp >= 700
+    val colors = LocalGlassColors.current
+    val wide = LocalConfiguration.current.screenWidthDp >= 900
     var selectedIndex by rememberSaveable { mutableIntStateOf(15) }
+    var query by rememberSaveable { mutableStateOf("") }
+
     if (wide) {
-        // 宽屏 split 独立布局（出 PinnedListPage 列表作用域——双 LazyColumn 有限高测量；
-        // LazyListScope item 内 Row+LazyColumn=infinity maximum height 崩溃，轮 52 实证）
-        // fixup15 侧栏遮挡修复：宽屏 split 自绘布局不经 GlasmioPageBody/PinnedListPage
-        // （二者内部消费 LocalGlasmioSidebarInsets），自绘根 Column 补 glasmioAdaptiveContent
-        // =同口径消费侧栏 contentInset——侧栏 morph 展开时内容让位，不被遮挡（用户裁定
-        // 「像其他几页自适应」）。
-        Column(Modifier.fillMaxSize().glasmioAdaptiveContent()) {
-            PartitionPageHeader(onRefresh = { refreshKey++ })
+        Column(
+            Modifier.fillMaxSize()
+                .glasmioAdaptiveContent()
+                .padding(horizontal = 24.dp),
+        ) {
+            AtlasPageHeader(
+                title = stringResource(R.string.nav_partition),
+                subtitle = stringResource(R.string.partition_subtitle),
+                actions = {
+                    IconButton(onClick = { refreshKey++ }) {
+                        Image(
+                            rememberVectorPainter(Icons.Default.Refresh),
+                            contentDescription = stringResource(R.string.home_refresh),
+                            colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+            )
             if (reading == null) {
-                PartitionLoading(contentColor)
+                PartitionLoading(colors.content, Modifier.weight(1f))
             } else {
-                PartitionSplitPane(
-                    reading,
-                    selectedIndex,
-                    onStartFlash,
-                    modifier = Modifier.weight(1f),
-                ) { newIndex ->
-                    selectedIndex = newIndex
-                }
+                PartitionWorkspace(
+                    reading = reading,
+                    query = query,
+                    onQueryChange = { query = it },
+                    selectedIndex = selectedIndex,
+                    onSelect = { selectedIndex = it },
+                    onRefresh = { refreshKey++ },
+                    onStartFlash = onStartFlash,
+                    modifier = Modifier.weight(1f).padding(bottom = 16.dp),
+                )
             }
         }
     } else {
-        GlasmioPinnedListPage(
-            title = stringResource(R.string.nav_partition),
-            collapseEnterBreakpoint = 32.dp,
-            actions = {
-                GlasmioHeaderAction(
-                    key = "partition.refresh",
-                    visualKey = "arrow.clockwise",
-                    contentDescription = stringResource(R.string.home_refresh),
-                    onClick = { refreshKey++ },
-                ) {
-                    Image(
-                        rememberVectorPainter(Icons.Default.Refresh),
-                        contentDescription = null,
-                        colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
-                        modifier = Modifier.size(20.dp),
+        PartitionCompactCatalog(
+            reading = reading,
+            query = query,
+            onQueryChange = { query = it },
+            onRefresh = { refreshKey++ },
+            onOpenPartition = { onNavigate(PartitionGroups.detailKeyOf(it)) },
+        )
+    }
+}
+
+@Composable
+private fun PartitionWorkspace(
+    reading: PartitionReading,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onRefresh: () -> Unit,
+    onStartFlash: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        PartitionRailPanel(
+            reading = reading,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            PartitionPicker(
+                reading = reading,
+                query = query,
+                onQueryChange = onQueryChange,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = Modifier.weight(0.48f).fillMaxHeight(),
+            )
+            PartitionDetailCard(
+                reading = reading,
+                index = selectedIndex,
+                onStartFlash = onStartFlash,
+                fillHeight = true,
+                modifier = Modifier.weight(0.52f).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartitionRailPanel(
+    reading: PartitionReading,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGlassColors.current
+    val live = reading.channel != LivePartitionSource.PartitionSource.Fixture
+    val statusColor = if (live) AtlasColors.Success else AtlasColors.Warning
+    val statusLabel = if (live) {
+        stringResource(R.string.label_live)
+    } else {
+        stringResource(R.string.partition_live_failed)
+    }
+    val roles = remember(reading.alignedRows) {
+        reading.alignedRows
+            .map { HomeMath.partRole(it.byName, it.name, it.typeCode) }
+            .filter { it != PartRole.Other }
+            .distinct()
+    }
+
+    GlasmioCard(modifier) {
+        Column(Modifier.fillMaxSize().padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.partition_rail_title),
+                        style = GlasmioTheme.typography.titleLarge,
+                        color = colors.content,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.partition_rail_meta,
+                            PartitionMath.formatGiB(reading.diskTotalBytes),
+                            reading.alignedRows.size,
+                        ),
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = colors.secondaryContent,
                     )
                 }
-            },
-        ) {
-            if (reading == null) {
-                item { PartitionLoading(contentColor) }
-            } else {
-                val r = reading
-                item(key = "overview") {
-                    StaggerItem(0) { PartitionOverviewCard(r, onStartFlash) }
+                AtlasStatusPill(statusLabel, statusColor)
+                if (!live) {
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.partition_retry),
+                            tint = colors.content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                r.groups.forEachIndexed { gi, group ->
-                    item(key = "group-${group.group}") {
-                        StaggerItem(gi + 1) {
-                            Column {
-                                GlasmioCardTitle(HomeMath.label(group.group))
-                                GlasmioGroupedList {
-                                    group.rows.forEachIndexed { i, row ->
-                                        val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
-                                        GlassListRow(
-                                            title = row.name,
-                                            subtitle = row.note ?: HomeMath.label(g),
-                                            detail = PartitionMath.formatGiB(row.sizeBytes),
-                                            leading = { GlassTypeSwatch(groupColor(g)) },
-                                            onClick = { onNavigate(PartitionGroups.detailKeyOf(row.index)) },
-                                            showTopSeparator = i > 0,
-                                        )
-                                    }
-                                }
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                PartitionRail(
+                    reading = reading,
+                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (role in roles) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(8.dp)
+                                .clip(CircleShape)
+                                .background(atlasRoleColor(role)),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = atlasRoleLabel(role),
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = colors.secondaryContent,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (live) {
+                    stringResource(R.string.partition_live_sizes)
+                } else {
+                    stringResource(R.string.partition_live_fallback)
+                },
+                style = GlasmioTheme.typography.bodySmall,
+                color = if (live) colors.secondaryContent else AtlasColors.Warning,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartitionRail(
+    reading: PartitionReading,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGlassColors.current
+    val freeColor = colors.content.copy(alpha = 0.10f)
+    val gridColor = colors.content.copy(alpha = 0.055f)
+    val totalSectors = (reading.diskTotalBytes / PartitionFixture.SECTOR_BYTES).coerceAtLeast(1L)
+
+    Canvas(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.content.copy(alpha = 0.035f)),
+    ) {
+        val gridInset = size.width * 0.03f
+        for (i in 1..7) {
+            val x = gridInset + (size.width - gridInset * 2f) * i / 8f
+            drawLine(
+                color = gridColor,
+                start = Offset(x, size.height * 0.16f),
+                end = Offset(x, size.height * 0.84f),
+                strokeWidth = 1f,
+            )
+        }
+        val trackLeft = size.width * 0.025f
+        val trackWidth = size.width * 0.95f
+        val trackTop = size.height * 0.27f
+        val trackHeight = size.height * 0.46f
+        val minimumWidth = 2.2.dp.toPx()
+
+        reading.segments.forEach { segment ->
+            val fractionStart = segment.startSector.toFloat() / totalSectors.toFloat()
+            val fractionEnd = (segment.endSector + 1L).toFloat() / totalSectors.toFloat()
+            val rawLeft = trackLeft + trackWidth * fractionStart.coerceIn(0f, 1f)
+            val rawRight = trackLeft + trackWidth * fractionEnd.coerceIn(0f, 1f)
+            val left = rawLeft + 1.2.dp.toPx()
+            val right = max(rawRight - 1.2.dp.toPx(), left + minimumWidth)
+            val color = segment.role?.let { atlasRoleColor(it) } ?: freeColor
+            val shapeRadius = CornerRadius(
+                x = minOf(8.dp.toPx(), (right - left) / 2f),
+                y = minOf(8.dp.toPx(), trackHeight / 2f),
+            )
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, trackTop),
+                size = Size(right - left, trackHeight),
+                cornerRadius = shapeRadius,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PartitionPicker(
+    reading: PartitionReading,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGlassColors.current
+    val filtered = remember(reading.groups, query) {
+        filterGroups(reading.groups, query)
+    }
+
+    GlasmioCard(modifier) {
+        Column(Modifier.fillMaxSize().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.partition_selector),
+                    style = GlasmioTheme.typography.titleMedium,
+                    color = colors.content,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = filtered.sumOf { it.rows.size }.toString(),
+                    style = GlasmioTheme.typography.labelLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = colors.secondaryContent,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            PartitionSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            if (filtered.isEmpty()) {
+                PartitionNoMatches(
+                    onClear = { onQueryChange("") },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    for (group in filtered) {
+                        item(key = "partition-group-${group.group}") {
+                            Text(
+                                text = HomeMath.label(group.group),
+                                style = GlasmioTheme.typography.labelMedium,
+                                color = colors.secondaryContent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(
+                                    start = 6.dp,
+                                    top = 8.dp,
+                                    bottom = 4.dp,
+                                ),
+                            )
+                        }
+                        for (row in group.rows) {
+                            item(key = "partition-row-${row.index}") {
+                                PartitionListRow(
+                                    row = row,
+                                    selected = row.index == selectedIndex,
+                                    onClick = { onSelect(row.index) },
+                                )
                             }
                         }
                     }
                 }
-                item(key = "diag") { PartitionDiagnosticFooter(r, contentColor) }
             }
         }
     }
 }
 
-/** 宽屏 split 页头（大标题+刷新——PinnedListPage 大标题范式自绘，split 独立布局用）。 */
 @Composable
-private fun PartitionPageHeader(onRefresh: () -> Unit) {
-    val colors = LocalGlassColors.current
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.nav_partition),
-            style = GlasmioTheme.typography.headlineLarge,
-            color = colors.content,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onRefresh) {
-            Image(
-                rememberVectorPainter(Icons.Default.Refresh),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(colors.content),
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-/**
- * 宽屏 split view（D8 自实现）：左 38% 分组列表、右 62% 概览+详情卡——两区各独立
- * LazyListState 滚动互不干扰（用户裁定：左列表与右概览不同步滑动）。选中行高亮随
- * GlassListRow selected；不经 nav3 push（split 态选择=页内状态）。
- */
-@Composable
-private fun PartitionSplitPane(
-    r: PartitionReading,
-    selectedIndex: Int,
-    onStartFlash: () -> Unit,
+private fun PartitionSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onSelect: (Int) -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    val listState = rememberLazyListState()
-    val detailState = rememberLazyListState()
-    // weight 不在函数体内使用（Modifier.weight 是 ColumnScope/RowScope 成员扩展——
-    // PartitionSplitPane 调用处处于外层 Column 的 ColumnScope，由调用处经 modifier
-    // 参数传入；函数体内 Row 自身 modifier 链用 weight 会解析到
-    // RowColumnParentData.weight 属性报 Cannot access，轮 55 实证）。
     Row(
-        modifier.fillMaxWidth()
-            .padding(top = 4.dp),
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.content.copy(alpha = 0.055f))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxHeight()
-                .weight(0.38f)
-                .padding(end = 12.dp),
-        ) {
-            r.groups.forEach { group ->
-                item { GlasmioCardTitle(HomeMath.label(group.group)) }
-                item {
-                    GlasmioGroupedList {
-                        group.rows.forEachIndexed { i, row ->
-                            val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
-                            GlassListRow(
-                                title = row.name,
-                                subtitle = row.note ?: HomeMath.label(g),
-                                detail = PartitionMath.formatGiB(row.sizeBytes),
-                                leading = { GlassTypeSwatch(groupColor(g)) },
-                                showTopSeparator = i > 0,
-                                selected = row.index == selectedIndex,
-                                onClick = { onSelect(row.index) },
-                            )
-                        }
+        Icon(
+            Icons.Default.Search,
+            contentDescription = null,
+            tint = colors.secondaryContent,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = GlasmioTheme.typography.bodyMedium.copy(color = colors.content),
+            cursorBrush = SolidColor(AtlasColors.Info),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.search_hint),
+                            style = GlasmioTheme.typography.bodyMedium,
+                            color = colors.secondaryContent,
+                        )
                     }
+                    inner()
                 }
-            }
-            item { PartitionDiagnosticFooter(r, colors.content) }
-        }
-        val selected = r.alignedRows.firstOrNull { it.index == selectedIndex }
-        LazyColumn(
-            state = detailState,
-            modifier = Modifier.fillMaxHeight()
-                .weight(0.62f)
-                .padding(start = 12.dp),
-        ) {
-            if (selected == null) {
-                item { PartitionEmpty(colors.content) }
-            } else {
-                item(key = "overview") { PartitionOverviewCard(r, onStartFlash) }
-                item(key = "gap") { Spacer(Modifier.height(12.dp)) }
-                item(key = "cards") { PartitionDetailCards(selected.index, r) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PartitionDetailScreen(index: Int) {
-    val reading = rememberPartitionReading(0)
-    val colors = LocalGlassColors.current
-    val row = reading?.alignedRows?.firstOrNull { it.index == index }
-    GlasmioPinnedListPage(
-        title = row?.name ?: "—",
-        subtitle = row?.byName,
-        collapseEnterBreakpoint = 32.dp,
-    ) {
-        if (reading == null) {
-            item { PartitionLoading(colors.content) }
-        } else if (row == null) {
-            item { PartitionEmpty(colors.content) }
-        } else {
-            val r = reading
-            item(key = "cards") {
-                StaggerItem(0) {
-                    PartitionDetailCards(index, r)
-                }
-            }
-        }
-    }
-}
-
-/** 分区详情卡组（split 右栏与 push 详情屏共用）：摘要+GPT 扇区几何+备注。 */
-@Composable
-private fun PartitionDetailCards(index: Int, r: PartitionReading) {
-    val colors = LocalGlassColors.current
-    val row = r.alignedRows.firstOrNull { it.index == index } ?: return
-    val gpt = r.gptSummary?.entries?.firstOrNull { it.index == index }
-    val g = HomeMath.typeGroup(row.byName, row.name, row.typeCode)
-    GlasmioCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            GlasmioCardTitle(stringResource(R.string.partition_overview))
-            GlassReadoutRow(stringResource(R.string.partition_detail_index), "#${row.index}", colors)
-            GlassReadoutRow(stringResource(R.string.label_type_code), row.typeCode, colors)
-            GlassReadoutRow(stringResource(R.string.partition_detail_role), HomeMath.label(g), colors)
-            GlassReadoutRow(stringResource(R.string.label_size), PartitionMath.formatGiB(row.sizeBytes), colors)
-            GlassReadoutRow(
-                stringResource(R.string.partition_detail_fraction),
-                "${(HomeMath.fraction(row.sizeBytes, r.diskTotalBytes) * 100).toInt()}%",
-                colors,
-            )
-            GlassReadoutRow(stringResource(R.string.label_byname), row.byName ?: "—", colors)
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    GlasmioCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            GlasmioCardTitle(stringResource(R.string.partition_gpt_geometry))
-            GlassReadoutRow(
-                stringResource(R.string.partition_detail_sectors),
-                gpt?.let { "${it.startSector} – ${it.endSector}" } ?: "—",
-                colors,
-            )
-            GlassReadoutRow(
-                stringResource(R.string.partition_detail_sector_count),
-                gpt?.let { (it.endSector - it.startSector + 1L).toString() } ?: "—",
-                colors,
-            )
-            GlassReadoutRow(
-                stringResource(R.string.partition_gpt_basis),
-                if (r.gptFromRoot) {
-                    stringResource(R.string.partition_gpt_root)
-                } else {
-                    stringResource(R.string.partition_gpt_fixture)
-                },
-                colors,
-            )
-        }
-    }
-    row.note?.let { note ->
-        Spacer(Modifier.height(12.dp))
-        GlasmioCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                GlasmioCardTitle(stringResource(R.string.label_note))
-                Text(
-                    text = note,
-                    style = GlasmioTheme.typography.bodyLarge,
-                    color = colors.content,
+            },
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = stringResource(R.string.search_cancel),
+                    tint = colors.secondaryContent,
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }
@@ -352,42 +480,219 @@ private fun PartitionDetailCards(index: Int, r: PartitionReading) {
 }
 
 @Composable
-private fun PartitionOverviewCard(r: PartitionReading, onStartFlash: () -> Unit) {
+private fun PartitionListRow(
+    row: PartitionRow,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = LocalGlassColors.current
-    GlasmioCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            GlasmioCardTitle(stringResource(R.string.partition_overview))
-            DonutView(
-                segments = HomeMath.donutSegments(r.alignedRows),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                ringDiameter = 168.dp,
-            ) { selected ->
-                PartitionDonutCenter(selected, r, colors)
+    val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) AtlasColors.Info.copy(alpha = 0.13f)
+                else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.width(4.dp)
+                .height(34.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(atlasRoleColor(role)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = row.name,
+                style = GlasmioTheme.typography.bodyMedium,
+                color = colors.content,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${atlasRoleLabel(role)} · ${row.typeCode}",
+                style = GlasmioTheme.typography.labelMedium,
+                color = colors.secondaryContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = PartitionMath.formatGiB(row.sizeBytes),
+            style = GlasmioTheme.typography.bodySmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum",
+            ),
+            color = colors.content,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PartitionNoMatches(
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGlassColors.current
+    Column(
+        modifier = modifier.padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.partition_empty_title),
+            style = GlasmioTheme.typography.titleMedium,
+            color = colors.content,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = stringResource(R.string.partition_empty_subtitle),
+            style = GlasmioTheme.typography.bodySmall,
+            color = colors.secondaryContent,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.partition_empty_action),
+            style = GlasmioTheme.typography.labelLarge,
+            color = AtlasColors.Info,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(percent = 50))
+                .clickable(onClick = onClear)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun PartitionDetailCard(
+    reading: PartitionReading,
+    index: Int,
+    onStartFlash: () -> Unit,
+    fillHeight: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalGlassColors.current
+    val row = reading.alignedRows.firstOrNull { it.index == index }
+    if (row == null) {
+        GlasmioCard(modifier) {
+            PartitionEmpty(colors.content, Modifier.fillMaxSize())
+        }
+        return
+    }
+    val gpt = reading.gptSummary?.entries?.firstOrNull { it.index == index }
+    val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+    val fraction = HomeMath.fraction(row.sizeBytes, reading.diskTotalBytes)
+    val roleLabel = atlasRoleLabel(role)
+
+    GlasmioCard(modifier) {
+        Column(
+            modifier = (if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.width(6.dp)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(atlasRoleColor(role)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = row.name,
+                        style = GlasmioTheme.typography.titleLarge,
+                        color = colors.content,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$roleLabel · ${row.typeCode}",
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = colors.secondaryContent,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = "#${row.index}",
+                    style = GlasmioTheme.typography.titleMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = colors.secondaryContent,
+                )
             }
-            GlassReadoutRow(stringResource(R.string.label_disk_total), PartitionMath.formatGiB(r.diskTotalBytes), colors)
-            GlassReadoutRow(
-                stringResource(R.string.label_gpt_allocated),
-                "${PartitionMath.formatGiB(r.allocatedBytes)} / ${PartitionMath.formatGiB(r.diskTotalBytes)}",
-                colors,
-            )
-            GlassReadoutRow(stringResource(R.string.label_gpt_free), PartitionMath.formatGiB(r.tailFreeBytes), colors)
-            GlassReadoutRow(stringResource(R.string.label_partition_count), r.alignedRows.size.toString(), colors)
-            GlassReadoutRow(
-                stringResource(R.string.partition_gpt_basis),
-                if (r.gptFromRoot) {
-                    stringResource(R.string.partition_gpt_root)
+            Spacer(Modifier.height(14.dp))
+            Column(
+                modifier = if (fillHeight) {
+                    Modifier.weight(1f).verticalScroll(rememberScrollState())
                 } else {
-                    stringResource(R.string.partition_gpt_fixture)
+                    Modifier.fillMaxWidth()
                 },
-                colors,
-            )
+            ) {
+                Text(
+                    text = PartitionMath.formatGiB(row.sizeBytes),
+                    style = GlasmioTheme.typography.headlineLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.content,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.partition_size_caption),
+                    style = GlasmioTheme.typography.bodySmall,
+                    color = colors.secondaryContent,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
+                Spacer(Modifier.height(8.dp))
+                GlassReadoutRow(
+                    stringResource(R.string.partition_detail_fraction),
+                    "${(fraction * 100f).toInt()}%",
+                    colors,
+                )
+                GlassReadoutRow(
+                    stringResource(R.string.partition_detail_role),
+                    roleLabel,
+                    colors,
+                )
+                GlassReadoutRow(
+                    stringResource(R.string.label_type_code),
+                    row.typeCode,
+                    colors,
+                )
+                GlassReadoutRow(
+                    stringResource(R.string.partition_detail_sectors),
+                    gpt?.let { "${it.startSector} - ${it.endSector}" } ?: "—",
+                    colors,
+                )
+                GlassReadoutRow(
+                    stringResource(R.string.partition_detail_sector_count),
+                    gpt?.let { (it.endSector - it.startSector + 1L).toString() } ?: "—",
+                    colors,
+                )
+                GlassReadoutRow(
+                    stringResource(R.string.partition_geometry_source),
+                    if (gpt != null) {
+                        stringResource(R.string.partition_gpt_root)
+                    } else {
+                        stringResource(R.string.partition_gpt_fixture)
+                    },
+                    colors,
+                )
+            }
             Spacer(Modifier.height(12.dp))
-            // fixup15 用户裁定：开始刷写按钮拆双按钮——刷入镜像（Prominent→Flash#wizard
-            // 深推）+备份镜像（disabled 占位：备份通道=批 CD 引擎面，写动作逐项授权纪律，
-            // 演示模式不装作可点）。
             Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GlasmioButton(
                     onClick = onStartFlash,
@@ -401,7 +706,7 @@ private fun PartitionOverviewCard(r: PartitionReading, onStartFlash: () -> Unit)
                     enabled = false,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.partition_backup_image))
+                    Text(stringResource(R.string.partition_backup_soon))
                 }
             }
         }
@@ -409,95 +714,220 @@ private fun PartitionOverviewCard(r: PartitionReading, onStartFlash: () -> Unit)
 }
 
 @Composable
-private fun PartitionDonutCenter(
-    selected: HomeMath.DonutSegment?,
-    r: PartitionReading,
-    colors: GlassColors,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (selected == null) {
-            val pct = (r.allocatedBytes.toFloat() / r.diskTotalBytes.coerceAtLeast(1L) * 100).toInt()
-            Text(
-                text = "$pct%",
-                style = GlasmioTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace),
-                color = colors.content,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = stringResource(R.string.home_gpt_allocated_pct),
-                style = GlasmioTheme.typography.labelLarge,
-                color = colors.secondaryContent,
-            )
-        } else {
-            Text(
-                text = selected.label,
-                style = GlasmioTheme.typography.titleMedium,
-                color = groupColor(selected.group),
-            )
-            Text(
-                text = PartitionMath.formatGiB(selected.bytes),
-                style = GlasmioTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace),
-                color = colors.content,
-            )
-            Text(
-                text = "${(HomeMath.fraction(selected.bytes, r.diskTotalBytes) * 100).toInt()}% ${stringResource(R.string.home_selected_of_total)}",
-                style = GlasmioTheme.typography.labelLarge,
-                color = colors.secondaryContent,
-            )
+private fun PartitionDetailScreen(index: Int, onStartFlash: () -> Unit) {
+    val reading = rememberPartitionReading(0)
+    val row = reading?.alignedRows?.firstOrNull { it.index == index }
+    val role = row?.let { HomeMath.partRole(it.byName, it.name, it.typeCode) }
+    val roleLabel = atlasRoleLabel(role)
+    val subtitle = if (row != null) {
+        "$roleLabel · ${PartitionMath.formatGiB(row.sizeBytes)}"
+    } else {
+        null
+    }
+    AtlasPage(
+        title = row?.name ?: "—",
+        subtitle = subtitle,
+    ) {
+        when {
+            reading == null -> item { PartitionLoading(LocalGlassColors.current.content) }
+            row == null -> item { PartitionEmpty(LocalGlassColors.current.content) }
+            else -> item {
+                PartitionDetailCard(
+                    reading = reading,
+                    index = index,
+                    onStartFlash = onStartFlash,
+                    fillHeight = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun PartitionDiagnosticFooter(r: PartitionReading, contentColor: Color) {
-    val channelLabel = when (r.channel) {
-        LivePartitionSource.PartitionSource.Proc -> "live /proc/partitions"
-        LivePartitionSource.PartitionSource.Sysfs -> "live /sys/block/sda"
-        LivePartitionSource.PartitionSource.Fixture -> "fixture"
+private fun PartitionCompactCatalog(
+    reading: PartitionReading?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenPartition: (Int) -> Unit,
+) {
+    val filtered = if (reading != null) {
+        remember(reading.groups, query) { filterGroups(reading.groups, query) }
+    } else {
+        null
     }
-    Text(
-        text = stringResource(
-            R.string.partition_diag,
-            channelLabel,
-            r.diag.procRows,
-            r.diag.sysfsRows,
-            if (r.diag.byNameOk) "OK" else "需 root",
-        ),
-        style = GlasmioTheme.typography.bodySmall,
-        color = contentColor.copy(alpha = 0.55f),
-        modifier = Modifier.padding(top = 12.dp),
-    )
-    Text(
-        text = stringResource(R.string.partition_gpt_basis) + "：" +
-            if (r.gptFromRoot) stringResource(R.string.partition_gpt_root)
-            else stringResource(R.string.partition_gpt_fixture),
-        style = GlasmioTheme.typography.bodySmall,
-        color = contentColor.copy(alpha = 0.55f),
-    )
+    val visibleGroups = filtered.orEmpty()
+    AtlasPage(
+        title = stringResource(R.string.nav_partition),
+        subtitle = stringResource(R.string.partition_subtitle),
+        actions = {
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = stringResource(R.string.home_refresh),
+                    tint = LocalGlassColors.current.content,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        },
+    ) {
+        if (reading == null) {
+            item { PartitionLoading(LocalGlassColors.current.content) }
+        } else {
+            item {
+                PartitionRailPanel(
+                    reading = reading,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxWidth().height(286.dp),
+                )
+            }
+            item {
+                PartitionSearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                )
+            }
+            if (visibleGroups.isEmpty()) {
+                item {
+                    PartitionNoMatches(
+                        onClear = { onQueryChange("") },
+                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                    )
+                }
+            } else {
+                for (group in visibleGroups) {
+                    item(key = "compact-group-${group.group}") {
+                        Text(
+                            text = HomeMath.label(group.group),
+                            style = GlasmioTheme.typography.labelLarge,
+                            color = LocalGlassColors.current.secondaryContent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp),
+                        )
+                    }
+                    item(key = "compact-list-${group.group}") {
+                        GlasmioGroupedList {
+                            group.rows.forEachIndexed { i, row ->
+                                PartitionCompactRow(
+                                    row = row,
+                                    showTopSeparator = i > 0,
+                                    onClick = { onOpenPartition(row.index) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun PartitionLoading(contentColor: Color) {
+private fun PartitionCompactRow(
+    row: PartitionRow,
+    showTopSeparator: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp),
+    ) {
+        if (showTopSeparator) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
+        }
+        Row(
+            modifier = Modifier.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(11.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(atlasRoleColor(role)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = row.name,
+                    style = GlasmioTheme.typography.bodyLarge,
+                    color = colors.content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${atlasRoleLabel(role)} · ${row.typeCode}",
+                    style = GlasmioTheme.typography.bodySmall,
+                    color = colors.secondaryContent,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = PartitionMath.formatGiB(row.sizeBytes),
+                style = GlasmioTheme.typography.bodyMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colors.content,
+            )
+        }
+    }
+}
+
+private fun filterGroups(
+    groups: List<PartitionGroups.RowGroup>,
+    query: String,
+): List<PartitionGroups.RowGroup> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return groups
+    return groups.mapNotNull { group ->
+        val rows = group.rows.filter { row ->
+            val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+            row.name.lowercase().contains(needle) ||
+                row.byName.orEmpty().lowercase().contains(needle) ||
+                row.typeCode.lowercase().contains(needle) ||
+                role.name.lowercase().contains(needle)
+        }
+        if (rows.isEmpty()) null else group.copy(rows = rows)
+    }
+}
+
+@Composable
+private fun PartitionLoading(contentColor: Color, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.fillMaxWidth().padding(32.dp),
     ) {
-        CircularProgressIndicator(color = contentColor, modifier = Modifier.size(28.dp))
+        CircularProgressIndicator(color = AtlasColors.Android, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(12.dp))
         Text(
             text = stringResource(R.string.partition_loading),
             style = GlasmioTheme.typography.bodyLarge,
-            color = contentColor.copy(alpha = 0.6f),
+            color = contentColor.copy(alpha = 0.60f),
         )
     }
 }
 
 @Composable
-private fun PartitionEmpty(contentColor: Color) {
-    GlasmioContentUnavailableView(
-        GlasmioContentUnavailableConfiguration.empty(
-            stringResource(R.string.partition_none_selected),
-        ).copy(image = rememberVectorPainter(Icons.Default.Storage)),
-        Modifier.fillMaxWidth().padding(32.dp),
-    )
+private fun PartitionEmpty(contentColor: Color, modifier: Modifier = Modifier) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.fillMaxWidth().padding(24.dp),
+    ) {
+        Icon(
+            Icons.Default.Storage,
+            contentDescription = null,
+            tint = contentColor.copy(alpha = 0.54f),
+            modifier = Modifier.size(32.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.partition_none_selected),
+            style = GlasmioTheme.typography.bodyMedium,
+            color = contentColor.copy(alpha = 0.64f),
+        )
+    }
 }

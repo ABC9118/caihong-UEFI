@@ -74,6 +74,7 @@
 
     <!-- partition -->
     <string name="partition_title">分区表</string>
+    <string name="partition_subtitle">实时整盘布局与可读分区详情</string>
     <string name="search_hint">搜索分区</string>
     <string name="search_cancel">取消</string>
     <string name="partition_empty_title">无匹配分区</string>
@@ -89,13 +90,20 @@
     <string name="partition_live_ok">Live /proc/partitions 读 OK，行数与 fixture 对账一致。</string>
     <string name="partition_live_sysfs">Live /sys/block/sda 读 OK（二级通道）。</string>
     <string name="partition_live_fallback">Live 读失败，显示 fixture（尺寸实测口径）。</string>
+    <string name="partition_live_failed">现场读取失败</string>
+    <string name="partition_live_sizes">分区尺寸来自设备实时读取</string>
+    <string name="partition_retry">重试现场读取</string>
     <string name="partition_diag">通道 %1$s · proc 读 %2$d 行 · sysfs 读 %3$d 行 · by-name %4$s</string>
     <string name="byname_degraded">by-name 枚举需 root（管理模式探针）。</string>
 
     <!-- partition page (batch BC) + common back action -->
     <string name="nav_back">返回</string>
     <string name="partition_overview">概览</string>
+    <string name="partition_rail_title">整盘分区轨</string>
+    <string name="partition_rail_meta">%1$s · %2$d 个分区</string>
+    <string name="partition_selector">分区列表</string>
     <string name="partition_loading">正在读取分区表…</string>
+    <string name="partition_size_caption">分区大小</string>
     <string name="partition_gpt_basis">GPT 口径</string>
     <string name="partition_gpt_root">root sgdisk --print</string>
     <string name="partition_gpt_fixture">fixture 几何（如实标注）</string>
@@ -105,8 +113,10 @@
     <string name="partition_detail_fraction">占盘</string>
     <string name="partition_detail_sectors">起止扇区</string>
     <string name="partition_detail_sector_count">扇区数</string>
+    <string name="partition_geometry_source">几何来源</string>
     <string name="partition_flash_image">刷入镜像</string>
     <string name="partition_backup_image">备份镜像</string>
+    <string name="partition_backup_soon">备份镜像 · 即将开放</string>
 
     <!-- flash wizard -->
     <string name="flash_title">部署</string>
@@ -149,32 +159,54 @@
 
     <!-- manage -->
     <string name="manage_title">管理</string>
+    <string name="manage_subtitle">运行设备检查并管理当前可用工具</string>
     <string name="tab_probe">探针</string>
     <string name="tab_ops">操作</string>
     <string name="manage_group_android">安卓操作</string>
     <string name="manage_group_windows">Windows 操作</string>
+    <string name="manage_available">当前可用</string>
+    <string name="manage_reference">只读与尚未开放</string>
+    <string name="manage_run">运行</string>
+    <string name="manage_ok">正常</string>
+    <string name="manage_review">需检查</string>
+    <string name="manage_read_only">只读</string>
+    <string name="manage_coming_soon">即将开放</string>
+    <string name="manage_root_title">Root 访问</string>
+    <string name="manage_root_summary">手动运行 su 检查并查看结果</string>
+    <string name="manage_gpt_title">GPT 详情</string>
+    <string name="manage_gpt_summary">通过 sgdisk 读取分区表</string>
+    <string name="manage_uefi_title">UEFI 启动项</string>
+    <string name="manage_uefi_summary">只读查看固件启动项，不写入变量</string>
+    <string name="manage_gpt_backup_summary_short">此版本尚未接入备份与恢复工具</string>
     <string name="manage_gpt_backup">GPT 备份引导</string>
     <string name="manage_gpt_backup_summary">一切雕刻之前先备份：gptwrite --backup（主表+备份表，2 × 10 MiB）→ 校验 sha256 → adb pull 到电脑存档。恢复=gptwrite --restore（root）。v0.2 仅只读引导；执行随刷写通道批落地。</string>
     <string name="manage_mirror_test">镜像站延迟测试</string>
     <string name="manage_mirror_test_btn">测试</string>
     <string name="mirror_results_count">已测 %1$d 个端点</string>
     <string name="manage_ntfs_fix">修复 NTFS（ntfsfix）</string>
+    <string name="manage_ntfs_title">NTFS 恢复</string>
+    <string name="manage_ntfs_summary_short">此版本尚未开放修复检查</string>
     <string name="manage_ntfs_done">ntfsfix 已排队（mock）</string>
     <string name="manage_9008">9008 / EDL 恢复</string>
+    <string name="manage_9008_summary_short">尚未提供固件下载模式引导</string>
     <string name="manage_uefi_items">UEFI 启动项</string>
     <string name="manage_uefi_readonly">v1 只读显示（设备端无 UEFI 变量运行时，uefivarstore 0.5 MiB）。</string>
     <string name="ntfs_statement">ntfsfix 对脏卷是恢复手段而非修复保证，操作前请先备份。</string>
 
     <!-- settings -->
     <string name="settings_title">设置</string>
+    <string name="settings_subtitle">下载、界面与应用信息</string>
     <string name="group_download">下载</string>
     <string name="group_interface">界面</string>
     <string name="group_about">关于</string>
     <string name="pref_mirror_mode">默认下载通道</string>
     <string name="pref_mirrors">镜像站列表</string>
+    <string name="pref_mirror_test_title">镜像站延迟</string>
+    <string name="pref_mirror_test_summary">测量到 GitHub 的连接耗时</string>
+    <string name="pref_mirror_test_action">测试</string>
     <string name="pref_autospeed">自动测速选择</string>
     <string name="pref_screen_on">刷写时屏幕常亮</string>
-    <string name="pref_screen_on_summary">框架期本地开关；持久化随向导设置面（批 CD）落地。</string>
+    <string name="pref_screen_on_summary">在应用内保持屏幕常亮</string>
     <string name="settings_effect_note">液态玻璃由 Glasmio 原生管线承载（自研 shader，无第三方模糊）；HDR 折射效果不迁移（D7）。</string>
     <string name="pref_theme_mode">主题模式</string>
     <string name="pref_dark_style">深色样式</string>
@@ -182,6 +214,7 @@
     <string name="pref_effect_layer">效果层</string>
     <string name="effect_layer_note">材质模糊（coui-blur）需 API 33+ runtime shader；不支持的设备自动回落不透明。</string>
     <string name="nav_mode_rail">侧边栏</string>
+    <string name="nav_mode_top">顶部标签栏</string>
     <string name="nav_mode_floating">悬浮底栏</string>
     <string name="nav_mode_auto">自动（随窗口）</string>
     <string name="effect_none">关闭（不透明）</string>
@@ -193,6 +226,13 @@
     <string name="dark_medium">适中</string>
     <string name="dark_gentle">柔和</string>
     <string name="about_version">版本</string>
+    <string name="about_repository">GitHub 仓库</string>
+    <string name="about_repository_summary">ABC9118/caihong-UEFI</string>
+    <string name="about_author">作者</string>
+    <string name="about_author_name">ABC9118</string>
+    <string name="about_check_update">检查更新</string>
+    <string name="about_check_update_summary">打开 GitHub Releases</string>
+    <string name="about_open">打开</string>
     <string name="about_license">许可声明</string>
     <string name="about_demo">演示模式说明</string>
     <string name="about_demo_text">本壳所有危险操作均为 mock：无 root、无分区访问、无网络。</string>
@@ -264,14 +304,17 @@
 
     <!-- deploy landing (fixup15) -->
     <string name="deploy_boot_patch">合体 boot 修补</string>
-    <string name="deploy_boot_patch_summary">合体 boot 镜像修补</string>
+    <string name="deploy_subtitle">启动镜像与操作系统部署</string>
+    <string name="deploy_boot_patch_summary">合体 boot 镜像修补与重打包</string>
     <string name="deploy_pending">页面随批 CD 落地</string>
     <string name="deploy_windows">Windows 部署</string>
-    <string name="deploy_windows_summary">刷写向导事务流</string>
+    <string name="deploy_windows_summary">准备分区、下载并写入 Windows</string>
     <string name="deploy_linux">Linux 部署</string>
     <string name="deploy_macos">macOS 部署</string>
-    <string name="deploy_reserved">入口预留</string>
-    <string name="deploy_start">开始</string>
+    <string name="deploy_reserved">计划中的部署入口</string>
+    <string name="deploy_start">开始部署</string>
+    <string name="deploy_ready">可部署</string>
+    <string name="deploy_coming_soon">即将开放</string>
 
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT 读回：%1$d 条目</string>
