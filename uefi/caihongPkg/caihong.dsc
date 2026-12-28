@@ -120,6 +120,12 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerInBootOrder|FALSE
   gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand|TRUE
   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable|TRUE
+  # PE 模式（#157 staged）：PcdChPeModeTest=1 → MemoryMapLib 高段三行 Conv
+  #   （PE ramdisk >4GB 连续块可落，#135 死结解除；run#85 同图形态）；=0 产品
+  #   默认（iter3.75 Reserv 维持，完整 Windows storufs 直址）。仅诊断 FD 变体
+  #   经 build-uefi.yml pe_mode 输入程序化翻 TRUE（前后打印审计）；本行
+  #   FALSE = 审计闭合（拍板模式沿用 R3/GUI 批显式写链先例）。
+  gCaihongPkgTokenSpaceGuid.PcdChPeModeTest|FALSE
 
 [LibraryClasses]
   #

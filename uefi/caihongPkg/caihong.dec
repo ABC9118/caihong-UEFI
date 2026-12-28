@@ -13,8 +13,9 @@
 #  否则 Mu_Basecore 的 DebugMacroCheck 构建插件在 PreBuild 阶段
 #  以 Path(None) 崩溃（首轮 CI run#1 的失败根因）。
 #
-#  板级不定义新 PCD/协议/GUID（数值全部来自上游 SiliciumPkg/QcomPkg
-#  的 DEC），因此只有 [Defines] 段。
+# 板级 PCD/协议/GUID：#157 起首登自有 PCD（PcdChPeModeTest，PE 模式
+#   内存图诊断位，FixedAtBuild，默认 FALSE=产品 FD 字节级不变）；
+#   其余数值仍全部来自上游 SiliciumPkg/QcomPkg 的 DEC。
 #
 ##
 
@@ -23,3 +24,9 @@
   PACKAGE_NAME                   = caihong
   PACKAGE_GUID                   = 3327063F-7815-45FE-A9B2-E0642D171DDE
   PACKAGE_VERSION                = 0.1
+
+[Guids]
+  gCaihongPkgTokenSpaceGuid = { 0x6F2A4C8E, 0x3B1D, 0x4E59, { 0x9A, 0x7C, 0x2D, 0x5F, 0x8B, 0x0E, 0x4C, 0x61 } }
+
+[PCDs]
+  gCaihongPkgTokenSpaceGuid.PcdChPeModeTest|FALSE|BOOLEAN|0x00000001

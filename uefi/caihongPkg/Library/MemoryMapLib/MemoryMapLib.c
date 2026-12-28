@@ -22,6 +22,17 @@
 //   放置=dt-candidate）。HYP 0xE00000 经本机 DT + giulia 同 SoC 表双证。
 
 #include <Library/MemoryMapLib.h>
+#include <Library/PcdLib.h>
+
+// PE 模式（#157 staged，2026-12-28；设计=DESIGN-pe-mode-memory-map.md）：
+//   PcdChPeModeTest=1（仅诊断 FD 变体，build-uefi.yml pe_mode 输入）时
+//   高段三行分类 Conv —— bootmgr ramdisk 落 >4GB 连续块（#135 死结
+//   0xc0000017 解除；PE 不跑 Windows 存储栈内核路径，UFS identity
+//   Check Condition 问题不适用）；=0（默认/产品）维持 iter3.75 Reserv
+//   （完整 Windows storufs 直址需要高段隐藏，#114 修复链）。
+//   FixedAtBuild=编译期常量，本 BASE 库无运行时 PCD 依赖；三行仅
+//   MemoryType 字段换宏，其余字段/证据标注/iter3.75 注释全不动。
+#define CH_HIGHMEM_TYPE (FixedPcdGet8 (PcdChPeModeTest) ? Conv : Reserv)
 
 STATIC
 EFI_MEMORY_REGION_DESCRIPTOR
@@ -126,9 +137,12 @@ gMemoryDescriptor[] = {
   //   后 Windows 可见 ~1.3GB 低段，Mm 非页池天然全在 <4GB → storufs 直址可行。
   //   #125 探针定案 GICR=HAL 0x20000 步进行走踩本机 0x171A0000 洞（RD 帧全活、
   //   布局 0x40000 非标），MADT 已回 #114 原 728B。
-  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
-  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
-  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
+  //   【#157 PE 模式】PcdChPeModeTest=1 时本行三行分类翻 Conv（宏
+  //   CH_HIGHMEM_TYPE）= iter3.26-3.74 已实证形态（run#85 PE 桌面同图）；
+  //   产品默认 0 = 字节级不变。
+  {"OS_HighMem_Lo",       0x880000000ULL, 0x02F700000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, CH_HIGHMEM_TYPE, WRITE_BACK_XN}, // iomem-live 880000000-8af6fffff
+  {"OS_HighMem_Mid",      0x8B0000000ULL, 0x005F00000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, CH_HIGHMEM_TYPE, WRITE_BACK_XN}, // iomem-live 8b0000000-8b5efffff（取整至 8b5f00000）
+  {"OS_HighMem_Hi",       0x8C0000000ULL, 0x33E5C0000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, CH_HIGHMEM_TYPE, WRITE_BACK_XN}, // iomem-live 8c0000000-bfe5befff
 
   // 高 DDR 调试区（>4GB）：iter3.26 修正地址笔误 A→B（iomem-live 实测
   // bfe5c0000/bfe800000；原 0xAFE5C0000 系 pad2-os 表转录错位，位于高段中部，
