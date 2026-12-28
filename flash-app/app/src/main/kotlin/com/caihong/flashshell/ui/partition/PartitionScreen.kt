@@ -196,8 +196,8 @@ private fun PartitionSplitPane(
     r: PartitionReading,
     selectedIndex: Int,
     onStartFlash: () -> Unit,
-    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit,
 ) {
     val colors = LocalGlassColors.current
     val listState = rememberLazyListState()
