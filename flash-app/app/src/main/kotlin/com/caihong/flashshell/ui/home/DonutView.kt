@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.HomeMath.DonutSegment
 import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.data.PartRole
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -69,15 +70,15 @@ internal object RolePalette {
     val Other = Color(0xFF8E8E93) // iOS 系统灰
 }
 
-internal fun roleColor(role: HomeMath.PartRole?): Color = when (role) {
-    HomeMath.PartRole.AndroidSmall -> RolePalette.AndroidSmall
-    HomeMath.PartRole.Super -> RolePalette.Super
-    HomeMath.PartRole.Userdata -> RolePalette.Userdata
-    HomeMath.PartRole.Esp -> RolePalette.Esp
-    HomeMath.PartRole.Windows -> RolePalette.Windows
-    HomeMath.PartRole.Linux -> RolePalette.Linux
-    HomeMath.PartRole.Macos -> RolePalette.Macos
-    null, HomeMath.PartRole.Other -> PartitionPalette.Other
+internal fun roleColor(role: PartRole?): Color = when (role) {
+    PartRole.AndroidSmall -> RolePalette.AndroidSmall
+    PartRole.Super -> RolePalette.Super
+    PartRole.Userdata -> RolePalette.Userdata
+    PartRole.Esp -> RolePalette.Esp
+    PartRole.Windows -> RolePalette.Windows
+    PartRole.Linux -> RolePalette.Linux
+    PartRole.Macos -> RolePalette.Macos
+    null, PartRole.Other -> PartitionPalette.Other
 }
 
 /**

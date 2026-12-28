@@ -80,21 +80,24 @@ fun DeployScreen(onStartWindows: () -> Unit) {
     ) {
         item {
             StaggerItem(0) {
+                // for 语句（chunked/forEachIndexed 等 inline 高阶 lambda 不继承
+                // Composable 上下文——轮 60 编译门实证，同 ShellApp tabItems 纪律）
                 if (wide) {
                     Column {
-                        cards.chunked(2) { rowCards ->
+                        for (i in cards.indices step 2) {
                             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                rowCards.forEach { spec ->
-                                    DeployCard(spec, Modifier.weight(1f))
+                                DeployCard(cards[i], Modifier.weight(1f))
+                                if (i + 1 < cards.size) {
+                                    DeployCard(cards[i + 1], Modifier.weight(1f))
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
+                            if (i + 2 < cards.size) Spacer(Modifier.height(16.dp))
                         }
                     }
                 } else {
                     Column {
-                        cards.forEachIndexed { i, spec ->
-                            DeployCard(spec, Modifier.fillMaxWidth())
+                        for (i in cards.indices) {
+                            DeployCard(cards[i], Modifier.fillMaxWidth())
                             if (i < cards.lastIndex) Spacer(Modifier.height(16.dp))
                         }
                     }

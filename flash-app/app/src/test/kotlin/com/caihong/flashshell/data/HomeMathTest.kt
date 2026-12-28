@@ -80,28 +80,28 @@ class HomeMathTest {
 
     @Test
     fun partRole_fixture_roles() {
-        assertEquals(HomeMath.PartRole.Esp, HomeMath.partRole("esp", "esp", "EF00"))
-        assertEquals(HomeMath.PartRole.Super, HomeMath.partRole("super", "super", "FFFF"))
-        assertEquals(HomeMath.PartRole.Userdata, HomeMath.partRole("userdata", "userdata", "A03A"))
-        assertEquals(HomeMath.PartRole.Windows, HomeMath.partRole("windows", "windows", "0700"))
-        assertEquals(HomeMath.PartRole.Windows, HomeMath.partRole("msr", "msr", "FFFF"))
+        assertEquals(PartRole.Esp, HomeMath.partRole("esp", "esp", "EF00"))
+        assertEquals(PartRole.Super, HomeMath.partRole("super", "super", "FFFF"))
+        assertEquals(PartRole.Userdata, HomeMath.partRole("userdata", "userdata", "A03A"))
+        assertEquals(PartRole.Windows, HomeMath.partRole("windows", "windows", "0700"))
+        assertEquals(PartRole.Windows, HomeMath.partRole("msr", "msr", "FFFF"))
         // A03A 非 userdata=Android 小分区；未核 oem=Other（识别不全先不管裁定）
-        assertEquals(HomeMath.PartRole.AndroidSmall, HomeMath.partRole(null, "boot", "A03A"))
-        assertEquals(HomeMath.PartRole.Other, HomeMath.partRole("oem01（名称未核）", "oem01", "—"))
+        assertEquals(PartRole.AndroidSmall, HomeMath.partRole(null, "boot", "A03A"))
+        assertEquals(PartRole.Other, HomeMath.partRole("oem01（名称未核）", "oem01", "—"))
     }
 
     @Test
     fun partRole_linux_macos_recognition() {
         // Linux=gdisk 8xxx 系（8300 文件系统/8200 交换/8E00 LVM）或名称 hint
-        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole(null, "sda20", "8300"))
-        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole(null, "swap", "8200"))
-        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole(null, "lvm", "8E00"))
-        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole("linux_root", "sda21", "—"))
+        assertEquals(PartRole.Linux, HomeMath.partRole(null, "sda20", "8300"))
+        assertEquals(PartRole.Linux, HomeMath.partRole(null, "swap", "8200"))
+        assertEquals(PartRole.Linux, HomeMath.partRole(null, "lvm", "8E00"))
+        assertEquals(PartRole.Linux, HomeMath.partRole("linux_root", "sda21", "—"))
         // macOS=Apple AF 系（AF00 HFS+/ABA1 boot）或名称 hint
-        assertEquals(HomeMath.PartRole.Macos, HomeMath.partRole(null, "disk0s2", "AF00"))
-        assertEquals(HomeMath.PartRole.Macos, HomeMath.partRole("apple_boot", "sda22", "—"))
+        assertEquals(PartRole.Macos, HomeMath.partRole(null, "disk0s2", "AF00"))
+        assertEquals(PartRole.Macos, HomeMath.partRole("apple_boot", "sda22", "—"))
         // 类型码优先于名称 hint（EF00 是 ESP 不是其他）
-        assertEquals(HomeMath.PartRole.Esp, HomeMath.partRole("mac_esp", "esp", "EF00"))
+        assertEquals(PartRole.Esp, HomeMath.partRole("mac_esp", "esp", "EF00"))
     }
 
     @Test
@@ -121,7 +121,7 @@ class HomeMathTest {
             listOf("super", "userdata", "ESP", "Windows", "其他"),
             segments.map { it.label },
         )
-        assertEquals(HomeMath.PartRole.Super, segments[0].role)
+        assertEquals(PartRole.Super, segments[0].role)
         assertEquals(14 * PartitionMath.GiB, segments[0].bytes)
         assertEquals(100 * PartitionMath.GiB + 16 * PartitionMath.MiB, segments[3].bytes)
         assertEquals(8 * PartitionMath.MiB, segments[4].bytes)
