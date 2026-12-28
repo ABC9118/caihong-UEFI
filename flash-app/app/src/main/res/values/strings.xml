@@ -5,9 +5,11 @@
     <!-- nav -->
     <string name="nav_home">Home</string>
     <string name="nav_partition">Partitions</string>
-    <string name="nav_flash">Flash wizard</string>
+    <string name="nav_flash">Deploy</string>
     <string name="nav_manage">Manage</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_sidebar_toggle">Show Sidebar</string>
 
     <!-- common -->
     <string name="demo_mode">Demo mode — no root, no partition I/O, no network. Every action is mocked.</string>
@@ -71,7 +73,7 @@
     <string name="partition_start_flash">Start flash</string>
 
     <!-- flash wizard -->
-    <string name="flash_title">Flash wizard</string>
+    <string name="flash_title">Deploy</string>
     <string name="step_prepare">Prepare</string>
     <string name="step_partition">Partition</string>
     <string name="step_confirm">Confirm</string>

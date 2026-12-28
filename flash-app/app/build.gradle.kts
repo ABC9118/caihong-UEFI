@@ -33,6 +33,18 @@ android {
         versionName = "0.2"
     }
 
+    packaging {
+        resources {
+            // 体积口径（用户 2026-12-28 裁定 30-40MB）：glasmio-icons 中央完整件携带
+            // ~76MB SF Symbols 几何 sfc assets（assets/glasmio/sfcompose/*.sfc×73，
+            // AAR 71.4MB 中绝大部分）——默认 MaterialGlasmioIconResolver 走
+            // material-icons-extended 向量兜底渲染符号名，运行时无路径读 sfc——打包
+            // 排除（类链完整保留，上游控件效果不变）。体积回落以 CI size audit 步
+            // du 审计实证（批 A stripped 时代 debug 19.93MB 口径+五屏内容增量）。
+            excludes += "assets/glasmio/sfcompose/**"
+        }
+    }
+
     buildTypes {
         release {
             // 30MB 口径（用户裁定）：R8 全树剪枝 + 资源收缩。debug 诊断件为未优化

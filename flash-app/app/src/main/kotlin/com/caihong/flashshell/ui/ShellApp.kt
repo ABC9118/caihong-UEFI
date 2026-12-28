@@ -77,6 +77,7 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
 /**
@@ -105,7 +106,10 @@ fun ShellApp() {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
     val navigationBackdrop = rememberLayerBackdrop()
-    val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = true)
+    // initiallyExpanded=false（用户 2026-12-28 裁定侧栏/顶栏互斥后）：Automatic 态
+    // 启动=顶栏常态五 tab，汉堡/compact 拖动触发 onExpand→toggleSidebar→morph 展开
+    // 侧栏覆盖层；SplitView 时代的 initiallyExpanded=true 常显口径随 fixup8 一并撤。
+    val adaptiveNavigation = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = false)
     val navigationLayout = glasmioNavigationLayout()
     val barStyle = glasmioNavigationBarStyle()
     val compactProgress = remember { mutableFloatStateOf(0f) }
@@ -213,10 +217,12 @@ fun ShellApp() {
                         state = adaptiveNavigation,
                         contentBackdrop = navigationBackdrop,
                         layout = navigationLayout,
-                        // SplitView=关 tab morph（Automatic 态 topBar 接入后 tabHosts>0 触发
-                        // 侧栏↔顶栏互斥动画——用户裁定横屏侧栏+顶栏共存随时切换——SplitView
-                        // 态 expanded=open（initiallyExpanded=true）侧栏常显，顶 bar 独立渲染）
-                        sidebarTransition = io.github.neoruaa.glasmio.scaffold.GlasmioSidebarTransition.SplitView,
+                        // sidebarTransition 不显式传=默认 Automatic（用户 2026-12-28 裁定：
+                        // 侧栏与顶栏互斥同时只存一个——Automatic 态 usesTabMorph=true，顶栏
+                        // morph 成侧栏（源码 GlasmioAdaptiveNavigation.kt:458-461：
+                        // expanded||morphing 时 primary 铺满覆盖+scrim+BackHandler 关闭）；
+                        // SplitView 态 progress 被 LaunchedEffect snapTo(0f) 恒 0 致侧栏
+                        // 全宽覆盖内容被遮挡（实机反馈坐实），撤 fixup8 的 SplitView 传法）
                         sidebar = { ShellSidebar(adaptiveNavigation, selectedRoot) { selectTab(it) } },
                     ) {
                         GlasmioNavigationScaffold(
@@ -236,18 +242,24 @@ fun ShellApp() {
                             // 顶/底导航=GlasmioNavigationBar 原生（GlasmioTabItem+SfSymbol——
                             // 完整 glasmio-icons 中央原版件恢复后 SfIcon 链原生工作；按住液态
                             // 玻璃切换/indicator 滑动/玻璃胶囊=上游原生，自绘 GlassTabBar 退役）
+                            // 顶栏=GlasmioTabBar 上游原生（sample 同款）——onSidebarToggle
+                            // 首位汉堡槽接 toggleSidebar（Automatic 态 morph 展开侧栏的触发
+                            // 源；GlasmioNavigationBar 无此参数=此前「侧栏收回后弹不出来」
+                            // 根因）；尾随 search 项=GlasmioTabBar 结构强制（CD 批 header
+                            // search 接面，onSearchClick 暂空）
                             topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
                                 { availableWidth ->
                                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                                        GlasmioNavigationBar(
+                                        GlasmioTabBar(
                                             items = tabItems,
                                             selectedKey = selectedRoot,
                                             onSelected = ::selectTab,
                                             onReselect = ::selectTab,
-                                            onExpand = { adaptiveNavigation.toggleSidebar() },
-                                            compactProgress = compactProgress,
-                                            compactSize = 44.dp,
-                                            style = GlasmioNavigationBarStyle.Horizontal,
+                                            onSearchClick = {},
+                                            searchKey = "search",
+                                            searchLabel = stringResource(R.string.nav_search),
+                                            onSidebarToggle = { adaptiveNavigation.toggleSidebar() },
+                                            sidebarToggleLabel = stringResource(R.string.nav_sidebar_toggle),
                                             modifier = Modifier.widthIn(max = availableWidth.coerceAtMost(760.dp)),
                                         )
                                     }

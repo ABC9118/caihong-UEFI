@@ -5,9 +5,11 @@
     <!-- nav -->
     <string name="nav_home">首页</string>
     <string name="nav_partition">分区表</string>
-    <string name="nav_flash">刷写向导</string>
-    <string name="nav_manage">管理模式</string>
+    <string name="nav_flash">部署</string>
+    <string name="nav_manage">管理</string>
     <string name="nav_settings">设置</string>
+    <string name="nav_search">搜索</string>
+    <string name="nav_sidebar_toggle">展开侧栏</string>
 
     <!-- common -->
     <string name="demo_mode">演示模式：无 root、无分区读写、无网络，一切操作均为 mock。</string>
@@ -71,7 +73,7 @@
     <string name="partition_start_flash">开始刷写</string>
 
     <!-- flash wizard -->
-    <string name="flash_title">刷写向导</string>
+    <string name="flash_title">部署</string>
     <string name="step_prepare">准备</string>
     <string name="step_partition">分区</string>
     <string name="step_confirm">确认</string>
@@ -110,7 +112,7 @@
     <string name="firstboot_tips">首启：oc.cmd 无声 30–60 秒→自动重启→二启自动登录→compact 2–5 分钟，「卡住」属正常。</string>
 
     <!-- manage -->
-    <string name="manage_title">管理模式</string>
+    <string name="manage_title">管理</string>
     <string name="tab_probe">探针</string>
     <string name="tab_ops">操作</string>
     <string name="manage_group_android">安卓操作</string>
