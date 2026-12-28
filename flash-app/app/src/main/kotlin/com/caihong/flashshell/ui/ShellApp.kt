@@ -213,7 +213,9 @@ fun ShellApp() {
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
-                Screen.Home.name -> HomeScreen()
+                Screen.Home.name -> HomeScreen(
+                    drawUnderTopBar = navigationLayout == GlasmioNavigationLayout.TopTabs,
+                )
                 Screen.Partition.name -> PartitionScreen(
                     entryKey,
                     onNavigate = ::navigate,
@@ -253,6 +255,7 @@ fun ShellApp() {
                         state = adaptiveNavigation,
                         contentBackdrop = navigationBackdrop,
                         layout = navigationLayout,
+                        sidebarWidth = 200.dp,
                         // sidebarTransition 不显式传=默认 Automatic（用户 2026-12-28 裁定：
                         // 侧栏与顶栏互斥同时只存一个——Automatic 态 usesTabMorph=true，顶栏
                         // morph 成侧栏（源码 GlasmioAdaptiveNavigation.kt:458-461：
@@ -317,9 +320,17 @@ fun ShellApp() {
                                 }
                             },
                         ) { padding ->
-                            // 顶 padding 消费=topBar 72dp 让位（scaffold 已算 headerTop+72）；
+                            // 非首页消费顶栏 72dp；首页把暖色材质头部延伸到顶栏下方供玻璃采样。
+                            // 顶 padding 口径（scaffold 已算 headerTop+72）；
                             // 水平 inset 页内自管（各屏 contentPadding 口径），避免双倍。
-                            Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                            val drawHomeUnderTopBar =
+                                selectedRoot == Screen.Home.name &&
+                                    navigationLayout == GlasmioNavigationLayout.TopTabs
+                            Box(
+                                Modifier.fillMaxSize().padding(
+                                    top = if (drawHomeUnderTopBar) 0.dp else padding.calculateTopPadding(),
+                                ),
+                            ) {
                                 val tabEntries = Screen.entries.associate { screen ->
                                     screen.name to key(screen.name) {
                                         rememberDecoratedNavEntries(

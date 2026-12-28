@@ -1,5 +1,8 @@
 package com.caihong.flashshell.ui.home
 
+import android.content.Context
+import android.os.BatteryManager
+import android.os.Build
 import android.os.StatFs
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -7,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.caihong.flashshell.data.BuildPropSource
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
@@ -38,7 +42,11 @@ data class HomeReading(
     val model: String?,
     val systemVersion: String?,
     val androidRelease: String,
+    val securityPatch: String?,
+    val kernelVersion: String?,
     val abi: String,
+    val batteryPercent: Int?,
+    val charging: Boolean,
     val dataAvailBytes: Long?,
     val dataTotalBytes: Long?,
     val rootOk: Boolean,
@@ -62,15 +70,20 @@ data class HomeReading(
 /** 首页读数（refreshKey 递增触发重读；组装期=null=加载态）。 */
 @Composable
 fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
+    val context = LocalContext.current
     var reading by remember(refreshKey) { mutableStateOf<HomeReading?>(null) }
     LaunchedEffect(refreshKey) {
-        reading = withContext(Dispatchers.IO) { assembleHomeReading() }
+        reading = withContext(Dispatchers.IO) { assembleHomeReading(context) }
     }
     return reading
 }
 
-private fun assembleHomeReading(): HomeReading {
+private fun assembleHomeReading(context: Context): HomeReading {
     val dataStat = runCatching { StatFs("/data") }.getOrNull()
+    val battery = context.getSystemService(BatteryManager::class.java)
+    val batteryPercent = battery
+        ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        ?.takeIf { it in 0..100 }
     val (liveRows, channel) = LivePartitionSource.sdaPartitionsWithFallback()
     val aligned = HomeMath.alignLiveSizes(PartitionFixture.PARTITIONS, liveRows)
     val tailFree = PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong() * PartitionFixture.SECTOR_BYTES
@@ -85,8 +98,15 @@ private fun assembleHomeReading(): HomeReading {
     return HomeReading(
         model = rootOemModel() ?: BuildPropSource.oemModel(),
         systemVersion = BuildPropSource.systemVersionId(),
-        androidRelease = android.os.Build.VERSION.RELEASE,
-        abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "—",
+        androidRelease = Build.VERSION.RELEASE,
+        securityPatch = Build.VERSION.SECURITY_PATCH.takeIf { it.isNotBlank() },
+        kernelVersion = System.getProperty("os.version")
+            ?.trim()
+            ?.substringBefore('-')
+            ?.takeIf { it.isNotBlank() },
+        abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "—",
+        batteryPercent = batteryPercent,
+        charging = battery?.isCharging == true,
         dataAvailBytes = dataStat?.availableBytes,
         dataTotalBytes = dataStat?.totalBytes,
         rootOk = ProbeState.rootOk,

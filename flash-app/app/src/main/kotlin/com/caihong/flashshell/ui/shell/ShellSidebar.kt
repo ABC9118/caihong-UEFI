@@ -13,7 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.Screen
@@ -44,14 +44,16 @@ internal fun ShellSidebar(
         Modifier.fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 6.dp),
     ) {
         GlasmioSidebarToolbar(
             leading = {
                 Text(
-                    text = stringResource(R.string.app_name),
-                    style = GlasmioTheme.typography.headlineLarge,
-                    modifier = Modifier.padding(start = 12.dp),
+                    text = "caihong",
+                    style = GlasmioTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             },
             trailing = {

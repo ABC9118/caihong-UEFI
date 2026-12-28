@@ -41,8 +41,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -51,9 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.HomeBandMath
@@ -69,11 +65,11 @@ import kotlin.math.roundToInt
 
 /**
  * 首页完整构图：
- * · 横屏 4/8 不对称双栏：左=状态+Android，右=Windows 双容量仪表；
+ * · 横屏 4/8 不对称双栏：左=状态+Android，右=部署卷容量；
  * · 竖屏仍维持 3/5 关系，窗口过窄才改成单栏；
  * · 分区角色带跨全宽，以角色字形、尺寸和选中抬升表达内容，不显示整盘百分比。
  *
- * 彩色大卡是读数内容本身，不再叠玻璃；玻璃由壳级导航/工具栏采样这些色块。
+ * 用量不可读时展示真实分区容量，不用空环占据视觉面积。
  */
 @Composable
 internal fun HomeDashboard(reading: HomeReading) {
@@ -96,23 +92,23 @@ internal fun HomeDashboard(reading: HomeReading) {
                         ) {
                             DeploymentStatusCard(
                                 reading = reading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 214.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                             )
                             AndroidSystemCard(
                                 reading = reading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 250.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 272.dp),
                             )
                         }
                         WindowsStorageCard(
                             reading = reading,
-                            modifier = Modifier.weight(0.64f).heightIn(min = 480.dp),
+                            modifier = Modifier.weight(0.64f).heightIn(min = 444.dp),
                         )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        DeploymentStatusCard(reading, Modifier.fillMaxWidth().heightIn(min = 214.dp))
-                        AndroidSystemCard(reading, Modifier.fillMaxWidth().heightIn(min = 250.dp))
-                        WindowsStorageCard(reading, Modifier.fillMaxWidth().heightIn(min = 480.dp))
+                        DeploymentStatusCard(reading, Modifier.fillMaxWidth().heightIn(min = 140.dp))
+                        AndroidSystemCard(reading, Modifier.fillMaxWidth().heightIn(min = 272.dp))
+                        WindowsStorageCard(reading, Modifier.fillMaxWidth().heightIn(min = 380.dp))
                     }
                 }
             }
@@ -145,18 +141,18 @@ private fun DeploymentStatusCard(
 
     Box(
         modifier
-            .clip(RoundedCornerShape(30.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(fill),
     ) {
         WindowsMark(
             color = ink,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(18.dp)
-                .size(92.dp)
+                .padding(16.dp)
+                .size(76.dp)
                 .alpha(0.12f),
         )
-        Column(Modifier.fillMaxWidth().padding(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WindowsMark(color = ink, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -167,7 +163,7 @@ private fun DeploymentStatusCard(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = status,
                 style = GlasmioTheme.typography.headlineLarge,
@@ -175,11 +171,11 @@ private fun DeploymentStatusCard(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = detail,
-                style = GlasmioTheme.typography.bodyLarge,
-                color = ink.copy(alpha = 0.74f),
+                style = GlasmioTheme.typography.bodyMedium,
+                color = ink.copy(alpha = 0.82f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -193,8 +189,42 @@ private fun AndroidSystemCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
+    val totalBytes = reading.dataTotalBytes
+    val availableBytes = reading.dataAvailBytes
+    val usedBytes = if (totalBytes != null && availableBytes != null) {
+        (totalBytes - availableBytes).coerceAtLeast(0L)
+    } else {
+        null
+    }
+    val availableFraction = if (totalBytes != null && totalBytes > 0L && availableBytes != null) {
+        (availableBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val fraction by animateFloatAsState(
+        targetValue = availableFraction,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 220f),
+        label = "androidStorageAvailability",
+    )
+    val availableText = availableBytes?.let(PartitionMath::formatGiB) ?: "—"
+    val totalText = totalBytes?.let(PartitionMath::formatGiB)
+    val storageSummary = if (usedBytes != null && totalText != null) {
+        stringResource(
+            R.string.home_storage_summary,
+            PartitionMath.formatGiB(usedBytes),
+            totalText,
+        )
+    } else {
+        stringResource(R.string.home_storage_total_unknown)
+    }
+    val storageDescription = if (totalText != null) {
+        stringResource(R.string.home_storage_a11y, availableText, totalText)
+    } else {
+        stringResource(R.string.home_storage_a11y_unknown, availableText)
+    }
+
     GlasmioCard(modifier) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(8.dp)
@@ -208,54 +238,144 @@ private fun AndroidSystemCard(
                     color = colors.secondaryContent,
                     fontWeight = FontWeight.SemiBold,
                 )
+                Spacer(Modifier.weight(1f))
+                val batteryPercent = reading.batteryPercent
+                if (batteryPercent != null) {
+                    val batteryLabel = stringResource(
+                        if (reading.charging) R.string.home_battery_charging
+                        else R.string.home_battery_not_charging,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(colors.content.copy(alpha = 0.06f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Box(
+                            Modifier.size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (reading.charging) RolePalette.Userdata
+                                    else RolePalette.Linux,
+                                ),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "$batteryPercent% · $batteryLabel",
+                            style = GlasmioTheme.typography.labelMedium,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = reading.dataAvailBytes?.let(PartitionMath::formatGiB) ?: "—",
-                style = GlasmioTheme.typography.headlineLarge.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = colors.content,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+            Spacer(Modifier.height(11.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = availableText,
+                    style = GlasmioTheme.typography.headlineLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colors.content,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                if (totalText != null) {
+                    Text(
+                        text = "/ $totalText",
+                        style = GlasmioTheme.typography.titleMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.secondaryContent,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
                 text = stringResource(R.string.home_system_available),
                 style = GlasmioTheme.typography.bodyMedium,
                 color = colors.secondaryContent,
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(colors.content.copy(alpha = 0.08f))
+                    .semantics { contentDescription = storageDescription },
+            ) {
+                if (fraction > 0f) {
+                    Box(
+                        Modifier.fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(RolePalette.Userdata),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = storageSummary,
+                style = GlasmioTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colors.secondaryContent,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(11.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
-            Spacer(Modifier.height(12.dp))
-            DeviceFact(
-                label = stringResource(R.string.home_factory_model),
-                value = reading.model ?: "—",
-                colors = colors,
-            )
-            Spacer(Modifier.height(8.dp))
-            DeviceFact(
-                label = stringResource(R.string.home_abi),
-                value = reading.abi,
-                colors = colors,
-            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AndroidFact(
+                    label = stringResource(R.string.label_android),
+                    value = "Android ${reading.androidRelease}",
+                    colors = colors,
+                    modifier = Modifier.weight(1f),
+                )
+                AndroidFact(
+                    label = stringResource(R.string.home_security_patch),
+                    value = reading.securityPatch ?: "—",
+                    colors = colors,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AndroidFact(
+                    label = stringResource(R.string.home_kernel),
+                    value = reading.kernelVersion ?: "—",
+                    colors = colors,
+                    modifier = Modifier.weight(1f),
+                )
+                AndroidFact(
+                    label = stringResource(R.string.home_abi),
+                    value = reading.abi,
+                    colors = colors,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DeviceFact(
+private fun AndroidFact(
     label: String,
     value: String,
     colors: GlassColors,
+    modifier: Modifier = Modifier,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier) {
         Text(
             text = label,
-            style = GlasmioTheme.typography.bodyMedium,
+            style = GlasmioTheme.typography.labelMedium,
             color = colors.secondaryContent,
         )
-        Spacer(Modifier.weight(1f))
         Text(
             text = value,
             style = GlasmioTheme.typography.bodyMedium.copy(
@@ -263,7 +383,6 @@ private fun DeviceFact(
                 fontFeatureSettings = "tnum",
             ),
             color = colors.content,
-            textAlign = TextAlign.End,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -277,10 +396,10 @@ private fun WindowsStorageCard(
 ) {
     Box(
         modifier
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(DashboardPalette.WindowsPanel),
     ) {
-        Column(Modifier.fillMaxWidth().padding(24.dp)) {
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(34.dp)
@@ -305,34 +424,27 @@ private fun WindowsStorageCard(
                     )
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val diameter = if (maxWidth >= 520.dp) 178.dp else 148.dp
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    CapacityGauge(
-                        label = stringResource(R.string.home_capacity_esp),
-                        totalBytes = reading.espBytes,
-                        usedBytes = reading.espUsedBytes,
-                        accent = DashboardPalette.EspRing,
-                        diameter = diameter,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    CapacityGauge(
-                        label = stringResource(R.string.home_capacity_windows),
-                        totalBytes = reading.windowsBytes,
-                        usedBytes = reading.windowsUsedBytes,
-                        accent = DashboardPalette.WindowsRing,
-                        diameter = diameter,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                VolumeCapacityTile(
+                    label = stringResource(R.string.home_capacity_esp),
+                    totalBytes = reading.espBytes,
+                    usedBytes = reading.espUsedBytes,
+                    accent = DashboardPalette.EspRing,
+                    modifier = Modifier.weight(1f),
+                )
+                VolumeCapacityTile(
+                    label = stringResource(R.string.home_capacity_windows),
+                    totalBytes = reading.windowsBytes,
+                    usedBytes = reading.windowsUsedBytes,
+                    accent = DashboardPalette.WindowsRing,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(16.dp))
             Box(
                 Modifier.fillMaxWidth()
                     .height(1.dp)
@@ -343,7 +455,7 @@ private fun WindowsStorageCard(
                 Text(
                     text = stringResource(R.string.label_disk_total),
                     style = GlasmioTheme.typography.bodyMedium,
-                    color = DashboardPalette.WindowsInk.copy(alpha = 0.58f),
+                    color = DashboardPalette.WindowsInk.copy(alpha = 0.72f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -358,7 +470,7 @@ private fun WindowsStorageCard(
                 Text(
                     text = "${reading.partitionCount} · ${stringResource(R.string.label_partition_count)}",
                     style = GlasmioTheme.typography.bodyMedium,
-                    color = DashboardPalette.WindowsInk.copy(alpha = 0.68f),
+                    color = DashboardPalette.WindowsInk.copy(alpha = 0.76f),
                 )
             }
         }
@@ -366,12 +478,11 @@ private fun WindowsStorageCard(
 }
 
 @Composable
-private fun CapacityGauge(
+private fun VolumeCapacityTile(
     label: String,
     totalBytes: Long,
     usedBytes: Long?,
     accent: Color,
-    diameter: Dp,
     modifier: Modifier = Modifier,
 ) {
     val hasUsage = usedBytes != null && totalBytes > 0L
@@ -383,7 +494,7 @@ private fun CapacityGauge(
     val progress by animateFloatAsState(
         targetValue = target,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 220f),
-        label = "capacity-$label",
+        label = "volumeUsage-$label",
     )
     val totalText = PartitionMath.formatGiB(totalBytes)
     val usedText = usedBytes?.let(PartitionMath::formatGiB)
@@ -394,79 +505,83 @@ private fun CapacityGauge(
     }
 
     Column(
-        modifier = modifier.semantics { contentDescription = description },
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .heightIn(min = 256.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(DashboardPalette.WindowsInk.copy(alpha = 0.08f))
+            .semantics { contentDescription = description }
+            .padding(17.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val strokeWidth = diameter.toPx() * 0.075f
-                val inset = strokeWidth / 2f
-                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                val arcOrigin = Offset(inset, inset)
-                drawArc(
-                    color = accent.copy(alpha = 0.18f),
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = arcOrigin,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
-                if (hasUsage && progress > 0f) {
-                    drawArc(
-                        color = accent,
-                        startAngle = -90f,
-                        sweepAngle = 360f * progress,
-                        useCenter = false,
-                        topLeft = arcOrigin,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (hasUsage) "${(progress * 100f).roundToInt()}%" else "—",
-                    style = GlasmioTheme.typography.headlineLarge.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = DashboardPalette.WindowsInk,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(R.string.home_used).uppercase(),
-                    style = GlasmioTheme.typography.labelMedium,
-                    color = DashboardPalette.WindowsInk.copy(alpha = 0.54f),
-                )
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(9.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = GlasmioTheme.typography.titleMedium,
+                color = DashboardPalette.WindowsInk,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (hasUsage) "${(progress * 100f).roundToInt()}%" else "—",
+                style = GlasmioTheme.typography.labelLarge.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = DashboardPalette.WindowsInk.copy(alpha = if (hasUsage) 0.92f else 0.68f),
+            )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(20.dp))
         Text(
-            text = label,
-            style = GlasmioTheme.typography.titleMedium,
-            color = DashboardPalette.WindowsInk,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = "${usedText ?: "—"} / $totalText",
-            style = GlasmioTheme.typography.bodyMedium.copy(
+            text = totalText,
+            style = GlasmioTheme.typography.headlineLarge.copy(
                 fontFamily = FontFamily.Monospace,
                 fontFeatureSettings = "tnum",
             ),
-            color = DashboardPalette.WindowsInk.copy(alpha = 0.72f),
-            textAlign = TextAlign.Center,
+            color = DashboardPalette.WindowsInk,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
-        if (!hasUsage) {
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = stringResource(R.string.home_usage_unknown),
-                style = GlasmioTheme.typography.bodySmall,
-                color = DashboardPalette.WindowsInk.copy(alpha = 0.54f),
-            )
+        Text(
+            text = stringResource(R.string.home_volume_capacity),
+            style = GlasmioTheme.typography.bodySmall,
+            color = DashboardPalette.WindowsInk.copy(alpha = 0.72f),
+        )
+        Spacer(Modifier.height(16.dp))
+        Box(
+            Modifier.fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(DashboardPalette.WindowsInk.copy(alpha = 0.14f)),
+        ) {
+            if (hasUsage && progress > 0f) {
+                Box(
+                    Modifier.fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(accent),
+                )
+            }
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (hasUsage) {
+                "${usedText ?: "—"} / $totalText"
+            } else {
+                stringResource(R.string.home_usage_unknown)
+            },
+            style = GlasmioTheme.typography.bodySmall.copy(
+                fontFamily = if (hasUsage) FontFamily.Monospace else FontFamily.Default,
+                fontFeatureSettings = if (hasUsage) "tnum" else null,
+            ),
+            color = DashboardPalette.WindowsInk.copy(alpha = 0.78f),
+            maxLines = 1,
+        )
     }
 }
 
@@ -516,21 +631,22 @@ private fun PartitionAtlasCard(reading: HomeReading) {
             ) {
                 Text(
                     text = selectedRole?.let { roleDisplayName(it) }
-                        ?: stringResource(R.string.label_disk_total),
+                        ?: stringResource(R.string.home_partition_atlas_hint),
                     style = GlasmioTheme.typography.bodyLarge,
                     color = selectedRole?.let(::roleColor) ?: colors.secondaryContent,
                     fontWeight = if (selectedRole != null) FontWeight.SemiBold else FontWeight.Normal,
                 )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = selectedSegment?.let { PartitionMath.formatGiB(it.bytes) }
-                        ?: PartitionMath.formatGiB(reading.diskTotalBytes),
-                    style = GlasmioTheme.typography.titleMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.content,
-                )
+                if (selectedSegment != null) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = PartitionMath.formatGiB(selectedSegment.bytes),
+                        style = GlasmioTheme.typography.titleMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.content,
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
             PartitionBand(
@@ -704,7 +820,7 @@ private fun WindowsMark(
 }
 
 private object DashboardPalette {
-    val StatusDetected = Color(0xFF70551B)
+    val StatusDetected = Color(0xFF68572F)
     val StatusDetectedInk = Color(0xFFFFF7DD)
     val StatusMissing = Color(0xFF303A49)
     val StatusMissingInk = Color(0xFFF0F4FA)
