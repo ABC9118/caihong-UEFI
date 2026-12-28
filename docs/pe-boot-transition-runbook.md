@@ -150,6 +150,46 @@ wimlib-imagex verify .\candidate.wim
 注入到第二个非启动卷不会在默认启动时生效。比较两个 WIM 时先确认各自的
 Boot Index；只比较文件总数或卷 1 可能得出错误结论。
 
+### 4.3 触摸驱动高速回归：WIM 只引导一次，驱动包放 ESP
+
+每轮改驱动后重新用 Dism++ 生成约 967 MB 的 WIM，成本主要来自重复搬运没有
+变化的 WinPE，而不是驱动验证本身。需要多轮定位时改用 ESP live package：
+
+1. 一次性把 CI 产物里的 `pe-touch-boot.cmd` 放入 WIM 的
+   `Windows\System32\`，并在 `Windows\System32\winpeshl.ini` 的
+   `[LaunchApps]` 中、`wpeinit.exe` 之后加入
+   `%WINDIR%\System32\cmd.exe /c %WINDIR%\System32\caihong-touch-boot.cmd`。
+   随后用 WIM 原生工具核对两份文件并正常替换 ESP WIM；这一步做完后，后续
+   驱动迭代不再修改或替换 WIM。
+2. 建立 ESP 目录 `\caihong\touch-live\`。首次及每个新构建只放同一 CI 产物中的
+   `caihongtouch.sys`、`caihongtouch.inf`、`caihongtouch.cat`、
+   `caihongtouch-test.cer`、`pe-touch-live.ps1`、`pe-touch-watch.ps1`。
+   四件套和证书必须来自同一构建，合计约 20 KB，而不是数百 MB。
+3. PE 启动后，WIM 内的小引导先挂载 ESP 并执行
+   `\caihong\touch-live\pe-touch-live.ps1`。脚本在 RAM 中信任本次证书，
+   清掉 WIM 中可能残留的旧 `caihongtouch` 包，再执行
+   `drvload`、`pnputil /add-driver /install`、
+   `pnputil /restart-device ACPI\NVT36532`，从而保证本次启动加载的是 ESP
+   新包。结果写入同目录 `run.txt`，包括四件套 SHA-256 和全部命令输出。
+4. 隐藏 watcher 持续观察 `X:\Windows\caihongtouch.log`。内容每次变化时，先写
+   `driver-log.tmp`，再改名为新的 `driver-log-NNN.txt`，因此硬挂或进入 900E
+   时仍能从 ESP 取到最后若干份已刷盘快照。`watch-status.txt` 给出最新序号和
+   字节数。
+5. 回 Android 后只读挂载 ESP，先看 `run.txt`、`watch-status.txt` 和序号最大的
+   `driver-log-NNN.txt`。再按 T0' 三判据判读，未过不得把
+   `TOUCH_T1_LAUNCH` 翻到 1。
+
+`1.4.0.1` 探针日志首行固定为
+`T0 build v1.4.0.1 live-package probe`。若 `run.txt` 的包哈希已经是新值，但
+驱动日志没有这行，说明运行的仍是 WIM 内旧烘入件，或 `restart-device` 没有
+触发重新绑定；该轮不得算作 ESP 新包测试结果。即使 WIM 内烘入的是旧驱动，
+脚本也会在替换前把它的 RAM 日志另存为 `driver-log-embedded.txt`，便于区分
+两段运行。
+
+每轮唯一不可省的是设备侧重启和用户开机。可省掉的是 Dism++ 重新注入、重建
+967 MB WIM、替换 ESP WIM 及对应哈希传输。只有在需要改变 WinPE 本体、
+引导钩子或系统组件时，才重新做完整 WIM。
+
 ## 5. 部署 WIM 到 ESP
 
 1. 让设备处于 ESP 未被 WinPE 使用的状态，并保留主机备份。
@@ -280,6 +320,8 @@ dir "%SystemRoot%\System32\DriverStore\FileRepository\caihongtouch*"
 - `X:\Windows\caihongtouch.log`
 - `X:\caihong-status.txt`
 - ESP 的 `\caihong\touch-log.txt`
+- ESP 的 `\caihong\touch-live\run.txt`
+- ESP 的 `\caihong\touch-live\driver-log-NNN.txt`
 
 具体构建可能只启用其中部分日志；文件缺失时应结合 `pnputil`、服务和实触结果，
 不能单凭某一文件不存在判定全部失败。把日志和屏幕结果复制到主机后先脱敏再入库。

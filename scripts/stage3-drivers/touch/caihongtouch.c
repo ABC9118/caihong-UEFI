@@ -1261,7 +1261,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.0 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.1 start\r\n");
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
     if (!SeReinit(E, 2u)) {
@@ -1756,6 +1756,8 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
 
     if (E->Running) return STATUS_SUCCESS;
 
+    LogAppendStr(E, "T0 build v1.4.0.1 live-package probe\r\n");
+    LogFlushToFile(E);
     TouchRegStr(L"Phase", L"t0-enter");
     LogAppendStr(E, "T0 enter (TLMM bitbang; no GCC/SE/SMMU access)\r\n");
     LogFlushToFile(E);

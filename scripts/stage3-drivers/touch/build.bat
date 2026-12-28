@@ -52,6 +52,7 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
+findstr /c:"T0 build v1.4.0.1 live-package probe" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_LIVE_PROBE_TAG || echo SYS_MISSING_LIVE_PROBE_TAG
 rem [diag] gate=0 machine proof (pre-work batch 3): with TOUCH_T1_LAUNCH=0 and
 rem TOUCH_T1_NOISE=0 the T1 strings are preprocessed out and must NOT appear in
 rem the default build. HAS here = gate accidentally flipped / patch misapplied.

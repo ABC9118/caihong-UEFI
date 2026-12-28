@@ -15,6 +15,7 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 | 1.2.0.0 | 现役（探针 T0'） | pin 页 `0x0F130000` 修复 + `bb t1..t10` 逐写标记 + CFG/IO 读回；**bring-up 线程从未启动 = 纯探针** |
 | 1.3.0.0 | 预工作 staging（本批） | T1 线程启动基础设施（`TOUCH_T1_LAUNCH` 编译门控，默认 0 = 探针行为不变）+ `SeReinit` sclkDiv 真实化 + `SpiErrors` 计数 + GENI 时代死常数/死字段清除 + 启动失败路径 StopFlag 兜底（PW-1）；R3 批：Lenovo 补丁 9 充电抗扰门控移植（`TOUCH_T1_NOISE` 默认 0）+ WDT/ESD 连续帧阈值 + id=30 帧跳过计数 + 自适应空闲轮询 + ~60s 健康行 + 电源回调实际注册（PW-9）+ DisplayOff 映射修复（st==2）+ 0x69 复位警示；批 3：启动充电 `OnAc` 状态自洽 + 健康行 `ac=` 字段 + `build.bat` T1 负检查（门控=0 机器证明）；见下 |
 | 1.4.0.0 | touch-enrich staging（`分对话/预工作/touch-enrich/`，**未应用**） | P3 对拍修复（ungated，T1 线程内 dormant）：**帧级 id=30 状态帧跳过**（修 v1.3.0.0 继承的 mass-release 缺陷——整帧 DATA_PROTOCOL 状态帧按块跳过时解析成「全槽抬起」）+ id=31/0xFF 正常抬手通道重分类 + 电荷命令 2 字节形 `{0x53/0x51,0x00}` + rb==0x00 完成轮询（补丁 9 ①）+ eng/bl-reset 时序 10/5ms 对齐（sheng/Linux/参考共识）+ 下载失败只读诊断（BLD-CRC 标志 0x1FB533 + 金值/结果 CRC + SRAM 三窗回读）+ fwinfo pid 提取；富化（全门控默认 0，见下节门控表）：`TOUCH_RICH_REPORT` 屏键(id4)+笔(id5) 收集层 + 变长报告队列/IOCTL 长度联动、`TOUCH_T1_PEN` 被动笔块解析（pt[66..79] 双源假设形）+ 首 3 样取证、`TOUCH_T1_DOZE` 0xBF 下载尾序 + 3s 轻 doze 重发 + 唤醒后查、`TOUCH_T1_SLEEP` 显示关深睡 0x11 + 显示开重刷唤醒链；仲裁依据=`分对话/调研/touch/NT36532E-PROTOCOL-CROSSCHECK-2026-12-25.md` |
+| 1.4.0.1 | WinPE ESP live-package probe | T0' gate 保持 0；日志首行增加 `T0 build v1.4.0.1 live-package probe` 指纹，用于证明实际加载的是 ESP 外部包而不是 WIM 旧烘入件。配套 `pe-touch-boot.cmd` / `pe-touch-live.ps1` / `pe-touch-watch.ps1` 实现一次 WIM 引导、后续仅替换 ESP 小包。 |
 
 ## T0' → T1 闸门（硬件验证纪律，勿跳级）
 
@@ -30,6 +31,18 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 - 收：`gettouch.sh`（ntfs-3g ro C: 通道 + ESP vfat ro 通道，FAT32 硬崩幸存）。
 - 回滚：删双 Startup `ca.cmd`；删 `C:\caihongtouch\`；`pnputil /delete-driver oem* /uninstall /force`；删 `System32\drivers\caihongtouch.sys*`（#107 现成路径）。**预绑定形态**（2026-12-26 深夜起构建态）= `Services\caihongtouch` 键 + `Enum\ACPI\NVT36532\0` 的 Driver/UpperFilters/MultiportDevice/ClassGUID 值——重刷新镜像即整体覆盖；ca11/bake pnputil 规范化后直引被 DriverStore 形态替换（无需手工清除）。
 - 证书：**CI 产物自带同包 `caihongtouch-test.cer`**（`sign-package.ps1` 每次构建导出 ephemeral 证书）——部署必须用与 sys 同一次 CI 构建的 cer，不要用本地旧证书配 CI 新 sys（签名不匹配 = 加载失败）。
+
+## WinPE ESP 热包测试（1.4.0.1 起）
+
+每轮用 Dism++ 重做约 967 MB WIM 的等待不在驱动或设备侧，而在重复搬运不变的文件。高速回归改为一次 WIM 引导 + 每轮 ESP 小包：
+
+1. 只做一次：把 CI artifact 中的 `pe-touch-boot.cmd` 放进 WIM 的 `Windows\System32\`，并在 `Windows\System32\winpeshl.ini` 的 `[LaunchApps]`、`wpeinit.exe` 之后加入一行 `%WINDIR%\System32\cmd.exe /c %WINDIR%\System32\caihong-touch-boot.cmd`。引导脚本自己挂载并定位 ESP，再执行 ESP 上的脚本，所以后续无需再改 WIM。
+2. 每轮：把同一 CI artifact 的 `caihongtouch.{sys,inf,cat}`、`caihongtouch-test.cer`、`pe-touch-live.ps1`、`pe-touch-watch.ps1` 放到 ESP `\caihong\touch-live\`。`pe-touch-boot.cmd` 是唯一留在 WIM 的引导件。
+3. 开机进 WinPE：`pe-touch-live.ps1` 在 RAM 中信任同包证书，清掉 WIM/WinPE 中旧 `caihongtouch` 包，`drvload` + `pnputil /add-driver /install` + `restart-device ACPI\NVT36532`，然后把 `pnputil`、`sc`、包哈希写到同目录 `run.txt`。
+4. 驱动日志双落盘：`X:\Windows\caihongtouch.log` 仍供 PE 内查看；隐藏 watcher 每 200 ms 在日志变化时写一个新的 `driver-log-NNN.txt` 快照到 ESP，先写临时文件再改名，硬挂/900E 不依赖 RAM 日志回收。
+5. 回 Android 后只读挂载 ESP，先看 `run.txt`、`watch-status.txt`、最新的 `driver-log-NNN.txt`。T0' 三判据仍是 `bb t9` + `T0 raw` 非全 FF + `T0 chipid ok=1`；通过后才在独立批把 `TOUCH_T1_LAUNCH` 翻到 1。
+
+判读时先核对 `run.txt` 的 `package sha256` 和驱动日志首行 `T0 build v1.4.0.1 live-package probe`。若只有旧格式日志而没有新指纹，说明运行的仍是 WIM 烘入件或 `restart-device` 未触发重载，不能把该轮结果归给 ESP 新包。
 
 ## 已知缺口（按序）
 

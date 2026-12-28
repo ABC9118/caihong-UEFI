@@ -80,13 +80,12 @@ if (Test-Path $cer) {
     }
 } else { Out-All "WARN cert missing: $cer" }
 
-# --- 3. BCD: is test signing actually on for this boot? (we set it from the host) ---
+# --- 3. BCD: report test signing for the WinPE loader actually running now ---
 if ($Esp) {
-    $bcd = Join-Path $Esp 'EFI\Microsoft\Boot\bcd'
-    $enum = (cmd /c "bcdedit /store `"$bcd`" /enum {7619dcc8-fafe-11d9-b411-000476eba25f} 2>&1" | Out-String)
-    Out-All ("bcd: testsigning=" + [bool]($enum -match 'testsigning\s+Yes') + " nointegritychecks=" + [bool]($enum -match 'nointegritychecks\s+Yes'))
+    $enum = (cmd /c 'bcdedit /enum {current} 2>&1' | Out-String)
+    Out-All ("current PE loader: testsigning=" + [bool]($enum -match 'testsigning\s+Yes') + " nointegritychecks=" + [bool]($enum -match 'nointegritychecks\s+Yes'))
     if ($enum -notmatch 'testsigning\s+Yes') {
-        Out-All ("setting testsigning from PE: " + (cmd /c "bcdedit /store `"$bcd`" /set {7619dcc8-fafe-11d9-b411-000476eba25f} testsigning on 2>&1" | Select-Object -Last 1))
+        Out-All 'WARNING current PE loader is not test-signing; change the host-side PE BCD entry and reboot before judging a test-signed package'
     }
 }
 Out-All ("runtime IsRealTimeSigned/CI hints: " + (cmd /c 'bcdedit /enum {current} 2>&1' | Select-String 'testsigning' | Select-Object -First 1))

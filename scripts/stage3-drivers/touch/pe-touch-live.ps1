@@ -1,0 +1,186 @@
+# pe-touch-live.ps1 - run from the ESP by the one-time WinPE boot stub.
+#
+# Each boot installs the small package in this directory, restarts the PnP
+# device, and snapshots the driver log back to the same FAT directory.  The
+# package is therefore the only thing that changes between driver iterations.
+
+param([string]$Root = $PSScriptRoot)
+
+$ErrorActionPreference = 'Continue'
+$RunLog = Join-Path $Root 'run.txt'
+$Watch = Join-Path $Root 'pe-touch-watch.ps1'
+$Inf = Join-Path $Root 'caihongtouch.inf'
+$Sys = Join-Path $Root 'caihongtouch.sys'
+$Cat = Join-Path $Root 'caihongtouch.cat'
+$Cer = Join-Path $Root 'caihongtouch-test.cer'
+$DriverLog = Join-Path $env:SystemRoot 'caihongtouch.log'
+$TempDir = Join-Path $env:SystemRoot 'Temp'
+
+function Add-Log([string]$Message) {
+    Write-Host $Message
+    try {
+        [System.IO.File]::AppendAllText(
+            $RunLog, $Message + "`r`n", [System.Text.Encoding]::ASCII)
+    } catch {}
+}
+
+function Get-Sha256([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return 'missing' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
+function Invoke-Capture {
+    param(
+        [Parameter(Mandatory = $true)][string]$Exe,
+        [string]$Arguments = '',
+        [int]$TimeoutMs = 30000
+    )
+
+    $id = [Guid]::NewGuid().ToString('N')
+    $outFile = Join-Path $TempDir ("ch-touch-{0}.out" -f $id)
+    $errFile = Join-Path $TempDir ("ch-touch-{0}.err" -f $id)
+    $rc = 127
+    try {
+        $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru `
+            -NoNewWindow -RedirectStandardOutput $outFile `
+            -RedirectStandardError $errFile -ErrorAction Stop
+        if (-not $p.WaitForExit($TimeoutMs)) {
+            try { $p.Kill() } catch {}
+            $rc = 124
+        } else {
+            $rc = $p.ExitCode
+        }
+    } catch {
+        $rc = 127
+        [System.IO.File]::WriteAllText($errFile, $_.ToString())
+    }
+
+    $parts = @()
+    if (Test-Path -LiteralPath $outFile) {
+        $parts += @(Get-Content -LiteralPath $outFile -ErrorAction SilentlyContinue)
+    }
+    if (Test-Path -LiteralPath $errFile) {
+        $parts += @(Get-Content -LiteralPath $errFile -ErrorAction SilentlyContinue)
+    }
+    Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+    return [pscustomobject]@{
+        ExitCode = $rc
+        Output = (($parts | ForEach-Object { "$_" }) -join "`r`n").Trim()
+    }
+}
+
+function Report-Capture([string]$Label, $Result) {
+    Add-Log ("[{0}] exit={1}" -f $Label, $Result.ExitCode)
+    if ($Result.Output) {
+        foreach ($line in ($Result.Output -split "`r?`n")) {
+            if ($line.Trim().Length -gt 0) { Add-Log ("  " + $line.TrimEnd()) }
+        }
+    }
+}
+
+if (-not (Test-Path -LiteralPath $TempDir)) {
+    New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
+}
+try {
+    [System.IO.File]::WriteAllText($RunLog, '', [System.Text.Encoding]::ASCII)
+} catch {}
+
+$Started = Get-Date
+Add-Log ("=== caihongtouch ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
+Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
+
+# Preserve any probe log produced by a driver already baked into this WIM
+# before the live package replaces it.
+if (Test-Path -LiteralPath $DriverLog) {
+    try {
+        Copy-Item -LiteralPath $DriverLog (Join-Path $Root 'driver-log-embedded.txt') -Force
+        Add-Log 'saved pre-existing driver log as driver-log-embedded.txt'
+    } catch {
+        Add-Log ("could not snapshot pre-existing driver log: {0}" -f $_.Exception.Message)
+    }
+}
+
+$missing = @($Inf, $Sys, $Cat, $Cer) | Where-Object { -not (Test-Path -LiteralPath $_) }
+if ($missing.Count -gt 0) {
+    Add-Log ("ABORT missing package files: {0}" -f (($missing | ForEach-Object { Split-Path $_ -Leaf }) -join ', '))
+    exit 2
+}
+
+Add-Log ("package sha256 sys={0}" -f (Get-Sha256 $Sys))
+Add-Log ("package sha256 inf={0} cat={1} cer={2}" -f (Get-Sha256 $Inf), (Get-Sha256 $Cat), (Get-Sha256 $Cer))
+
+$bcd = Invoke-Capture 'bcdedit.exe' '/enum {current}'
+Report-Capture 'bcdedit current' $bcd
+if ($bcd.Output -notmatch 'testsigning\s+Yes') {
+    Add-Log 'WARNING current PE loader does not report testsigning Yes; test-signed package may not load'
+}
+
+# Trust the matching ephemeral CI certificate in the RAM registry.
+Report-Capture 'cert Root' (Invoke-Capture 'certutil.exe' ('-addstore -f Root "{0}"' -f $Cer))
+Report-Capture 'cert TrustedPublisher' (Invoke-Capture 'certutil.exe' ('-addstore -f TrustedPublisher "{0}"' -f $Cer))
+
+# A WIM may carry an older pre-bound package. Remove it before adding this
+# boot's package so PnP cannot silently keep the old binary/version.
+$oldInfs = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -ErrorAction SilentlyContinue |
+    Where-Object {
+        try { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction Stop) -match 'caihongtouch' }
+        catch { $false }
+    })
+Report-Capture 'sc stop old' (Invoke-Capture 'sc.exe' 'stop caihongtouch')
+foreach ($old in $oldInfs) {
+    Add-Log ("purging DriverStore package {0}" -f $old.Name)
+    Report-Capture ("delete-driver " + $old.Name) (Invoke-Capture 'pnputil.exe' ('/delete-driver "{0}" /uninstall /force' -f $old.Name))
+}
+Report-Capture 'sc delete old' (Invoke-Capture 'sc.exe' 'delete caihongtouch')
+$OldSystemDriver = Join-Path $env:SystemRoot 'System32\drivers\caihongtouch.sys'
+if (Test-Path -LiteralPath $OldSystemDriver) {
+    Remove-Item -LiteralPath $OldSystemDriver -Force -ErrorAction SilentlyContinue
+}
+Start-Sleep -Milliseconds 500
+
+# Install and explicitly restart the ACPI node. Restart is what turns a
+# freshly imported package into a DriverEntry run in the current PE session.
+Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
+Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
+Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
+Report-Capture 'pnputil restart-device' (Invoke-Capture 'pnputil.exe' '/restart-device "ACPI\NVT36532"' 30000)
+Start-Sleep -Seconds 2
+Report-Capture 'pnputil scan-devices 2' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
+
+Report-Capture 'sc qc' (Invoke-Capture 'sc.exe' 'qc caihongtouch')
+Report-Capture 'sc query' (Invoke-Capture 'sc.exe' 'query caihongtouch')
+Report-Capture 'ACPI NVT36532 state' (Invoke-Capture 'pnputil.exe' '/enum-devices /instanceid "ACPI\NVT36532"')
+Report-Capture 'driver package state' (Invoke-Capture 'pnputil.exe' '/enum-drivers' 45000)
+
+if (Test-Path -LiteralPath $DriverLog) {
+    try {
+        Copy-Item -LiteralPath $DriverLog (Join-Path $Root 'driver-log-initial.txt') -Force
+        Add-Log 'copied initial driver log to driver-log-initial.txt'
+    } catch {}
+} else {
+    Add-Log 'no X:\Windows\caihongtouch.log yet'
+}
+
+# Keep independent snapshots while the device window is active. A hard crash
+# can lose the RAM copy, so each changed log is first written to a temp file
+# and then renamed to a new numbered file on FAT.
+if (Test-Path -LiteralPath $Watch) {
+    try {
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
+            -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Root "{1}"' -f $Watch, $Root) `
+            -WindowStyle Hidden -ErrorAction Stop
+        Add-Log 'driver-log watcher started'
+    } catch {
+        Add-Log ("watcher start failed: {0}" -f $_.Exception.Message)
+    }
+}
+
+Add-Log ("=== live package pass complete in {0:N1}s ===" -f ((Get-Date) - $Started).TotalSeconds)
+exit 0
