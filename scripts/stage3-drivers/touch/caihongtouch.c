@@ -59,6 +59,12 @@
  *     tail + 3s fingerless light-doze resend), TOUCH_T1_SLEEP (display-off
  *     deep sleep 0x11 + display-on reflash wake chain). Default build =
  *     v1.3.0.0 behavior byte-for-byte (descriptor append is inside #if).
+ *   - v1.4.0.3 = lifecycle hardening after real-device 0xCE
+ *     (DRIVER_UNLOADED_WITHOUT_CANCELLING_PENDING_OPERATIONS): remove the
+ *     invalid no-op DriverUnload for this PnP minidriver, track every pending
+ *     HID read through final completion, serialize cancel ownership with the
+ *     I/O cancel lock, reject new reads while stopped/removed, and reset
+ *     StopFlag/Removing on START so STOP -> START is restartable.
  */
 
 #include "wdm_arm64.h"
@@ -360,6 +366,9 @@ typedef struct _TOUCH_DEV_EXT {
     PDEVICE_OBJECT Self;
     KSPIN_LOCK     Lock;
     PIRP           PendingIrps[MAX_PENDING_IRPS];
+    ULONG          PendingIrpCount;
+    volatile LONG  Removing;       /* 0=active, 1=stopped (restartable), 2=removed */
+    KEVENT         PendingIrpsDrained;
     UCHAR          ReportQueue[REPORT_QUEUE_CAP][HID_MAX_REPORT_LEN]; /* touch-enrich: variable-length slots (touch 10B / pen 10B / keypad 5B) */
     UCHAR          ReportLen[REPORT_QUEUE_CAP];
     ULONG          QueueHead;
@@ -1144,9 +1153,39 @@ static BOOLEAN NvtBootAndFlash(PTOUCH_DEV_EXT E) {
 }
 
 /* ---- HID Report Queue & Pending Read IRP Completion ---- */
+static VOID TouchPendingIrpsCompleted(PTOUCH_DEV_EXT E, ULONG count) {
+    BOOLEAN signal = FALSE;
+    KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+
+    if (count >= E->PendingIrpCount) {
+        E->PendingIrpCount = 0u;
+    } else {
+        E->PendingIrpCount -= count;
+    }
+    signal = (E->PendingIrpCount == 0u);
+    KeReleaseSpinLock(&E->Lock, oldIrql);
+
+    if (signal) {
+        KeSetEvent(&E->PendingIrpsDrained, IO_NO_INCREMENT, FALSE);
+    }
+}
+
+static VOID TouchSignalIfPendingIrpsDrained(PTOUCH_DEV_EXT E) {
+    BOOLEAN signal;
+    KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+
+    signal = (E->PendingIrpCount == 0u);
+    KeReleaseSpinLock(&E->Lock, oldIrql);
+
+    if (signal) {
+        KeSetEvent(&E->PendingIrpsDrained, IO_NO_INCREMENT, FALSE);
+    }
+}
+
 static VOID TouchCancelReadIrp(PDEVICE_OBJECT DevObj, PIRP Irp) {
     PTOUCH_DEV_EXT E = GetMiniExt(DevObj);
     KIRQL oldIrql;
+    BOOLEAN found = FALSE;
 
     IoReleaseCancelSpinLock(Irp->CancelIrql);
 
@@ -1154,6 +1193,7 @@ static VOID TouchCancelReadIrp(PDEVICE_OBJECT DevObj, PIRP Irp) {
     for (ULONG i = 0; i < MAX_PENDING_IRPS; i++) {
         if (E->PendingIrps[i] == Irp) {
             E->PendingIrps[i] = NULL;
+            found = TRUE;
             break;
         }
     }
@@ -1162,6 +1202,14 @@ static VOID TouchCancelReadIrp(PDEVICE_OBJECT DevObj, PIRP Irp) {
     Irp->IoStatus.Status = STATUS_CANCELLED;
     Irp->IoStatus.Information = 0;
     IofCompleteRequest(Irp, IO_NO_INCREMENT);
+
+    if (found) {
+        /* Count stays live until IofCompleteRequest, so REMOVE cannot return
+           while a cancelled request is still on a completion path. */
+        TouchPendingIrpsCompleted(E, 1u);
+    } else {
+        TLOG("cancel routine lost pending slot for IRP %p\n", Irp);
+    }
 }
 
 static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_LEN], UCHAR len) {
@@ -1176,8 +1224,7 @@ static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_
                 irpToComplete = cand;
                 break;
             }
-            /* Cancel routine is running; leave it to cancel routine */
-            E->PendingIrps[i] = NULL;
+            /* Cancel owns the slot and its final completion reference. */
         }
     }
 
@@ -1207,6 +1254,7 @@ static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_
             irpToComplete->IoStatus.Information = 0;
         }
         IofCompleteRequest(irpToComplete, IO_NO_INCREMENT);
+        TouchPendingIrpsCompleted(E, 1u);
     }
 }
 
@@ -1218,10 +1266,12 @@ static VOID TouchCancelAllPendingIrps(PTOUCH_DEV_EXT E) {
     for (ULONG i = 0; i < MAX_PENDING_IRPS; i++) {
         PIRP cand = E->PendingIrps[i];
         if (cand != NULL) {
-            E->PendingIrps[i] = NULL;
             if (IoSetCancelRoutine(cand, NULL) != NULL) {
+                E->PendingIrps[i] = NULL;
                 list[count++] = cand;
             }
+            /* If the exchange returned NULL, the cancel routine owns the
+               slot. It can acquire E->Lock only after we release it. */
         }
     }
     E->QueueHead = E->QueueTail = E->QueueCount = 0;
@@ -1232,6 +1282,10 @@ static VOID TouchCancelAllPendingIrps(PTOUCH_DEV_EXT E) {
         list[i]->IoStatus.Information = 0;
         IofCompleteRequest(list[i], IO_NO_INCREMENT);
     }
+    if (count != 0u) {
+        TouchPendingIrpsCompleted(E, count);
+    }
+    TouchSignalIfPendingIrpsDrained(E);
 }
 
 /* ---- Polling Thread: Reads NT36532 108-byte frames & emits Windows HID reports ---- */
@@ -1261,7 +1315,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.1 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.3 start\r\n");
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
     if (!SeReinit(E, 2u)) {
@@ -1706,14 +1760,14 @@ static VOID TouchRegDw(const WCHAR *name, ULONG val) {
  * TLMM bit-bang pins can be configured + clocked - WITHOUT touching GCC, SE4,
  * SMMU or downloading firmware. Only reads the Novatek chip-id block.
  * ========================================================================== */
-/* ---- T1 bring-up thread (v1.3.0.0; compile-time gated, default OFF) ---------
+/* ---- T1 bring-up thread (v1.3.0.0; enabled in v1.4.0.2 after T0 proof) ------
  * T0/T0' are probe-only by design. TOUCH_T1_LAUNCH=1 arms full bring-up: after
  * a successful chip-id read, TouchStartHw launches TouchThread, which runs
  * NvtBootAndFlash (firmware download gate) and then the 4ms coordinate polling
- * loop. Flip to 1 ONLY after T0' transport is device-proven (bb t9 readback +
- * T0 chipid ok=1; decision tree: docs/gpu-multisystem-plan.md §4.1). */
+ * loop. v1.4.0.1 device-proved T0' transport on 2026-12-28 (bb t9 readback +
+ * non-FF raw id + T0 chipid ok=1), so v1.4.0.2 turns the gate on. */
 #ifndef TOUCH_T1_LAUNCH
-#define TOUCH_T1_LAUNCH 0u
+#define TOUCH_T1_LAUNCH 1u
 #endif
 
 /* TOUCH_T1_NOISE gate: defined up with the register constants (before its
@@ -1753,10 +1807,22 @@ static NTSTATUS TouchLaunchThread(PTOUCH_DEV_EXT E) {
 
 static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     PHYSICAL_ADDRESS pa;
+    KIRQL oldIrql;
 
     if (E->Running) return STATUS_SUCCESS;
 
-    LogAppendStr(E, "T0 build v1.4.0.1 live-package probe\r\n");
+    oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+    if (E->Removing == 2) {
+        KeReleaseSpinLock(&E->Lock, oldIrql);
+        return STATUS_NO_SUCH_DEVICE;
+    }
+    E->Removing = 0;
+    E->StopFlag = 0;
+    E->PendingIrpCount = 0u;
+    KeReleaseSpinLock(&E->Lock, oldIrql);
+    KeClearEvent(&E->PendingIrpsDrained);
+
+    LogAppendStr(E, "T1 build v1.4.0.3 live-package enabled\r\n");
     LogFlushToFile(E);
     TouchRegStr(L"Phase", L"t0-enter");
     LogAppendStr(E, "T0 enter (TLMM bitbang; no GCC/SE/SMMU access)\r\n");
@@ -1860,7 +1926,13 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
 }
 
 
-static VOID TouchStopHw(PTOUCH_DEV_EXT E) {
+static VOID TouchStopHw(PTOUCH_DEV_EXT E, BOOLEAN finalRemove) {
+    KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+    E->Removing = finalRemove ? 2 : 1;
+    E->StopFlag = 1;
+    KeReleaseSpinLock(&E->Lock, oldIrql);
+    KeClearEvent(&E->PendingIrpsDrained);
+
     if (E->PowerCbReg != NULL) {
         (VOID)PoUnregisterPowerSettingCallback(E->PowerCbReg);
         E->PowerCbReg = NULL;
@@ -1877,6 +1949,8 @@ static VOID TouchStopHw(PTOUCH_DEV_EXT E) {
         E->ThreadObj = NULL;
     }
     TouchCancelAllPendingIrps(E);
+    TouchSignalIfPendingIrpsDrained(E);
+    KeWaitForSingleObject(&E->PendingIrpsDrained, Executive, KernelMode, FALSE, NULL);
     if (E->TimerResSet) {
         ExSetTimerResolution(10000u, FALSE);
         E->TimerResSet = FALSE;
@@ -1910,6 +1984,7 @@ static NTSTATUS TouchAddDevice(PDRIVER_OBJECT DrvObj, PDEVICE_OBJECT FunctionalD
     E->Self = FunctionalDevObj;
     KeInitializeSpinLock(&E->Lock);
     KeInitializeEvent(&E->WakeEvent, NotificationEvent, FALSE);
+    KeInitializeEvent(&E->PendingIrpsDrained, NotificationEvent, TRUE);
     TLOG("AddDevice FDO=%p\n", FunctionalDevObj);
     return STATUS_SUCCESS;
 }
@@ -1983,6 +2058,11 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
             break;
         }
         KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+        if (E->Removing != 0) {
+            KeReleaseSpinLock(&E->Lock, oldIrql);
+            st = STATUS_DELETE_PENDING;
+            break;
+        }
         if (E->QueueCount > 0u) {
             rptLen = E->ReportLen[E->QueueHead];
             if (rptLen == 0u || rptLen > HID_MAX_REPORT_LEN) rptLen = HID_TOUCH_REPORT_LEN;
@@ -2001,33 +2081,66 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
             IofCompleteRequest(Irp, IO_NO_INCREMENT);
             return STATUS_SUCCESS;
         }
+        KeReleaseSpinLock(&E->Lock, oldIrql);
 
+        /* Lock order is I/O cancel lock -> device lock. The cancel routine
+           releases the cancel lock before taking the device lock, so this
+           pair cannot deadlock. Registering under both locks guarantees the
+           pending slot exists before cancellation can run. */
+        KIRQL cancelIrql;
+        IoAcquireCancelSpinLock(&cancelIrql);
+        KeAcquireSpinLockAtDpcLevel(&E->Lock);
+        if (E->Removing != 0) {
+            KeReleaseSpinLockFromDpcLevel(&E->Lock);
+            IoReleaseCancelSpinLock(cancelIrql);
+            st = STATUS_DELETE_PENDING;
+            break;
+        }
+        if (E->QueueCount > 0u) {
+            rptLen = E->ReportLen[E->QueueHead];
+            if (rptLen == 0u || rptLen > HID_MAX_REPORT_LEN) rptLen = HID_TOUCH_REPORT_LEN;
+            if (outLen < (ULONG)rptLen) {
+                KeReleaseSpinLockFromDpcLevel(&E->Lock);
+                IoReleaseCancelSpinLock(cancelIrql);
+                st = STATUS_BUFFER_TOO_SMALL;
+                break;
+            }
+            memcpy(Irp->UserBuffer, E->ReportQueue[E->QueueHead], rptLen);
+            E->QueueHead = (E->QueueHead + 1u) % REPORT_QUEUE_CAP;
+            E->QueueCount--;
+            E->ReportsSent++;
+            KeReleaseSpinLockFromDpcLevel(&E->Lock);
+            IoReleaseCancelSpinLock(cancelIrql);
+            Irp->IoStatus.Status = STATUS_SUCCESS;
+            Irp->IoStatus.Information = rptLen;
+            IofCompleteRequest(Irp, IO_NO_INCREMENT);
+            return STATUS_SUCCESS;
+        }
+        if (Irp->Cancel) {
+            KeReleaseSpinLockFromDpcLevel(&E->Lock);
+            IoReleaseCancelSpinLock(cancelIrql);
+            Irp->IoStatus.Status = STATUS_CANCELLED;
+            Irp->IoStatus.Information = 0;
+            IofCompleteRequest(Irp, IO_NO_INCREMENT);
+            return STATUS_CANCELLED;
+        }
         ULONG slot = MAX_PENDING_IRPS;
         for (ULONG i = 0; i < MAX_PENDING_IRPS; i++) {
             if (E->PendingIrps[i] == NULL) { slot = i; break; }
         }
         if (slot == MAX_PENDING_IRPS) {
-            KeReleaseSpinLock(&E->Lock, oldIrql);
+            KeReleaseSpinLockFromDpcLevel(&E->Lock);
+            IoReleaseCancelSpinLock(cancelIrql);
             st = STATUS_INSUFFICIENT_RESOURCES;
             break;
         }
 
         IoMarkIrpPending(Irp);
         IoSetCancelRoutine(Irp, TouchCancelReadIrp);
-        if (Irp->Cancel) {
-            if (IoSetCancelRoutine(Irp, NULL) != NULL) {
-                KeReleaseSpinLock(&E->Lock, oldIrql);
-                Irp->IoStatus.Status = STATUS_CANCELLED;
-                Irp->IoStatus.Information = 0;
-                IofCompleteRequest(Irp, IO_NO_INCREMENT);
-                return STATUS_CANCELLED;
-            }
-            /* Cancel routine will complete it */
-            KeReleaseSpinLock(&E->Lock, oldIrql);
-            return STATUS_PENDING;
-        }
         E->PendingIrps[slot] = Irp;
-        KeReleaseSpinLock(&E->Lock, oldIrql);
+        E->PendingIrpCount++;
+        KeReleaseSpinLockFromDpcLevel(&E->Lock);
+        IoReleaseCancelSpinLock(cancelIrql);
         return STATUS_PENDING;
     }
 
@@ -2060,7 +2173,14 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     }
 
     case IOCTL_HID_ACTIVATE_DEVICE:
+        st = STATUS_SUCCESS;
+        info = 0;
+        break;
+
     case IOCTL_HID_DEACTIVATE_DEVICE:
+        /* HIDCLASS uses DEACTIVATE as a quiesce boundary; outstanding reads
+           must not survive it and later become unload-time pending IRPs. */
+        TouchCancelAllPendingIrps(E);
         st = STATUS_SUCCESS;
         info = 0;
         break;
@@ -2104,7 +2224,7 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     if (minor == IRP_MN_STOP_DEVICE ||
         minor == IRP_MN_REMOVE_DEVICE ||
         minor == IRP_MN_SURPRISE_REMOVAL) {
-        TouchStopHw(E);
+        TouchStopHw(E, (minor == IRP_MN_STOP_DEVICE) ? FALSE : TRUE);
     }
 
     IoCopyCurrentIrpStackLocationToNext(Irp);
@@ -2122,16 +2242,10 @@ static NTSTATUS TouchSystemControl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     return IofCallDriver(GetNextDev(DevObj), Irp);
 }
 
-static VOID TouchUnload(PDRIVER_OBJECT DrvObj) {
-    (VOID)DrvObj;
-    TLOG("Unload\n");
-}
-
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
     HID_MINIDRIVER_REGISTRATION reg;
 
     DriverObject->DriverExtension->AddDevice                  = TouchAddDevice;
-    DriverObject->DriverUnload                                = TouchUnload;
     DriverObject->MajorFunction[IRP_MJ_CREATE]                = TouchCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLOSE]                 = TouchCreateClose;
     DriverObject->MajorFunction[IRP_MJ_INTERNAL_DEVICE_CONTROL] = TouchInternalIoctl;

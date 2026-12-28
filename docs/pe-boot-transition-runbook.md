@@ -167,10 +167,13 @@ Boot Index；只比较文件总数或卷 1 可能得出错误结论。
    四件套和证书必须来自同一构建，合计约 20 KB，而不是数百 MB。
 3. PE 启动后，WIM 内的小引导先挂载 ESP 并执行
    `\caihong\touch-live\pe-touch-live.ps1`。脚本在 RAM 中信任本次证书，
-   清掉 WIM 中可能残留的旧 `caihongtouch` 包，再执行
-   `drvload`、`pnputil /add-driver /install`、
-   `pnputil /restart-device ACPI\NVT36532`，从而保证本次启动加载的是 ESP
-   新包。结果写入同目录 `run.txt`，包括四件套 SHA-256 和全部命令输出。
+   先执行 `pnputil /disable-device /instanceid ACPI\NVT36532\0` 让旧驱动走
+   正常 PnP 停用边界，确认停用后才无 `/force` 地清掉 WIM 中可能残留的旧
+   `caihongtouch` 包；随后执行 `drvload`、`pnputil /add-driver /install` 和
+   `pnputil /enable-device /instanceid ACPI\NVT36532\0`，从而保证本次启动
+   加载的是 ESP 新包。结果写入同目录 `run.txt`，包括四件套 SHA-256 和全部
+   命令输出。不得在设备仍活跃时执行 `sc stop` 或 `/force` 卸载；v1.4.0.2
+   真机 0xCE 正是从这条不安全路径暴露。
 4. 隐藏 watcher 持续观察 `X:\Windows\caihongtouch.log`。内容每次变化时，先写
    `driver-log.tmp`，再改名为新的 `driver-log-NNN.txt`，因此硬挂或进入 900E
    时仍能从 ESP 取到最后若干份已刷盘快照。`watch-status.txt` 给出最新序号和
@@ -185,6 +188,13 @@ Boot Index；只比较文件总数或卷 1 可能得出错误结论。
 触发重新绑定；该轮不得算作 ESP 新包测试结果。即使 WIM 内烘入的是旧驱动，
 脚本也会在替换前把它的 RAM 日志另存为 `driver-log-embedded.txt`，便于区分
 两段运行。
+
+2026-12-28 真机结果已满足 T0' 三判据（`bb t9`、非全 FF raw id、
+`T0 chipid ok=1`），因此 v1.4.0.2 把 `TOUCH_T1_LAUNCH` 翻到 1；该版随后在
+WinPE live 更新阶段暴露 `0xCE`（`caihongtouch.sys` 卸载时仍有挂起操作），
+证明“能加载”不等于“能安全替换”。v1.4.0.3 修复 PnP/IRP 生命周期和 live
+更新顺序，其日志首行是 `T1 build v1.4.0.3 live-package enabled`。后续 T1
+轮次先核对这条指纹，再看 `T1 thread launch`、固件下载/健康行与触摸报告。
 
 每轮唯一不可省的是设备侧重启和用户开机。可省掉的是 Dism++ 重新注入、重建
 967 MB WIM、替换 ESP WIM 及对应哈希传输。只有在需要改变 WinPE 本体、

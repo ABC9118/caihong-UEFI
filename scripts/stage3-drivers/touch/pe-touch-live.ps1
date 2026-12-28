@@ -15,6 +15,7 @@ $Cat = Join-Path $Root 'caihongtouch.cat'
 $Cer = Join-Path $Root 'caihongtouch-test.cer'
 $DriverLog = Join-Path $env:SystemRoot 'caihongtouch.log'
 $TempDir = Join-Path $env:SystemRoot 'Temp'
+$InstanceId = 'ACPI\NVT36532\0'
 
 function Add-Log([string]$Message) {
     Write-Host $Message
@@ -126,18 +127,31 @@ if ($bcd.Output -notmatch 'testsigning\s+Yes') {
 Report-Capture 'cert Root' (Invoke-Capture 'certutil.exe' ('-addstore -f Root "{0}"' -f $Cer))
 Report-Capture 'cert TrustedPublisher' (Invoke-Capture 'certutil.exe' ('-addstore -f TrustedPublisher "{0}"' -f $Cer))
 
-# A WIM may carry an older pre-bound package. Remove it before adding this
-# boot's package so PnP cannot silently keep the old binary/version.
+# A WIM may carry an older pre-bound package. Quiesce through PnP first: the
+# old v1.4.0.2 image crashed with 0xCE when SCM unloaded it while HIDCLASS
+# still held pending reads. /force and sc stop bypass that safe boundary.
+Add-Log ("stage: disable {0} before touching any driver package" -f $InstanceId)
+$Disabled = Invoke-Capture 'pnputil.exe' ('/disable-device /instanceid "{0}"' -f $InstanceId) 30000
+Report-Capture 'pnputil disable-device' $Disabled
+if ($Disabled.ExitCode -ne 0) {
+    Add-Log 'ABORT: target device did not quiesce; refusing unsafe unload'
+    exit 3
+}
+Start-Sleep -Milliseconds 1000
+Report-Capture 'ACPI NVT36532 disabled state' (Invoke-Capture 'pnputil.exe' ('/enum-devices /instanceid "{0}"' -f $InstanceId))
+
+# The device is stopped now, so remove the old DriverStore package without
+# /force. A failure here is recorded but is not escalated to a forced unload.
 $oldInfs = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -ErrorAction SilentlyContinue |
     Where-Object {
         try { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction Stop) -match 'caihongtouch' }
         catch { $false }
     })
-Report-Capture 'sc stop old' (Invoke-Capture 'sc.exe' 'stop caihongtouch')
 foreach ($old in $oldInfs) {
     Add-Log ("purging DriverStore package {0}" -f $old.Name)
-    Report-Capture ("delete-driver " + $old.Name) (Invoke-Capture 'pnputil.exe' ('/delete-driver "{0}" /uninstall /force' -f $old.Name))
+    Report-Capture ("delete-driver " + $old.Name) (Invoke-Capture 'pnputil.exe' ('/delete-driver "{0}" /uninstall' -f $old.Name) 45000)
 }
+Add-Log 'stage: remove stale service and system driver copy'
 Report-Capture 'sc delete old' (Invoke-Capture 'sc.exe' 'delete caihongtouch')
 $OldSystemDriver = Join-Path $env:SystemRoot 'System32\drivers\caihongtouch.sys'
 if (Test-Path -LiteralPath $OldSystemDriver) {
@@ -147,16 +161,22 @@ Start-Sleep -Milliseconds 500
 
 # Install and explicitly restart the ACPI node. Restart is what turns a
 # freshly imported package into a DriverEntry run in the current PE session.
+Add-Log 'stage: install v1.4.0.3 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
+Add-Log ("stage: enable {0} with the new driver" -f $InstanceId)
+$Enabled = Invoke-Capture 'pnputil.exe' ('/enable-device /instanceid "{0}"' -f $InstanceId) 30000
+Report-Capture 'pnputil enable-device' $Enabled
+if ($Enabled.ExitCode -ne 0) {
+    Report-Capture 'pnputil restart-device fallback' (Invoke-Capture 'pnputil.exe' ('/restart-device "{0}"' -f $InstanceId) 30000)
+}
 Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
-Report-Capture 'pnputil restart-device' (Invoke-Capture 'pnputil.exe' '/restart-device "ACPI\NVT36532"' 30000)
 Start-Sleep -Seconds 2
 Report-Capture 'pnputil scan-devices 2' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
 
 Report-Capture 'sc qc' (Invoke-Capture 'sc.exe' 'qc caihongtouch')
 Report-Capture 'sc query' (Invoke-Capture 'sc.exe' 'query caihongtouch')
-Report-Capture 'ACPI NVT36532 state' (Invoke-Capture 'pnputil.exe' '/enum-devices /instanceid "ACPI\NVT36532"')
+Report-Capture 'ACPI NVT36532 state' (Invoke-Capture 'pnputil.exe' ('/enum-devices /instanceid "{0}"' -f $InstanceId))
 Report-Capture 'driver package state' (Invoke-Capture 'pnputil.exe' '/enum-drivers' 45000)
 
 if (Test-Path -LiteralPath $DriverLog) {

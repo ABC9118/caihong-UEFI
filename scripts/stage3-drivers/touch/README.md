@@ -16,12 +16,14 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 | 1.3.0.0 | 预工作 staging（本批） | T1 线程启动基础设施（`TOUCH_T1_LAUNCH` 编译门控，默认 0 = 探针行为不变）+ `SeReinit` sclkDiv 真实化 + `SpiErrors` 计数 + GENI 时代死常数/死字段清除 + 启动失败路径 StopFlag 兜底（PW-1）；R3 批：Lenovo 补丁 9 充电抗扰门控移植（`TOUCH_T1_NOISE` 默认 0）+ WDT/ESD 连续帧阈值 + id=30 帧跳过计数 + 自适应空闲轮询 + ~60s 健康行 + 电源回调实际注册（PW-9）+ DisplayOff 映射修复（st==2）+ 0x69 复位警示；批 3：启动充电 `OnAc` 状态自洽 + 健康行 `ac=` 字段 + `build.bat` T1 负检查（门控=0 机器证明）；见下 |
 | 1.4.0.0 | touch-enrich staging（`分对话/预工作/touch-enrich/`，**未应用**） | P3 对拍修复（ungated，T1 线程内 dormant）：**帧级 id=30 状态帧跳过**（修 v1.3.0.0 继承的 mass-release 缺陷——整帧 DATA_PROTOCOL 状态帧按块跳过时解析成「全槽抬起」）+ id=31/0xFF 正常抬手通道重分类 + 电荷命令 2 字节形 `{0x53/0x51,0x00}` + rb==0x00 完成轮询（补丁 9 ①）+ eng/bl-reset 时序 10/5ms 对齐（sheng/Linux/参考共识）+ 下载失败只读诊断（BLD-CRC 标志 0x1FB533 + 金值/结果 CRC + SRAM 三窗回读）+ fwinfo pid 提取；富化（全门控默认 0，见下节门控表）：`TOUCH_RICH_REPORT` 屏键(id4)+笔(id5) 收集层 + 变长报告队列/IOCTL 长度联动、`TOUCH_T1_PEN` 被动笔块解析（pt[66..79] 双源假设形）+ 首 3 样取证、`TOUCH_T1_DOZE` 0xBF 下载尾序 + 3s 轻 doze 重发 + 唤醒后查、`TOUCH_T1_SLEEP` 显示关深睡 0x11 + 显示开重刷唤醒链；仲裁依据=`分对话/调研/touch/NT36532E-PROTOCOL-CROSSCHECK-2026-12-25.md` |
 | 1.4.0.1 | WinPE ESP live-package probe | T0' gate 保持 0；日志首行增加 `T0 build v1.4.0.1 live-package probe` 指纹，用于证明实际加载的是 ESP 外部包而不是 WIM 旧烘入件。配套 `pe-touch-boot.cmd` / `pe-touch-live.ps1` / `pe-touch-watch.ps1` 实现一次 WIM 引导、后续仅替换 ESP 小包。 |
+| 1.4.0.2 | T1 真机验证批 | 2026-12-28 真机 T0' 三判据通过（`bb t9` + 非全 FF raw id + `T0 chipid ok=1`；CI run 52307218076，ESP live 包指纹确认）后把 `TOUCH_T1_LAUNCH` 翻到 1；启动 `TouchThread`、固件下载与 4ms 坐标轮询。日志首行改为 `T1 build v1.4.0.2 live-package enabled`，其余噪声/doze/笔/富化门控保持 0。 |
+| 1.4.0.3 | T1 生命周期修复批 | 真机在 WinPE live 更新阶段报 `0xCE DRIVER_UNLOADED_WITHOUT_CANCELLING_PENDING_OPERATIONS`（`caihongtouch.sys`）。本版移除带 `AddDevice` 的 PnP minidriver 上错误的空 `DriverUnload`；以 I/O cancel lock + 设备锁串行化挂起 HID read 的取消/完成所有权，计数到最终 `IofCompleteRequest` 才置排空事件；STOP/REMOVE 拒绝新 read，START 重置 `StopFlag`/`Removing`；`DEACTIVATE` 主动取消挂起 read。live 脚本改为先 `pnputil /disable-device ACPI\NVT36532\0`，确认停用后才无 `/force` 地卸旧包并 `enable-device`，删除危险的活跃态 `sc stop`。 |
 
 ## T0' → T1 闸门（硬件验证纪律，勿跳级）
 
 1. 恢复部署（CI 产物 run 51605111921 或重建；`build.bat` -O0 + 源指纹 + 产物字符串自检全 HAS）。
 2. 判据（`docs/gpu-multisystem-plan.md` §4.1）：日志到 `bb t9` + `T0 raw:` 非全 FF + `T0 chipid ok=1` = 运输层通。
-3. 运输层通后：把 `caihongtouch.c` 的 `TOUCH_T1_LAUNCH` 从 0 翻到 1（`TouchStartHw` 在 chip-id 成功后启动 `TouchThread` = 固件下载闸门 + 坐标轮询），重建 + 版本号随批。**翻转前不得部署**。
+3. 运输层通后：把 `caihongtouch.c` 的 `TOUCH_T1_LAUNCH` 从 0 翻到 1（`TouchStartHw` 在 chip-id 成功后启动 `TouchThread` = 固件下载闸门 + 坐标轮询），重建 + 版本号随批。**翻转前不得部署**。v1.4.0.1 的 T0' 已于 2026-12-28 真机通过，v1.4.0.2 已按本步骤启用。
 4. 死信号定位：`bb t2..t8` 之间死 = pin tile 写被拦 → 转 UEFI 对线指示（DXE 期 TLMM pin mux + EBS 保活）；`t1` 后即死 = 映射问题；三证据通道全空 = 崩溃在驱动代码之前（PnP/ACPI 绑定/HID minidriver 注册阶段，用 `rd.ps1` PE 读出 + setupapi 日志定位）。
 
 ## 部署 / 回收
@@ -38,15 +40,15 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 
 1. 只做一次：把 CI artifact 中的 `pe-touch-boot.cmd` 放进 WIM 的 `Windows\System32\`，并在 `Windows\System32\winpeshl.ini` 的 `[LaunchApps]`、`wpeinit.exe` 之后加入一行 `%WINDIR%\System32\cmd.exe /c %WINDIR%\System32\caihong-touch-boot.cmd`。引导脚本自己挂载并定位 ESP，再执行 ESP 上的脚本，所以后续无需再改 WIM。
 2. 每轮：把同一 CI artifact 的 `caihongtouch.{sys,inf,cat}`、`caihongtouch-test.cer`、`pe-touch-live.ps1`、`pe-touch-watch.ps1` 放到 ESP `\caihong\touch-live\`。`pe-touch-boot.cmd` 是唯一留在 WIM 的引导件。
-3. 开机进 WinPE：`pe-touch-live.ps1` 在 RAM 中信任同包证书，清掉 WIM/WinPE 中旧 `caihongtouch` 包，`drvload` + `pnputil /add-driver /install` + `restart-device ACPI\NVT36532`，然后把 `pnputil`、`sc`、包哈希写到同目录 `run.txt`。
+3. 开机进 WinPE：`pe-touch-live.ps1` 在 RAM 中信任同包证书，先通过 PnP 停用 `ACPI\NVT36532\0`，确认设备已停后才清掉 WIM/WinPE 中旧 `caihongtouch` 包，再 `drvload` + `pnputil /add-driver /install` + `enable-device`，然后把 `pnputil`、`sc`、包哈希写到同目录 `run.txt`。不得在设备仍活跃时执行 `sc stop`、`/delete-driver /force` 或 `/uninstall /force`。
 4. 驱动日志双落盘：`X:\Windows\caihongtouch.log` 仍供 PE 内查看；隐藏 watcher 每 200 ms 在日志变化时写一个新的 `driver-log-NNN.txt` 快照到 ESP，先写临时文件再改名，硬挂/900E 不依赖 RAM 日志回收。
-5. 回 Android 后只读挂载 ESP，先看 `run.txt`、`watch-status.txt`、最新的 `driver-log-NNN.txt`。T0' 三判据仍是 `bb t9` + `T0 raw` 非全 FF + `T0 chipid ok=1`；通过后才在独立批把 `TOUCH_T1_LAUNCH` 翻到 1。
+5. 回 Android 后只读挂载 ESP，先看 `run.txt`、`watch-status.txt`、最新的 `driver-log-NNN.txt`。T0' 三判据仍是 `bb t9` + `T0 raw` 非全 FF + `T0 chipid ok=1`；v1.4.0.1 已通过并据此启用 v1.4.0.2 的 T1，后续按 `T1 thread launch`、固件下载结果、`T1 health` 与实触报告判读。
 
-判读时先核对 `run.txt` 的 `package sha256` 和驱动日志首行 `T0 build v1.4.0.1 live-package probe`。若只有旧格式日志而没有新指纹，说明运行的仍是 WIM 烘入件或 `restart-device` 未触发重载，不能把该轮结果归给 ESP 新包。
+判读时先核对 `run.txt` 的 `package sha256` 和驱动日志首行：T0 探针批为 `T0 build v1.4.0.1 live-package probe`，T1 验证批为 `T1 build v1.4.0.2 live-package enabled`，0xCE 修复批为 `T1 build v1.4.0.3 live-package enabled`。若只有旧格式日志而没有新指纹，说明运行的仍是 WIM 烘入件或 `enable-device` 未触发重载，不能把该轮结果归给 ESP 新包。
 
 ## 已知缺口（按序）
 
-1. T0' 运输层从未真机走过（2026-12-24 部署批在验证前被环境干净裁定拆除，恢复路径见上）。
+1. T0' 运输层已于 2026-12-28 真机通过（CI run 52307218076 / v1.4.0.1：`bb t9` + 非全 FF raw id + `T0 chipid ok=1`，且新 ESP live 指纹命中）；v1.4.0.2 的 live 更新阶段被空 `DriverUnload` 触发的 0xCE 截断，v1.4.0.3 修复后仍待真机确认 T1 线程、固件下载、实触报告与安全卸载。
 2. pen（`touchpanel_pen`/event8，OnePlus Pencil）与屏键（`touchpanel_kpd`）——**v1.4.0.0 富化批 staged**：笔=被动解析器（`TOUCH_T1_PEN`，pt[66..79] 双源假设形）+ stylus 收集层 id5（压感/倾斜/InRange/Tip/Barrel/Eraser 全形）；屏键=keypad 收集层 id4（`TOUCH_RICH_REPORT`）+ 队列/IOCTL 变长联动，**屏键帧 id 形状 = T1 捕获项**（Linux event7=kpd 节点存在但帧格式无本地证据，不伪造解析器——描述符+构造就位，捕获后一行接线）。
 3. 充电抗扰主机命令（Lenovo 补丁 9：`EVENT_MAP_HOST_CMD 0x50←0x53/0x51` + `DATA_PROTOCOL (id=30)` 非坐标帧过滤）——**已门控移植入 staging（批 2，`TOUCH_T1_NOISE` 默认 0）**；寄存器 `0x1FB605`/命令语义 T1 通后复测。批 3 闭合启动发送与 `OnAc` 状态自洽（回调不投递初始状态）。
 4. Trusted Touch（goodix 节点 qts/pVM 架构，novatek 主 IC 无 qts 属性）休眠中——远期。

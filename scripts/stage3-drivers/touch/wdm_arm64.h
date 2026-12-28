@@ -51,6 +51,7 @@ typedef KSPIN_LOCK *PKSPIN_LOCK;
 #define STATUS_DEVICE_NOT_CONNECTED      ((NTSTATUS)0xC000009DL)
 #define STATUS_INVALID_BUFFER_SIZE       ((NTSTATUS)0xC0000206L)
 #define STATUS_TIMEOUT                   ((NTSTATUS)0x00000102L)
+#define STATUS_DELETE_PENDING            ((NTSTATUS)0xC0000056L)
 
 #define PASSIVE_LEVEL  0
 #define APC_LEVEL      1
@@ -346,6 +347,8 @@ NTKERNELAPI NTSTATUS KeDelayExecutionThread(CCHAR WaitMode, BOOLEAN Alertable, P
 NTKERNELAPI VOID     KeInitializeSpinLock(PKSPIN_LOCK SpinLock);
 NTKERNELAPI KIRQL    KeAcquireSpinLockRaiseToDpc(PKSPIN_LOCK SpinLock);
 NTKERNELAPI VOID     KeReleaseSpinLock(PKSPIN_LOCK SpinLock, KIRQL NewIrql);
+NTKERNELAPI VOID     KeAcquireSpinLockAtDpcLevel(PKSPIN_LOCK SpinLock);
+NTKERNELAPI VOID     KeReleaseSpinLockFromDpcLevel(PKSPIN_LOCK SpinLock);
 typedef struct _GUID {
     ULONG  Data1;
     USHORT Data2;
@@ -379,6 +382,7 @@ NTKERNELAPI NTSTATUS ZwSetValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName, 
 
 NTKERNELAPI VOID     IofCompleteRequest(PIRP Irp, CCHAR PriorityBoost);
 NTKERNELAPI NTSTATUS IofCallDriver(PDEVICE_OBJECT DeviceObject, PIRP Irp);
+NTKERNELAPI VOID     IoAcquireCancelSpinLock(PKIRQL Irql);
 NTKERNELAPI VOID     IoReleaseCancelSpinLock(KIRQL Irql);
 NTKERNELAPI VOID     PoStartNextPowerIrp(PIRP Irp);
 NTKERNELAPI NTSTATUS PoCallDriver(PDEVICE_OBJECT DeviceObject, PIRP Irp);

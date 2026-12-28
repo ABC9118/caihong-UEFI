@@ -52,12 +52,11 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T0 build v1.4.0.1 live-package probe" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_LIVE_PROBE_TAG || echo SYS_MISSING_LIVE_PROBE_TAG
-rem [diag] gate=0 machine proof (pre-work batch 3): with TOUCH_T1_LAUNCH=0 and
-rem TOUCH_T1_NOISE=0 the T1 strings are preprocessed out and must NOT appear in
-rem the default build. HAS here = gate accidentally flipped / patch misapplied.
-findstr /c:"T1 thread launch" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_THREAD_LAUNCH_BUG || echo SYS_MISSING_T1_THREAD_LAUNCH_OK
-findstr /c:"T1 health" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_HEALTH_BUG || echo SYS_MISSING_T1_HEALTH_OK
+findstr /c:"T1 build v1.4.0.3 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
+rem [diag] T1 gate=1 machine proof (v1.4.0.3, after real-device T0' passed).
+rem Both strings are inside the enabled T1 launch/thread path and must be present.
+findstr /c:"T1 thread launch" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_THREAD_LAUNCH_OK || echo SYS_MISSING_T1_THREAD_LAUNCH_BUG
+findstr /c:"T1 health" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_HEALTH_OK || echo SYS_MISSING_T1_HEALTH_BUG
 rem [diag] touch-enrich gate=0 machine proof (2026-12-25): every string below
 rem sits inside a TOUCH_RICH_REPORT/TOUCH_T1_PEN/TOUCH_T1_DOZE/TOUCH_T1_SLEEP
 rem block, so the default build (all gates 0) must not contain them.
