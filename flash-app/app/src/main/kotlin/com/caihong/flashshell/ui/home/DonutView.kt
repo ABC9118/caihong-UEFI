@@ -55,15 +55,43 @@ internal fun groupColor(group: HomeMath.PartitionTypeGroup): Color = when (group
 }
 
 /**
+ * 构成条角色色板（fixup15：角色细分维度，八色可辨——小分区/super/userdata/ESP/
+ * Windows/Linux/macOS/其他）。深色模式同色。
+ */
+internal object RolePalette {
+    val AndroidSmall = Color(0xFF30D158) // iOS 系统绿（延续 Android 组色）
+    val Super = Color(0xFF64D2FF) // iOS 系统青
+    val Userdata = Color(0xFF5E5CE6) // iOS 系统靛
+    val Esp = Color(0xFF0A84FF) // iOS 系统蓝
+    val Windows = Color(0xFFFF9F0A) // iOS 系统橙
+    val Linux = Color(0xFFFFD60A) // iOS 系统黄
+    val Macos = Color(0xFFBF5AF2) // iOS 系统紫
+    val Other = Color(0xFF8E8E93) // iOS 系统灰
+}
+
+internal fun roleColor(role: HomeMath.PartRole?): Color = when (role) {
+    HomeMath.PartRole.AndroidSmall -> RolePalette.AndroidSmall
+    HomeMath.PartRole.Super -> RolePalette.Super
+    HomeMath.PartRole.Userdata -> RolePalette.Userdata
+    HomeMath.PartRole.Esp -> RolePalette.Esp
+    HomeMath.PartRole.Windows -> RolePalette.Windows
+    HomeMath.PartRole.Linux -> RolePalette.Linux
+    HomeMath.PartRole.Macos -> RolePalette.Macos
+    null, HomeMath.PartRole.Other -> PartitionPalette.Other
+}
+
+/**
  * 分区 donut（自绘 Canvas；Glasmio 无图表件）。
  *
  * 交互（用户 2026-12-27 接受的设计语言对齐第 1 条）：点按环段高亮（选中段全alpha，
- * 其余 0.42）+中心切换该段详情，点按环外清除选中回落 GPT 总口径；环下紧凑图例
- * （色块+组名+大小+占比）。数字=等宽字体（防跳动）。段间 2.5° 间隙（iOS ring 语言）。
- * 变形动画（GPT 方案预览数据变更逐段过渡）=批 C；入场由 StaggerItem 级联覆盖。
+ * 其余 0.42）+中心切换该段详情，点按环外清除选中回落总口径；环下紧凑图例
+ * （色块+段名+大小+占比）。数字=等宽字体（防跳动）。段间 2.5° 间隙（iOS ring 语言）。
+ * 变形动画（数据变更逐段过渡）=批 C；入场由 StaggerItem 级联覆盖。
  *
- * @param segments 四组聚合段（HomeMath.donutSegments 口径；bytes>0）
- * @param centerContent 中心内容回调（selected=null 时调用方给 GPT 总口径视图）
+ * @param segments 聚合段（bytes>0）；首页=角色维度（roleDonutSegments），分区页=四组
+ * 聚合（donutSegments）
+ * @param colorFor 段色解析（fixup15：首页注入 roleColor 角色色；默认 groupColor 四组色）
+ * @param centerContent 中心内容回调（selected=null 时调用方给总口径视图）
  */
 @Composable
 fun DonutView(
@@ -71,6 +99,7 @@ fun DonutView(
     modifier: Modifier = Modifier,
     ringDiameter: Dp = 180.dp,
     ringStroke: Dp = 22.dp,
+    colorFor: (DonutSegment) -> Color = { groupColor(it.group) },
     centerContent: @Composable (selected: DonutSegment?) -> Unit,
 ) {
     val total = segments.sumOf { it.bytes }.coerceAtLeast(1L)
@@ -85,7 +114,7 @@ fun DonutView(
                 segments.forEachIndexed { i, seg ->
                     val sweep = seg.bytes.toFloat() / total * 360f
                     drawArc(
-                        color = groupColor(seg.group).copy(alpha = if (i == selectedIndex) 1f else 0.42f),
+                        color = colorFor(seg).copy(alpha = if (i == selectedIndex) 1f else 0.42f),
                         startAngle = startAngle + gap / 2f,
                         sweepAngle = (sweep - gap).coerceAtLeast(0f),
                         useCenter = false,
@@ -135,7 +164,7 @@ fun DonutView(
         // 图例
         segments.forEach { seg ->
             LegendRow(
-                color = groupColor(seg.group),
+                color = colorFor(seg),
                 label = seg.label,
                 bytes = seg.bytes,
                 fraction = HomeMath.fraction(seg.bytes, total),

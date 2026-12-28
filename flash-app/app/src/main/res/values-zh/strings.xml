@@ -34,8 +34,11 @@
     <string name="home_title">首页</string>
     <string name="home_status">状态</string>
     <string name="home_device">设备</string>
-    <string name="home_windows_volume">Windows 卷</string>
+    <string name="home_partition_layout">分区构成</string>
     <string name="home_channel_note">读数口径：型号=ro.vendor.product.oem（原厂值）· 系统版本=ro.build.display.id · Android 版本=Build.VERSION.RELEASE · /data=StatFs live · GPT 数字=sgdisk 通道（读回前 fixture 如实标注）。</string>
+    <string name="home_deploy_status">部署状态</string>
+    <string name="status_installed">已安装</string>
+    <string name="status_not_installed">未安装</string>
 
     <!-- partition -->
     <string name="partition_title">分区表</string>
@@ -70,7 +73,8 @@
     <string name="partition_detail_fraction">占盘</string>
     <string name="partition_detail_sectors">起止扇区</string>
     <string name="partition_detail_sector_count">扇区数</string>
-    <string name="partition_start_flash">开始刷写</string>
+    <string name="partition_flash_image">刷入镜像</string>
+    <string name="partition_backup_image">备份镜像</string>
 
     <!-- flash wizard -->
     <string name="flash_title">部署</string>
@@ -225,6 +229,17 @@
     <string name="wiz_manifest_note">雕刻/格式化/GPT 调整清单框架期为 fixture 口径；真实清单随刷写通道落地。</string>
     <string name="wiz_lock_note">执行期锁定：不可滑动返回、方向锁定、安全点中断已武装。</string>
     <string name="wiz_verify_note">分区 hash 与挂载测试在执行后运行；完成态如下。</string>
+
+    <!-- deploy landing (fixup15) -->
+    <string name="deploy_boot_patch">合体 boot 修补</string>
+    <string name="deploy_boot_patch_summary">合体 boot 镜像修补</string>
+    <string name="deploy_pending">页面随批 CD 落地</string>
+    <string name="deploy_windows">Windows 部署</string>
+    <string name="deploy_windows_summary">刷写向导事务流</string>
+    <string name="deploy_linux">Linux 部署</string>
+    <string name="deploy_macos">macOS 部署</string>
+    <string name="deploy_reserved">入口预留</string>
+    <string name="deploy_start">开始</string>
 
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT 读回：%1$d 条目</string>

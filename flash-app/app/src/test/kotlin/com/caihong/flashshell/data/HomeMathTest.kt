@@ -75,4 +75,55 @@ class HomeMathTest {
         assertEquals(0f, HomeMath.fraction(5, 0))
         assertEquals(1f, HomeMath.fraction(5, 5))
     }
+
+    // ===== fixup15：构成条角色维度 =====
+
+    @Test
+    fun partRole_fixture_roles() {
+        assertEquals(HomeMath.PartRole.Esp, HomeMath.partRole("esp", "esp", "EF00"))
+        assertEquals(HomeMath.PartRole.Super, HomeMath.partRole("super", "super", "FFFF"))
+        assertEquals(HomeMath.PartRole.Userdata, HomeMath.partRole("userdata", "userdata", "A03A"))
+        assertEquals(HomeMath.PartRole.Windows, HomeMath.partRole("windows", "windows", "0700"))
+        assertEquals(HomeMath.PartRole.Windows, HomeMath.partRole("msr", "msr", "FFFF"))
+        // A03A 非 userdata=Android 小分区；未核 oem=Other（识别不全先不管裁定）
+        assertEquals(HomeMath.PartRole.AndroidSmall, HomeMath.partRole(null, "boot", "A03A"))
+        assertEquals(HomeMath.PartRole.Other, HomeMath.partRole("oem01（名称未核）", "oem01", "—"))
+    }
+
+    @Test
+    fun partRole_linux_macos_recognition() {
+        // Linux=gdisk 8xxx 系（8300 文件系统/8200 交换/8E00 LVM）或名称 hint
+        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole(null, "sda20", "8300"))
+        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole(null, "swap", "8200"))
+        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole(null, "lvm", "8E00"))
+        assertEquals(HomeMath.PartRole.Linux, HomeMath.partRole("linux_root", "sda21", "—"))
+        // macOS=Apple AF 系（AF00 HFS+/ABA1 boot）或名称 hint
+        assertEquals(HomeMath.PartRole.Macos, HomeMath.partRole(null, "disk0s2", "AF00"))
+        assertEquals(HomeMath.PartRole.Macos, HomeMath.partRole("apple_boot", "sda22", "—"))
+        // 类型码优先于名称 hint（EF00 是 ESP 不是其他）
+        assertEquals(HomeMath.PartRole.Esp, HomeMath.partRole("mac_esp", "esp", "EF00"))
+    }
+
+    @Test
+    fun roleDonutSegments_order_zero_skip_and_aggregation() {
+        val rows = listOf(
+            row(13, "super", 14 * PartitionMath.GiB, "FFFF", "super"),
+            row(14, "userdata", 300 * PartitionMath.GiB, "A03A", "userdata"),
+            row(15, "esp", 1 * PartitionMath.GiB, "EF00", "esp"),
+            row(16, "msr", 16 * PartitionMath.MiB, "FFFF", "msr"),
+            row(17, "windows", 100 * PartitionMath.GiB, "0700", "windows"),
+            row(1, "oem01（名称未核）", 8 * PartitionMath.MiB, "—", null),
+        )
+        val segments = HomeMath.roleDonutSegments(rows)
+        // 组序=AndroidSmall,Super,Userdata,Esp,Windows,Linux,Macos,Other；
+        // 全零角色（AndroidSmall/Linux/Macos）省略；msr 聚合进 Windows
+        assertEquals(
+            listOf("super", "userdata", "ESP", "Windows", "其他"),
+            segments.map { it.label },
+        )
+        assertEquals(HomeMath.PartRole.Super, segments[0].role)
+        assertEquals(14 * PartitionMath.GiB, segments[0].bytes)
+        assertEquals(100 * PartitionMath.GiB + 16 * PartitionMath.MiB, segments[3].bytes)
+        assertEquals(8 * PartitionMath.MiB, segments[4].bytes)
+    }
 }

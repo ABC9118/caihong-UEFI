@@ -1,6 +1,7 @@
 package com.caihong.flashshell.ui.partition
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioPinnedListPage
+import io.github.neoruaa.glasmio.scaffold.glasmioAdaptiveContent
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
@@ -63,11 +65,14 @@ import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
  * （线性地理条已删——用户裁定）；折叠断点 32dp（渐变过渡上移）；数据/引擎层零动）。
  *
  * 区域 1 概览=GlasmioPinnedListPage 折叠大标题+盘摘要卡（donut 复用首页自绘件+GPT 口径
- * 读数+来源标注+开始刷写 Prominent 按钮→Flash 根 tab）；区域 2 列表=类型四组分组
+ * 读数+来源标注+双按钮 fixup15：刷入镜像 Prominent→Flash#wizard 深推/备份镜像 disabled
+ * 占位）；区域 2 列表=类型四组分组
  * （GlasmioCardTitle+GlasmioGroupedList+GlassListRow 自绘行）；区域 3 详情=窄屏 nav3
  * detail push（key=Partition#<分区号>，壳 header leading 返回+swipe back 双通道），宽屏
  * （≥1000dp 且高≥700dp）split view 同屏双列（D8 自实现：左列表右详情两区各独立
- * LazyListState 滚动互不干扰，选中即切换不 push）。空态=ContentUnavailableView
+ * LazyListState 滚动互不干扰，选中即切换不 push；宽屏根 Column 带 glasmioAdaptiveContent
+ * （fixup15：自绘布局不经 PageBody=侧栏 inset 未消费=遮挡根因，补消费同其他页自适应）。
+ * 空态=ContentUnavailableView
  * image=Painter 自绘向量；live 诊断 footer=partition_diag 串（如实计数）。
  */
 @Composable
@@ -91,7 +96,11 @@ private fun PartitionListScreen(onNavigate: (String) -> Unit, onStartFlash: () -
     if (wide) {
         // 宽屏 split 独立布局（出 PinnedListPage 列表作用域——双 LazyColumn 有限高测量；
         // LazyListScope item 内 Row+LazyColumn=infinity maximum height 崩溃，轮 52 实证）
-        Column(Modifier.fillMaxSize()) {
+        // fixup15 侧栏遮挡修复：宽屏 split 自绘布局不经 GlasmioPageBody/PinnedListPage
+        // （二者内部消费 LocalGlasmioSidebarInsets），自绘根 Column 补 glasmioAdaptiveContent
+        // =同口径消费侧栏 contentInset——侧栏 morph 展开时内容让位，不被遮挡（用户裁定
+        // 「像其他几页自适应」）。
+        Column(Modifier.fillMaxSize().glasmioAdaptiveContent()) {
             PartitionPageHeader(onRefresh = { refreshKey++ })
             if (reading == null) {
                 PartitionLoading(contentColor)
@@ -373,12 +382,27 @@ private fun PartitionOverviewCard(r: PartitionReading, onStartFlash: () -> Unit)
                 colors,
             )
             Spacer(Modifier.height(12.dp))
-            GlasmioButton(
-                onClick = onStartFlash,
-                emphasis = GlassEmphasis.Prominent,
-                modifier = Modifier.padding(top = 4.dp),
+            // fixup15 用户裁定：开始刷写按钮拆双按钮——刷入镜像（Prominent→Flash#wizard
+            // 深推）+备份镜像（disabled 占位：备份通道=批 CD 引擎面，写动作逐项授权纪律，
+            // 演示模式不装作可点）。
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(stringResource(R.string.partition_start_flash))
+                GlasmioButton(
+                    onClick = onStartFlash,
+                    emphasis = GlassEmphasis.Prominent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.partition_flash_image))
+                }
+                GlasmioButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.partition_backup_image))
+                }
             }
         }
     }

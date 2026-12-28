@@ -34,8 +34,11 @@
     <string name="home_title">Home</string>
     <string name="home_status">Status</string>
     <string name="home_device">Device</string>
-    <string name="home_windows_volume">Windows volume</string>
+    <string name="home_partition_layout">Partition layout</string>
     <string name="home_channel_note">Readings: model = ro.vendor.product.oem (factory value) · system version = ro.build.display.id · Android = Build.VERSION.RELEASE · /data = live StatFs · GPT figures = sgdisk channel (fixture-labeled until read back).</string>
+    <string name="home_deploy_status">Deploy status</string>
+    <string name="status_installed">Installed</string>
+    <string name="status_not_installed">Not installed</string>
 
     <!-- partition -->
     <string name="partition_title">Partition table</string>
@@ -70,7 +73,8 @@
     <string name="partition_detail_fraction">Of disk</string>
     <string name="partition_detail_sectors">Start–end sectors</string>
     <string name="partition_detail_sector_count">Sector count</string>
-    <string name="partition_start_flash">Start flash</string>
+    <string name="partition_flash_image">Flash image</string>
+    <string name="partition_backup_image">Backup image</string>
 
     <!-- flash wizard -->
     <string name="flash_title">Deploy</string>
@@ -225,6 +229,17 @@
     <string name="wiz_manifest_note">Carve/format/GPT-adjust list is fixture-based in the framework period; the real manifest ships with the flash channel.</string>
     <string name="wiz_lock_note">Execution phase is locked: no swipe back, orientation fixed, safe-point interrupt armed.</string>
     <string name="wiz_verify_note">Partition hash and mount test run after execution; completion state below.</string>
+
+    <!-- deploy landing (fixup15) -->
+    <string name="deploy_boot_patch">Unified boot patch</string>
+    <string name="deploy_boot_patch_summary">Patch the unified boot image</string>
+    <string name="deploy_pending">Page ships with batch CD</string>
+    <string name="deploy_windows">Deploy Windows</string>
+    <string name="deploy_windows_summary">Flash wizard flow</string>
+    <string name="deploy_linux">Deploy Linux</string>
+    <string name="deploy_macos">Deploy macOS</string>
+    <string name="deploy_reserved">Entry reserved</string>
+    <string name="deploy_start">Start</string>
 
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT readback: %1$d entries</string>

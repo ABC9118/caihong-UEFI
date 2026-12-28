@@ -58,14 +58,19 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 
 /**
- * 首页（批 B：双栏+donut 交互化+读数单源；数据/引擎层存活件零改）。
+ * 首页（批 B：双栏+donut 交互化+读数单源；数据/引擎层存活件零改；fixup15：状态卡+
+ * 构成条角色细分）。
  *
  * 布局（用户裁定+健康 App 参考图语言）：
  * · 折叠大标题=设备型号（字号随 rememberGlasmioHeaderCollapseState 收缩）+系统版本副标题
  *   +root 徽标（accent 胶囊）+刷新动作（header 行尾；PullToRefreshBox 属 R12 规避面）；
- * · 双栏=左 Android（型号/系统版本/Android/data 可用/root 状态）右 Windows 卷
- *   （donut+GPT 口径读数）；宽窗（≥720dp）并排、窄窗堆叠；
- * · donut=自绘 Canvas（点按段高亮+中心详情+图例；数字等宽；GPT allocated% 总口径默认）；
+ * · 状态卡=KernelSU 管理器式实色填充（fixup15：Windows 安装状态主导色——已安装绿/
+ *   未安装红；Linux/macOS 行=三 OS 部署工具接口预留，partRole 识别驱动上屏）；
+ * · 双栏=左 Android（型号/系统版本/Android/data 可用/root 状态）右分区构成
+ *   （角色细分 donut：小分区/super/userdata/ESP/Windows/Linux/macOS/其他八色；
+ *   中心默认=盘总量、选中段=该段详情——GPT allocated% 中心口径随 fixup15 撤）；
+ *   宽窗（≥720dp）并排、窄窗堆叠；
+ * · donut=自绘 Canvas（点按段高亮+中心详情+图例；数字等宽；角色色经 colorFor 注入）；
  * · 诊断 footer=通道+proc/sysfs 行数+by-name 在位+口径标注（如实，不编造）。
  */
 @Composable
@@ -105,6 +110,8 @@ fun HomeScreen() {
                 val r = reading!!
                 item {
                     StaggerItem(0) {
+                        DeployStatusCard(r)
+                        Spacer(Modifier.height(16.dp))
                         if (wide) {
                             Row(verticalAlignment = Alignment.Top) {
                                 AndroidCard(r, Modifier.weight(1f))
@@ -190,6 +197,55 @@ private fun RootBadge() {
     }
 }
 
+/**
+ * 部署状态卡（fixup15：用户裁定「KernelSU 管理器式实色填充卡」）——Windows 安装
+ * 状态主导卡色（已安装绿/未安装红）；Linux/macOS 行=三 OS 部署工具接口预留
+ * （App 愿景=Windows/Linux/macOS 部署工具，partRole 识别到即上屏「已安装」）。
+ */
+@Composable
+private fun DeployStatusCard(r: HomeReading) {
+    val fill = if (r.windowsInstalled) StatusPalette.Installed else StatusPalette.NotInstalled
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(fill)
+            .padding(20.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.home_deploy_status),
+            style = GlasmioTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.8f),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Windows · ${statusText(r.windowsInstalled)}",
+            style = GlasmioTheme.typography.titleLarge,
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Linux · ${statusText(r.linuxInstalled)}",
+            style = GlasmioTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.85f),
+        )
+        Text(
+            text = "macOS · ${statusText(r.macosInstalled)}",
+            style = GlasmioTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.85f),
+        )
+    }
+}
+
+@Composable
+private fun statusText(installed: Boolean): String =
+    stringResource(if (installed) R.string.status_installed else R.string.status_not_installed)
+
+private object StatusPalette {
+    val Installed = Color(0xFF30D158) // iOS 系统绿
+    val NotInstalled = Color(0xFFFF453A) // iOS 系统红
+}
+
 @Composable
 private fun AndroidCard(r: HomeReading, modifier: Modifier = Modifier) {
     val colors = LocalGlassColors.current
@@ -223,11 +279,12 @@ private fun WindowsCard(r: HomeReading, modifier: Modifier = Modifier) {
     val colors = LocalGlassColors.current
     GlasmioCard(modifier) {
         Column(Modifier.padding(16.dp)) {
-            CardTitle(stringResource(R.string.home_windows_volume), colors)
+            CardTitle(stringResource(R.string.home_partition_layout), colors)
             DonutView(
-                segments = r.segments,
+                segments = r.roleSegments,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 ringDiameter = 168.dp,
+                colorFor = { seg -> roleColor(seg.role) },
             ) { selected ->
                 DonutCenter(selected, r, colors)
             }
@@ -253,15 +310,16 @@ private fun WindowsCard(r: HomeReading, modifier: Modifier = Modifier) {
 private fun DonutCenter(selected: DonutSegment?, r: HomeReading, colors: GlassColors) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (selected == null) {
-            val pct = (r.gptAllocatedBytes.toFloat() / r.diskTotalBytes.coerceAtLeast(1L) * 100).toInt()
+            // 中心默认=盘总量（fixup15：GPT allocated% 中心口径随构成条角色细分撤——
+            // 用户裁定「不要再显示分区表已经分配了百分之多少那个」）
             Text(
-                text = "$pct%",
+                text = formatDisk(r.diskTotalBytes),
                 style = GlasmioTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Monospace),
                 color = colors.content,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = stringResource(R.string.home_gpt_allocated_pct),
+                text = stringResource(R.string.label_disk_total),
                 style = GlasmioTheme.typography.labelLarge,
                 color = colors.secondaryContent,
             )
@@ -269,7 +327,7 @@ private fun DonutCenter(selected: DonutSegment?, r: HomeReading, colors: GlassCo
             Text(
                 text = selected.label,
                 style = GlasmioTheme.typography.titleMedium,
-                color = groupColor(selected.group),
+                color = roleColor(selected.role),
             )
             Text(
                 text = PartitionMath.formatGiB(selected.bytes),

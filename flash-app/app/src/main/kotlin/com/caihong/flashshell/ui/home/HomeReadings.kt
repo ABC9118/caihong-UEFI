@@ -12,6 +12,7 @@ import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.data.PartRole
 import com.caihong.flashshell.engine.ProbeState
 import com.caihong.flashshell.engine.RootCommand
 import com.caihong.flashshell.engine.RootExec
@@ -20,7 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 首页读数单源组装（批 B：读数单源化裁定——五屏同口径消费面批 C/D/E 接同一组装函数）。
+ * 首页读数单源组装（批 B：读数单源化裁定——五屏同口径消费面批 C/D/E 接同一组装函数；
+ * fixup15：构成条角色维度+三 OS 安装状态）。
  *
  * 口径（延续批 1 裁定）：
  * · 型号=ro.vendor.product.oem（原厂值，世界可读通道）；系统版本=ro.build.display.id；
@@ -28,6 +30,9 @@ import kotlinx.coroutines.withContext
  * · GPT 数字=fixture 几何+live proc/sysfs 尺寸按分区序号对齐替换（名称/类型码沿用
  *   fixture 如实标注——live 通道无类型信息）；
  * · ESP/Windows「已用」=GPT 已分配=分区大小（空 ESP；NTFS 卷内直读=批 D 引擎面）；
+ * · 构成条=HomeMath.roleDonutSegments 角色维度（小分区/super/userdata/ESP/Windows/
+ *   Linux/macOS/其他）；三 OS 安装状态=角色字节聚合>0（partRole 识别驱动，Linux/
+ *   macOS=接口口径——识别到即上屏）。
  * · root 状态=ProbeState.rootOk（RootGate 探针共享态）。
  */
 data class HomeReading(
@@ -42,9 +47,12 @@ data class HomeReading(
     val gptFreeBytes: Long,
     val partitionCount: Int,
     val tailFreeBytes: Long,
-    val segments: List<HomeMath.DonutSegment>,
+    val roleSegments: List<HomeMath.DonutSegment>,
     val espBytes: Long,
     val windowsBytes: Long,
+    val windowsInstalled: Boolean,
+    val linuxInstalled: Boolean,
+    val macosInstalled: Boolean,
     val channel: LivePartitionSource.PartitionSource,
     val diag: LivePartitionSource.LiveDiagnostic,
 )
@@ -66,6 +74,12 @@ private fun assembleHomeReading(): HomeReading {
     val tailFree = PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong() * PartitionFixture.SECTOR_BYTES
     val allocated = PartitionFixture.TOTAL_BYTES - tailFree
     val byIndex = PartitionFixture.PARTITIONS.associateBy { it.index }
+    val roleSums = mutableMapOf<PartRole, Long>()
+    aligned.forEach { row ->
+        val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
+        roleSums[role] = (roleSums[role] ?: 0L) + row.sizeBytes
+    }
+    fun installed(role: PartRole): Boolean = (roleSums[role] ?: 0L) > 0L
     return HomeReading(
         model = rootOemModel() ?: BuildPropSource.oemModel(),
         systemVersion = BuildPropSource.systemVersionId(),
@@ -78,9 +92,12 @@ private fun assembleHomeReading(): HomeReading {
         gptFreeBytes = tailFree,
         partitionCount = aligned.size,
         tailFreeBytes = tailFree,
-        segments = HomeMath.donutSegments(aligned),
+        roleSegments = HomeMath.roleDonutSegments(aligned),
         espBytes = byIndex[15]?.sizeBytes ?: 0L,
         windowsBytes = byIndex[17]?.sizeBytes ?: 0L,
+        windowsInstalled = installed(PartRole.Windows),
+        linuxInstalled = installed(PartRole.Linux),
+        macosInstalled = installed(PartRole.Macos),
         channel = channel,
         diag = LivePartitionSource.diagnose(),
     )

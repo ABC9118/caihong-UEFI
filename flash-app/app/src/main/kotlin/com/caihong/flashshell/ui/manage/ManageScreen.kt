@@ -1,17 +1,19 @@
 package com.caihong.flashshell.ui.manage
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,10 +40,10 @@ import kotlinx.coroutines.withContext
  * 执行=手动触发范式——RootProbe.verify / RootExec.SgdiskPrint / MirrorProbe.test 引擎
  * 存活件直调，零自动执行）。
  *
- * 分段控件=上游原生（用户裁定「凡能用 glasmio 控件的就用 glasmio 控件」）——形态批曾
- * 因实机指示块溢出改自绘，本批按用户裁定换回上游并加 fillMaxWidth 有界约束；溢出若
- * 复发=用户手动测试反馈项。探针行=GlassListRow 自绘 clickable 路线（GlasmioListRow
- * onClick 黑盒规避，保留例外）。
+ * 分段控件=上游原生（用户裁定「凡能用 glasmio 控件的就用 glasmio 控件，双栏没有才自己做」）——形态批曾
+ * 因实机指示块溢出改自绘，fixup12 换回上游；fixup15 横栏宽度收窄为 320dp 有界居中
+ * （用户裁定：fillMaxWidth 全宽太长不好看——上游组件不变，仅宽度约束口径）。探针
+ * 行=GlassListRow 自绘 clickable 路线（GlasmioListRow onClick 黑盒规避，保留例外）。
  */
 @Composable
 fun ManageScreen() {
@@ -103,15 +105,19 @@ fun ManageScreen() {
         collapseEnterBreakpoint = 32.dp,
     ) {
         item {
-            GlasmioSegmentedControl(
-                items = listOf(
-                    0 to stringResource(R.string.manage_group_android),
-                    1 to stringResource(R.string.manage_group_windows),
-                ),
-                selected = scope,
-                onSelected = { scope = it },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 横栏缩短（fixup15 用户裁定：全宽太长不好看）——320dp 有界水平居中，
+            // 上游 GlasmioSegmentedControl 不变（fixup12 有界约束口径延续）。
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterHorizontally) {
+                GlasmioSegmentedControl(
+                    items = listOf(
+                        0 to stringResource(R.string.manage_group_android),
+                        1 to stringResource(R.string.manage_group_windows),
+                    ),
+                    selected = scope,
+                    onSelected = { scope = it },
+                    modifier = Modifier.widthIn(max = 320.dp),
+                )
+            }
         }
         if (scope == 0) {
             item {

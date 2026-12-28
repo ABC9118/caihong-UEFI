@@ -47,6 +47,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
+import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
@@ -101,6 +102,10 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
  * 尾随 search 项=上游结构强制，CD 批 header search 接面）+底=GlasmioNavigationBar
  * （Portrait；onExpand=bar compact 展开语义）；按住液态玻璃切换/indicator 滑动=上游
  * 原生）；content 顶 padding 消费（topBar 72dp 让位）。
+ *
+ * fixup15：部署 tab=落地页双栏大色块卡（根=DeployScreen；detail key=Flash#wizard 深推
+ * 原向导）；分区页宽屏 split 根 Column 补 glasmioAdaptiveContent（侧栏 inset 自适应）；
+ * 首页状态卡+构成条角色细分（PartRole 八角色色板）。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
  * 图标=SfSymbol 上游原生（BC 上游化：完整 glasmio-icons 中央原版件恢复，SfIcon 链原生工作；
@@ -167,6 +172,20 @@ fun ShellApp() {
             selectedRoot = route
         }
     }
+    // 部署落地页导航（fixup15）：Flash 根 tab=DeployScreen 双栏大色块卡；Windows 部署
+    // 卡深推 Flash#wizard（sample selectComponent 同范式——目标 tab 栈先 push 再切
+    // tab，避 navigate() 的 activeStack 时序坑：跨 tab 深推不经当前栈）；向导完成=
+    // Flash 栈回落落地页根+转分区表 tab（原 onFinish 口径保留）。
+    fun openFlashWizard() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.last() != "Flash#wizard") stack.add("Flash#wizard")
+        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
+    }
+    fun finishFlashWizard() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.size > 1) stack.subList(1, stack.size).clear()
+        selectTab(Screen.Partition.name)
+    }
     val headerMotion = remember {
         GlasmioNavHeaderMotion(currentKey) { from, to, pop ->
             when {
@@ -198,9 +217,17 @@ fun ShellApp() {
                 Screen.Partition.name -> PartitionScreen(
                     entryKey,
                     onNavigate = ::navigate,
-                    onStartFlash = { selectTab(Screen.Flash.name) },
+                    onStartFlash = { openFlashWizard() },
                 )
-                Screen.Flash.name -> FlashWizardScreen(onFinish = { selectTab(Screen.Partition.name) })
+                Screen.Flash.name -> if (entryKey.contains('#')) {
+                    // Flash#wizard=刷写向导 detail（部署落地页 Windows 卡/分区页刷入镜像
+                    // 深推；完成=finishFlashWizard 栈回落+转分区表 tab）
+                    FlashWizardScreen(onFinish = { finishFlashWizard() })
+                } else {
+                    // 部署落地页（fixup15）：双栏大色块卡——合体 boot 修补 disabled 占位/
+                    // Windows 部署深推向导/Linux·macOS 入口预留
+                    DeployScreen(onStartWindows = { openFlashWizard() })
+                }
                 Screen.Manage.name -> ManageScreen()
                 Screen.Settings.name -> SettingsScreen()
             }
