@@ -124,6 +124,7 @@
     <string name="partition_detail_sector_count">Sector count</string>
     <string name="partition_geometry_source">Geometry source</string>
     <string name="partition_flash_image">Flash image</string>
+    <string name="partition_flash_disabled_reason">Image writing is not available yet</string>
     <string name="partition_backup_image">Backup image</string>
     <string name="partition_backup_running">Backing up…</string>
     <string name="partition_backup_done">Backup complete</string>
@@ -385,6 +386,10 @@
     <string name="deploy_macos_summary">Reserved deployment entry</string>
     <string name="deploy_reserved">Planned deployment entry</string>
     <string name="deploy_start">Start deployment</string>
+    <string name="deploy_ready_partition_ok">Windows partition ready · %1$s</string>
+    <string name="deploy_ready_partition_missing">No Windows partition detected</string>
+    <string name="deploy_ready_storage">Android available %1$s</string>
+    <string name="deploy_ready_storage_unknown">Available space unknown</string>
     <string name="deploy_ready">Ready</string>
     <string name="deploy_coming_soon">Coming soon</string>
 

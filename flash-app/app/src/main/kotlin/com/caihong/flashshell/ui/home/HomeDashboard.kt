@@ -601,15 +601,16 @@ private fun CapacityGauge(
             }
             Text(
                 text = remainingText,
-                style = if (emphasis) {
+                style = (if (emphasis) {
                     GlasmioTheme.typography.titleLarge
                 } else {
                     GlasmioTheme.typography.titleMedium
-                },
+                }).copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = colors.content,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                fontFeatureSettings = "tnum",
             )
         }
         Spacer(Modifier.height(8.dp))

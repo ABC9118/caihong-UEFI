@@ -64,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.HomeBandMath
@@ -285,6 +286,25 @@ private fun PartitionRailPanel(
                 reading = reading,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             )
+            // 标尺（设计稿 §7）：五点 GiB 刻度，与轨道八等分网格线对齐，
+            // 总量口径同面板元信息（diskTotalBytes）。
+            Row(Modifier.fillMaxWidth().padding(top = 3.dp)) {
+                val total = reading.diskTotalBytes
+                listOf(0L, total / 4, total / 2, total * 3 / 4, total).forEachIndexed { index, mark ->
+                    Text(
+                        text = PartitionMath.formatPartitionSize(mark),
+                        style = GlasmioTheme.typography.labelSmall,
+                        color = colors.secondaryContent,
+                        maxLines = 1,
+                        textAlign = when (index) {
+                            0 -> TextAlign.Start
+                            4 -> TextAlign.End
+                            else -> TextAlign.Center
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             Spacer(Modifier.height(7.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -837,6 +857,12 @@ private fun PartitionDetailCard(
                     Text(backupLabel)
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.partition_flash_disabled_reason),
+                style = GlasmioTheme.typography.labelSmall,
+                color = colors.secondaryContent,
+            )
         }
     }
 }

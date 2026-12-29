@@ -124,6 +124,7 @@
     <string name="partition_detail_sector_count">扇区数</string>
     <string name="partition_geometry_source">几何来源</string>
     <string name="partition_flash_image">刷入镜像</string>
+    <string name="partition_flash_disabled_reason">刷入写入流程尚未开放</string>
     <string name="partition_backup_image">备份镜像</string>
     <string name="partition_backup_running">正在备份…</string>
     <string name="partition_backup_done">备份完成</string>
@@ -385,6 +386,10 @@
     <string name="deploy_macos_summary">预留部署入口</string>
     <string name="deploy_reserved">计划中的部署入口</string>
     <string name="deploy_start">开始部署</string>
+    <string name="deploy_ready_partition_ok">Windows 分区已准备 · %1$s</string>
+    <string name="deploy_ready_partition_missing">未检测到 Windows 分区</string>
+    <string name="deploy_ready_storage">Android 可用 %1$s</string>
+    <string name="deploy_ready_storage_unknown">可用空间未知</string>
     <string name="deploy_ready">可部署</string>
     <string name="deploy_coming_soon">即将开放</string>
 

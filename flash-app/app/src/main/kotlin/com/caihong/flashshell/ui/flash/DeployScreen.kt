@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Computer
@@ -35,6 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
+import com.caihong.flashshell.data.HomeReading
+import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.ui.home.rememberHomeReading
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
@@ -56,6 +60,7 @@ private val MacosTone = Color(0xFF8A7183)
 @Composable
 fun DeployScreen(onStartWindows: () -> Unit) {
     val wide = LocalConfiguration.current.screenWidthDp >= 720
+    val reading = rememberHomeReading()
     AtlasPage(
         title = stringResource(R.string.nav_flash),
         subtitle = stringResource(R.string.deploy_subtitle),
@@ -69,6 +74,7 @@ fun DeployScreen(onStartWindows: () -> Unit) {
                 ) {
                     WindowsDeployPanel(
                         onStartWindows = onStartWindows,
+                        reading = reading,
                         modifier = Modifier.weight(0.58f),
                     )
                     OtherMethodsPanel(Modifier.weight(0.42f))
@@ -80,6 +86,7 @@ fun DeployScreen(onStartWindows: () -> Unit) {
                 ) {
                     WindowsDeployPanel(
                         onStartWindows = onStartWindows,
+                        reading = reading,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OtherMethodsPanel(Modifier.fillMaxWidth())
@@ -92,6 +99,7 @@ fun DeployScreen(onStartWindows: () -> Unit) {
 @Composable
 private fun WindowsDeployPanel(
     onStartWindows: () -> Unit,
+    reading: HomeReading?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
@@ -138,6 +146,34 @@ private fun WindowsDeployPanel(
                 style = GlasmioTheme.typography.bodySmall,
                 color = colors.secondaryContent,
             )
+            Spacer(Modifier.height(14.dp))
+            // 动作就绪条件（设计稿 §8）：只陈述执行条件（目标分区、本机空间），
+            // 不抢首页「系统已安装」结论的职责。
+            ReadinessRow(
+                ok = reading?.windowsPartitionDetected == true,
+                text = when {
+                    reading == null -> null
+                    reading.windowsPartitionDetected -> stringResource(
+                        R.string.deploy_ready_partition_ok,
+                        PartitionMath.formatPartitionSize(reading.windowsBytes),
+                    )
+                    else -> stringResource(R.string.deploy_ready_partition_missing)
+                },
+            )
+            ReadinessRow(
+                ok = reading?.dataAvailBytes != null,
+                text = reading?.let {
+                    val avail = it.dataAvailBytes
+                    if (avail != null) {
+                        stringResource(
+                            R.string.deploy_ready_storage,
+                            PartitionMath.formatGiB(avail),
+                        )
+                    } else {
+                        stringResource(R.string.deploy_ready_storage_unknown)
+                    }
+                },
+            )
             Spacer(Modifier.height(28.dp))
             GlasmioButton(
                 onClick = onStartWindows,
@@ -150,6 +186,30 @@ private fun WindowsDeployPanel(
                 )
             }
         }
+    }
+}
+
+/** 就绪条件行：状态点 + 单行文字；读不到时点为琥珀色、文字如实「未知」。 */
+@Composable
+private fun ReadinessRow(ok: Boolean, text: String?) {
+    val colors = LocalGlassColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(7.dp)
+                .clip(CircleShape)
+                .background(if (ok) AtlasColors.Success else AtlasColors.Warning),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text ?: "—",
+            style = GlasmioTheme.typography.bodyMedium,
+            color = colors.secondaryContent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
