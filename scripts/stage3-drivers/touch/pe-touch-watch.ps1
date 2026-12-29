@@ -18,15 +18,12 @@ $Deadline = (Get-Date).AddSeconds($DurationSeconds)
 
 function Write-Flushed([string]$Path, [byte[]]$Bytes) {
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
-    try {
-        $stream = [System.IO.File]::Open(
-            $Path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write,
-            $share, 4096, [System.IO.FileOptions]::WriteThrough)
-    } catch {
-        $stream = [System.IO.File]::Open(
-            $Path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write,
-            $share, 4096)
-    }
+    # v1.4.0.11: 5-argument overload only - WinPE PowerShell cannot resolve
+    # the 6-argument (FileOptions) overload, which is why watch-status.txt and
+    # driver-log-*.txt never appeared on the 2026-12-29 boots.
+    $stream = [System.IO.File]::Open(
+        $Path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write,
+        $share, 4096)
     try {
         $stream.Write($Bytes, 0, $Bytes.Length)
         $stream.Flush($true)

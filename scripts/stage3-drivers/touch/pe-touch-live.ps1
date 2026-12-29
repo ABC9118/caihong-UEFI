@@ -113,6 +113,9 @@ function Report-Capture([string]$Label, $Result) {
 if (-not (Test-Path -LiteralPath $TempDir)) {
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 }
+# v1.4.0.11: WinPE PowerShell cannot resolve the 6-argument File.Open
+# overload (run-open-error.txt from the 2026-12-29 boot proved it), so use
+# the 5-argument overload; Flush($true) still flushes to the device.
 try {
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     $script:RunStream = [System.IO.File]::Open(
@@ -120,25 +123,11 @@ try {
         [System.IO.FileMode]::Create,
         [System.IO.FileAccess]::Write,
         $share,
-        4096,
-        [System.IO.FileOptions]::WriteThrough)
+        4096)
     $script:RunStream.Flush($true)
-# v1.4.0.10: the 2026-12-29 boot left run.txt stale while Copy-Item to the
-# same dir succeeded, so capture why the WriteThrough open failed and fall
-# back to a plain open (Flush($true) still pushes to the device).
 } catch {
     try {
         [System.IO.File]::WriteAllText((Join-Path $Root 'run-open-error.txt'), (Get-Date).ToString('o') + ' ' + $_.ToString())
-    } catch {}
-    try {
-        $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
-        $script:RunStream = [System.IO.File]::Open(
-            $RunLog,
-            [System.IO.FileMode]::Create,
-            [System.IO.FileAccess]::Write,
-            $share,
-            4096)
-        $script:RunStream.Flush($true)
     } catch {}
 }
 
@@ -242,7 +231,7 @@ if (Test-Path -LiteralPath $SetupApiLog) {
     Add-Log 'no setupapi.dev.log yet (pre-enable)'
 }
 
-Add-Log 'stage: install v1.4.0.10 package'
+Add-Log 'stage: install v1.4.0.11 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
 
@@ -266,6 +255,10 @@ $NativeRoot = $Root.TrimEnd('\')
 $NtLogPath = '\??\' + $NativeRoot + '\driver-live.txt'
 Report-Capture 'reg service key' (Invoke-Capture 'reg.exe' 'add "HKLM\SYSTEM\CurrentControlSet\Services\caihongtouch" /f')
 Report-Capture 'reg LogPath' (Invoke-Capture 'reg.exe' ('add "HKLM\SYSTEM\CurrentControlSet\Services\caihongtouch" /v LogPath /t REG_SZ /d "{0}" /f' -f $NtLogPath))
+# v1.4.0.11: coordinate transform bits (1 swap X/Y, 2 invert X, 4 invert Y).
+# 5 = swap + invert Y (ccw landscape). If the tap mapping mirrors wrongly,
+# change ONLY this value - the driver reads it at START, no rebuild needed.
+Report-Capture 'reg TouchMapMode' (Invoke-Capture 'reg.exe' ('add "HKLM\SYSTEM\CurrentControlSet\Services\caihongtouch" /v TouchMapMode /t REG_DWORD /d 5 /f'))
 
 # Arm the RAM-log watcher before enable-device. The previous order started it
 # only after the driver had already crashed, so 0x1E left no snapshot at all.

@@ -113,6 +113,15 @@
  *     gap is explained, and the live INF drops UpperFilters=mshidkmdf: a WDM
  *     HidRegisterMinidriver does not need the KMDF miniport filter, and a
  *     failing/foreign filter above HIDCLASS is the prime REMOVE suspect.
+ *   - v1.4.0.11 = coordinate mapping fix. mshidkmdf was the hang culprit
+ *     (dropping it boots to the PE desktop with live touch). The device tree
+ *     (touchpanel,panel-coords = 21200x30000) and Android getevent -p (X max
+ *     21199, Y max 29999) prove the firmware reports PORTRAIT super-res
+ *     coordinates while the HID descriptor and PE display are landscape
+ *     30000x21200 - the axes were transposed and every fy > 21200 contact was
+ *     dropped by the range check. This build validates against the firmware
+ *     space, logs firmware high-water marks, and transforms coordinates per
+ *     the TouchMapMode registry bits (1 swap, 2 invert X, 4 invert Y).
  */
 
 #include "wdm_arm64.h"
@@ -130,6 +139,14 @@
 #define NVT_SUPER_RES_N    10u
 #define TOUCH_MAX_WIDTH    (3000u * NVT_SUPER_RES_N)  /* 30000 */
 #define TOUCH_MAX_HEIGHT   (2120u * NVT_SUPER_RES_N)  /* 21200 */
+
+/* v1.4.0.11: firmware portrait super-res space. OnePlus Pad Pro DT
+ * touchpanel,panel-coords = (21200, 30000); Android getevent -p on
+ * 2026-12-29 shows ABS X max 21199 (short edge) / Y max 29999 (long edge),
+ * i.e. the kernel reports firmware coordinates unswapped. The HID descriptor
+ * and PE display are landscape (30000 x 21200), so T1 must transpose. */
+#define TOUCH_FW_MAX_X       21199u
+#define TOUCH_FW_MAX_Y       29999u
 #define TOUCH_MAX_FINGERS  10u
 #define POINT_DATA_LEN     108u
 #define POINT_CHECKSUM_LEN 65u
@@ -441,6 +458,10 @@ typedef struct _TOUCH_DEV_EXT {
     volatile LONG  HidLastCode;
     volatile LONG  HidLastOutLen;
     volatile LONG  HidPendingMax;
+    ULONG          MapMode;        /* v1.4.0.11 coord transform: 1 swap, 2 invX, 4 invY */
+    USHORT         FwMaxX;         /* firmware-space high-water marks */
+    USHORT         FwMaxY;
+    ULONG          FwMaxLogCount;
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -604,12 +625,29 @@ static VOID TouchRegLoadLogPath(PTOUCH_DEV_EXT E) {
     } q;
     ULONG got = 0;
 
+    /* v1.4.0.11 default mapping: swap + invert Y (ccw landscape). The live
+       harness writes TouchMapMode explicitly; this keeps sane behavior when
+       the registry value is absent. */
+    E->MapMode = 5u;
+
     RtlInitUnicodeString(&valueName, L"LogPath");
     RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\caihongtouch");
     InitObjAttr(&oa, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE);
     if (!NT_SUCCESS(ZwOpenKey(&hk, KEY_READ, &oa)) || hk == NULL) return;
 
+    /* TouchMapMode (REG_DWORD) first: it must load even if LogPath is bad. */
     memset(&q, 0, sizeof(q));
+    got = 0;
+    RtlInitUnicodeString(&valueName, L"TouchMapMode");
+    NTSTATUS ms = ZwQueryValueKey(hk, &valueName, 2u /* KeyValuePartialInformation */,
+                                  &q, sizeof(q.Bytes), &got);
+    if (NT_SUCCESS(ms) && got >= 16u && RdLe32(q.Bytes + 4u) == 4u && RdLe32(q.Bytes + 8u) == 4u) {
+        E->MapMode = RdLe32(q.Bytes + 12u);
+    }
+
+    memset(&q, 0, sizeof(q));
+    got = 0;
+    RtlInitUnicodeString(&valueName, L"LogPath");
     NTSTATUS qs = ZwQueryValueKey(hk, &valueName, 2u /* KeyValuePartialInformation */,
                                   &q, sizeof(q.Bytes), &got);
     ZwClose(hk);
@@ -1525,7 +1563,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.10 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.11 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1835,14 +1873,47 @@ static VOID TouchThread(PVOID Ctx) {
                 continue;
             }
             if (evt == 1u || evt == 2u) {
-                ULONG x = ((ULONG)pt[pos + 1u] << 8) | (ULONG)pt[pos + 2u];
-                ULONG y = ((ULONG)pt[pos + 3u] << 8) | (ULONG)pt[pos + 4u];
-                if (x > TOUCH_MAX_WIDTH || y > TOUCH_MAX_HEIGHT) continue;
+                ULONG fx = ((ULONG)pt[pos + 1u] << 8) | (ULONG)pt[pos + 2u];
+                ULONG fy = ((ULONG)pt[pos + 3u] << 8) | (ULONG)pt[pos + 4u];
+                /* v1.4.0.11: validate in firmware portrait space, not the
+                   landscape HID space (the old check silently dropped every
+                   contact with fy > 21200 - the bottom 26% of the panel). */
+                if (fx > TOUCH_FW_MAX_X || fy > TOUCH_FW_MAX_Y) continue;
+                /* High-water firmware coordinates: one rate-limited line per
+                   new max, so a corner-tap session reveals the true space. */
+                if (fx > E->FwMaxX) {
+                    E->FwMaxX = (USHORT)fx;
+                    if (E->FwMaxLogCount < 24u) {
+                        E->FwMaxLogCount++;
+                        LogAppendTime(E);
+                        LogAppendStr(E, " FWmax x="); LogAppendHex(E, fx, 4);
+                        LogAppendStr(E, " y="); LogAppendHex(E, fy, 4);
+                        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    }
+                }
+                if (fy > E->FwMaxY) {
+                    E->FwMaxY = (USHORT)fy;
+                    if (E->FwMaxLogCount < 24u) {
+                        E->FwMaxLogCount++;
+                        LogAppendTime(E);
+                        LogAppendStr(E, " FWmax y="); LogAppendHex(E, fy, 4);
+                        LogAppendStr(E, " x="); LogAppendHex(E, fx, 4);
+                        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    }
+                }
+                /* v1.4.0.11: portrait fw -> landscape HID transform. MapMode
+                   bits: 1 swap X/Y, 2 invert HID X, 4 invert HID Y. cw
+                   landscape = 3 (hx = 30000-fy, hy = fx); ccw = 5
+                   (hx = fy, hy = 21200-fx). Default 5, harness-overridable. */
+                USHORT hx = (USHORT)((E->MapMode & 1u) ? fy : fx);
+                USHORT hy = (USHORT)((E->MapMode & 1u) ? fx : fy);
+                if (E->MapMode & 2u) hx = (USHORT)(TOUCH_MAX_WIDTH - hx);
+                if (E->MapMode & 4u) hy = (USHORT)(TOUCH_MAX_HEIGHT - hy);
                 UCHAR slot = (UCHAR)(id - 1u);
                 nowDown[slot] = TRUE;
                 anyDown = TRUE;
-                nowX[slot] = (USHORT)x;
-                nowY[slot] = (USHORT)y;
+                nowX[slot] = hx;
+                nowY[slot] = hy;
             }
         }
 
@@ -2158,8 +2229,9 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.10 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.11 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
+    LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
     TouchRegStr(L"Phase", L"t0-enter");
