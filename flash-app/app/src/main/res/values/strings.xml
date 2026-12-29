@@ -40,6 +40,7 @@
     <string name="home_deploy_status">Deploy status</string>
     <string name="status_installed">Installed</string>
     <string name="status_not_installed">Not installed</string>
+    <string name="status_unconfirmed">Unconfirmed</string>
     <string name="home_status_partition_detected">Partition detected</string>
     <string name="home_status_partition_missing">Not installed</string>
     <string name="home_status_detected_detail">%1$s partition found</string>

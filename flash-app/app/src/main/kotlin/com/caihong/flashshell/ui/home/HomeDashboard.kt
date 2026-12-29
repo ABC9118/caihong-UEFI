@@ -43,6 +43,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.HomeBandMath
 import com.caihong.flashshell.data.HomeMath
@@ -119,24 +122,35 @@ private fun DeploymentStatusCard(
     reading: HomeReading,
     modifier: Modifier = Modifier,
 ) {
-    val detected = reading.windowsInstalled
+    // 部署结论三态（设计稿 §3）：已安装=可信识别；未安装=无任何分区特征
+    // （中性色，不当作错误）；无法确认=有分区但系统文件/启动项未核实（琥珀）。
+    val installed = reading.windowsInstalled
+    val partitionOnly = !installed && reading.windowsPartitionDetected
     val fillStart by animateColorAsState(
-        targetValue = if (detected) AtlasColors.StatusReadyStart else AtlasColors.StatusIdleStart,
+        targetValue = if (installed) AtlasColors.StatusReadyStart else AtlasColors.StatusIdleStart,
         animationSpec = tween(280),
         label = "deploymentStatusStart",
     )
     val fillEnd by animateColorAsState(
-        targetValue = if (detected) AtlasColors.StatusReadyEnd else AtlasColors.StatusIdleEnd,
+        targetValue = if (installed) AtlasColors.StatusReadyEnd else AtlasColors.StatusIdleEnd,
         animationSpec = tween(280),
         label = "deploymentStatusEnd",
     )
     val accent by animateColorAsState(
-        targetValue = if (detected) AtlasColors.Success else AtlasColors.Warning,
+        targetValue = when {
+            installed -> AtlasColors.Success
+            partitionOnly -> AtlasColors.Warning
+            else -> AtlasColors.Other
+        },
         animationSpec = tween(280),
         label = "deploymentStatusAccent",
     )
     val status = stringResource(
-        if (detected) R.string.status_installed else R.string.status_not_installed,
+        when {
+            installed -> R.string.status_installed
+            partitionOnly -> R.string.status_unconfirmed
+            else -> R.string.status_not_installed
+        },
     )
     val detail = if (reading.windowsPartitionDetected) {
         stringResource(
@@ -149,7 +163,7 @@ private fun DeploymentStatusCard(
 
     Box(
         modifier
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(30.dp))
             .background(Brush.linearGradient(listOf(fillStart, fillEnd))),
     ) {
         WindowsMark(
@@ -449,19 +463,35 @@ private fun WindowsStorageCard(
                 }
             }
             Spacer(Modifier.height(18.dp))
-            VolumeUsageRow(
-                label = stringResource(R.string.home_capacity_esp),
-                totalBytes = reading.espBytes,
-                usedBytes = reading.espUsedBytes,
-                accent = AtlasColors.Esp,
-            )
-            Spacer(Modifier.height(14.dp))
-            VolumeUsageRow(
-                label = stringResource(R.string.home_capacity_windows),
-                totalBytes = reading.windowsBytes,
-                usedBytes = reading.windowsUsedBytes,
-                accent = AtlasColors.Windows,
-            )
+            // 容量环（设计稿 §5）：Windows 主环 + ESP 细辅助环，不同权重；
+            // 环内大数字=剩余百分比，环下=精确已用/总量；读不到时画断开
+            // 轨道并如实「暂不可读」，不画伪数据。
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CapacityGauge(
+                    label = stringResource(R.string.home_capacity_windows),
+                    totalBytes = reading.windowsBytes,
+                    usedBytes = reading.windowsUsedBytes,
+                    accent = AtlasColors.Windows,
+                    ringSize = 138.dp,
+                    stroke = 13.dp,
+                    emphasis = true,
+                    modifier = Modifier.weight(3f),
+                )
+                CapacityGauge(
+                    label = stringResource(R.string.home_capacity_esp),
+                    totalBytes = reading.espBytes,
+                    usedBytes = reading.espUsedBytes,
+                    accent = AtlasColors.Esp,
+                    ringSize = 92.dp,
+                    stroke = 9.dp,
+                    emphasis = false,
+                    modifier = Modifier.weight(2f),
+                )
+            }
             Spacer(Modifier.height(18.dp))
             Box(
                 Modifier.fillMaxWidth()
@@ -495,81 +525,112 @@ private fun WindowsStorageCard(
     }
 }
 
+/**
+ * 容量环（设计稿 §5）：实色 Canvas 弧，不给环套玻璃层。fraction=null 表示用量
+ * 不可读——轨道断成四段短弧，明确「没有读数」而不是 0% 用量。
+ */
 @Composable
-private fun VolumeUsageRow(
+private fun CapacityGauge(
     label: String,
     totalBytes: Long,
     usedBytes: Long?,
     accent: Color,
+    ringSize: Dp,
+    stroke: Dp,
+    emphasis: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
     val hasUsage = usedBytes != null && totalBytes > 0L
     val totalText = PartitionMath.formatPartitionSize(totalBytes)
     val usedText = usedBytes?.let(PartitionMath::formatPartitionSize)
+    val fraction = if (hasUsage) {
+        (usedBytes!!.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val remainingText = fraction?.let { "${((1f - it) * 100f).roundToInt()}%" } ?: "—"
     val description = if (hasUsage) {
         stringResource(R.string.home_capacity_a11y, label, usedText.orEmpty(), totalText)
     } else {
         stringResource(R.string.home_capacity_a11y_unknown, label, totalText)
     }
-
-    Column(Modifier.fillMaxWidth().semantics { contentDescription = description }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.width(4.dp)
-                    .height(18.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(accent),
-            )
-            Spacer(Modifier.width(9.dp))
+    Column(
+        modifier.semantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(ringSize), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val width = stroke.toPx()
+                val topLeft = Offset(width / 2f, width / 2f)
+                val arc = Size(size.width - width, size.height - width)
+                val track = colors.content.copy(alpha = 0.10f)
+                val trackStyle = Stroke(width = width, cap = StrokeCap.Round)
+                if (fraction != null) {
+                    drawArc(
+                        color = track,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arc,
+                        style = trackStyle,
+                    )
+                    drawArc(
+                        color = accent,
+                        startAngle = -90f,
+                        sweepAngle = 360f * fraction,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arc,
+                        style = trackStyle,
+                    )
+                } else {
+                    for (start in listOf(-90f, 0f, 90f, 180f)) {
+                        drawArc(
+                            color = track,
+                            startAngle = start,
+                            sweepAngle = 70f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arc,
+                            style = trackStyle,
+                        )
+                    }
+                }
+            }
             Text(
-                text = label,
-                style = GlasmioTheme.typography.titleMedium,
+                text = remainingText,
+                style = if (emphasis) {
+                    GlasmioTheme.typography.titleLarge
+                } else {
+                    GlasmioTheme.typography.titleMedium
+                },
                 color = colors.content,
                 fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = totalText,
-                style = GlasmioTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = colors.content,
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum",
             )
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = if (hasUsage) {
-                "${usedText ?: "—"} / $totalText"
-            } else {
-                stringResource(R.string.home_usage_unknown)
-            },
+            text = label,
+            style = GlasmioTheme.typography.titleMedium,
+            color = colors.content,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Text(
+            text = if (hasUsage) "${usedText ?: "—"} / $totalText"
+            else stringResource(R.string.home_usage_unknown),
             style = GlasmioTheme.typography.bodySmall.copy(
                 fontFamily = if (hasUsage) FontFamily.Monospace else FontFamily.Default,
                 fontFeatureSettings = if (hasUsage) "tnum" else null,
             ),
             color = colors.secondaryContent,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (hasUsage) {
-            val progress = (usedBytes!!.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier.fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(colors.content.copy(alpha = 0.09f)),
-            ) {
-                if (progress > 0f) {
-                    Box(
-                        Modifier.fillMaxWidth(progress)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(accent),
-                    )
-                }
-            }
-        }
     }
 }
 
