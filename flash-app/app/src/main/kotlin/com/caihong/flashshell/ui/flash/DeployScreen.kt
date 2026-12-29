@@ -36,8 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
-import com.caihong.flashshell.data.HomeReading
 import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.ui.home.HomeReading
 import com.caihong.flashshell.ui.home.rememberHomeReading
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
