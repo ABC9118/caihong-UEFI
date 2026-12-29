@@ -76,16 +76,38 @@ data class HomeReading(
     val diag: LivePartitionSource.LiveDiagnostic,
 )
 
-/** 首页读数（refreshKey 递增触发重读；组装期=null=加载态）。 */
+/**
+ * 首页读数进程内缓存（批 3：重进秒开）。重进（refreshKey=0）即时落上一次真实读数，
+ * 后台照常刷新替换（stale-while-revalidate）；手动刷新（refreshKey>0）保留加载态。
+ * 只缓存展示结果，不改读取管道、通道口径与「暂不可读」的如实约定。
+ */
+object HomeReadingCache {
+    @Volatile
+    var latest: HomeReading? = null
+        private set
+
+    fun update(reading: HomeReading) {
+        latest = reading
+    }
+}
+
+/** 首页读数（refreshKey 递增触发重读；组装期=null=加载态；重进先落缓存）。 */
 @Composable
 fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
     val context = LocalContext.current
-    var base by remember(refreshKey) { mutableStateOf<HomeReading?>(null) }
+    var base by remember(refreshKey) {
+        mutableStateOf<HomeReading?>(if (refreshKey == 0) HomeReadingCache.latest else null)
+    }
     var usage by remember(refreshKey) {
-        mutableStateOf(emptyMap<MountableVolumeKind, VolumeUsage>())
+        mutableStateOf(
+            if (refreshKey == 0) FilesystemUsageRepository.latestUsage
+            else emptyMap<MountableVolumeKind, VolumeUsage>()
+        )
     }
     LaunchedEffect(refreshKey) {
-        base = withContext(Dispatchers.IO) { assembleHomeReading(context) }
+        val fresh = withContext(Dispatchers.IO) { assembleHomeReading(context) }
+        HomeReadingCache.update(fresh)
+        base = fresh
     }
     // 容量读数与主读数分离：ntfs-3g 首挂可能数秒，不阻塞首页基础信息落地。
     LaunchedEffect(refreshKey) {

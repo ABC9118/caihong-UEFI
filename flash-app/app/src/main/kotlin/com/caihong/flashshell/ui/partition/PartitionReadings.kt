@@ -47,12 +47,30 @@ data class PartitionReading(
     val disks: List<DiskPartitionReading>,
 )
 
-/** 分区页读数（refreshKey 递增触发重读；组装期=null=加载态）。 */
+/**
+ * 分区页读数进程内缓存（批 3：重进秒开）。列表页与详情页共享同一缓存，
+ * 打开详情不再触发第二次完整读取；手动刷新（refreshKey>0）保留加载态。
+ */
+object PartitionReadingCache {
+    @Volatile
+    var latest: PartitionReading? = null
+        private set
+
+    fun update(reading: PartitionReading) {
+        latest = reading
+    }
+}
+
+/** 分区页读数（refreshKey 递增触发重读；组装期=null=加载态；重进先落缓存）。 */
 @Composable
 fun rememberPartitionReading(refreshKey: Int = 0): PartitionReading? {
-    var reading by remember(refreshKey) { mutableStateOf<PartitionReading?>(null) }
+    var reading by remember(refreshKey) {
+        mutableStateOf<PartitionReading?>(if (refreshKey == 0) PartitionReadingCache.latest else null)
+    }
     LaunchedEffect(refreshKey) {
-        reading = withContext(Dispatchers.IO) { assemblePartitionReading() }
+        val fresh = withContext(Dispatchers.IO) { assemblePartitionReading() }
+        PartitionReadingCache.update(fresh)
+        reading = fresh
     }
     return reading
 }

@@ -18,6 +18,14 @@ import kotlinx.coroutines.withContext
  * 分区大小冒充已用。
  */
 object FilesystemUsageRepository {
+    /**
+     * 最近一次读取产出的卷用量（批 3：首页重进即时显示「已用」，后台刷新替换）。
+     * 读取失败如实落空表，不保留可能误导的旧值；绝不拿分区大小冒充已用。
+     */
+    @Volatile
+    var latestUsage: Map<MountableVolumeKind, VolumeUsage> = emptyMap()
+        private set
+
     suspend fun readEspAndWindowsUsage(): Map<MountableVolumeKind, VolumeUsage> {
         val volumes = FileBrowserRepository.scanVolumes().getOrNull().orEmpty()
         val usages = mutableMapOf<MountableVolumeKind, VolumeUsage>()
@@ -42,6 +50,7 @@ object FilesystemUsageRepository {
                 VolumeSessionStore.unmount(volume.alias)
             }
         }
+        latestUsage = usages
         return usages
     }
 }
