@@ -23,7 +23,61 @@ class PartitionGroupsTest {
         // 真值校准后 1..12 是 Android/OEM 小分区，13/14 为 super/userdata。
         assertEquals(listOf(15), groups[0].rows.map { it.index })
         assertEquals(listOf(16, 17), groups[1].rows.map { it.index })
-        assertEquals((1..14).toList(), groups[2].rows.map { it.index })
+        // 分类内按名称首字母不区分大小写排序（组序仍为 ESP/Windows/Android）。
+        assertEquals(
+            listOf(
+                "frp",
+                "keystore",
+                "metadata",
+                "misc",
+                "persist",
+                "rawdump",
+                "splash_odm",
+                "ssd",
+                "super",
+                "userdata",
+                "vbmeta_system_a",
+                "vbmeta_system_b",
+                "vbmeta_vendor_a",
+                "vbmeta_vendor_b",
+            ),
+            groups[2].rows.map { it.name },
+        )
+        assertEquals(
+            groups[2].rows.map { it.name }.sortedBy { it.lowercase() },
+            groups[2].rows.map { it.name },
+        )
+    }
+
+    @Test
+    fun groupRows_byNameRows_keepAllRowsAndSortWithinEachGroup() {
+        val rows = listOf(
+            PartitionRow(1, "vendor_boot_a", 1L, "A000", "vendor_boot_a", null, idOverride = "vendor_boot_a"),
+            PartitionRow(2, "esp", 1L, "", "esp", null, idOverride = "esp"),
+            PartitionRow(3, "userdata", 1L, "A000", "userdata", null, idOverride = "userdata"),
+            PartitionRow(4, "windows", 1L, "", "windows", null, idOverride = "windows"),
+            PartitionRow(5, "boot_a", 1L, "A000", "boot_a", null, idOverride = "boot_a"),
+            PartitionRow(6, "msr", 1L, "", "msr", null, idOverride = "msr"),
+            PartitionRow(7, "super", 1L, "A000", "super", null, idOverride = "super"),
+            PartitionRow(8, "system_a", 1L, "A000", "system_a", null, idOverride = "system_a"),
+        )
+        val groups = PartitionGroups.groupRows(rows)
+        assertEquals(
+            listOf(
+                HomeMath.PartitionTypeGroup.Esp,
+                HomeMath.PartitionTypeGroup.Windows,
+                HomeMath.PartitionTypeGroup.Android,
+            ),
+            groups.map { it.group },
+        )
+        assertEquals(listOf("esp"), groups[0].rows.map { it.name })
+        assertEquals(listOf("msr", "windows"), groups[1].rows.map { it.name })
+        assertEquals(
+            listOf("boot_a", "super", "system_a", "userdata", "vendor_boot_a"),
+            groups[2].rows.map { it.name },
+        )
+        assertEquals(rows.size, groups.sumOf { it.rows.size })
+        assertEquals(rows.size, groups.flatMap { it.rows }.map { it.id }.distinct().size)
     }
 
     @Test

@@ -1,26 +1,34 @@
 package com.caihong.flashshell.ui.flash
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -29,12 +37,22 @@ import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
-import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
-import com.caihong.flashshell.ui.designsystem.StaggerItem
+import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
 import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.ui.GlasmioButton
+import io.github.neoruaa.glasmio.ui.GlasmioCard
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 
+private val BootTone = Color(0xFF6E6E73)
+private val LinuxTone = Color(0xFF7C8A62)
+private val MacosTone = Color(0xFF8A7183)
+
+/**
+ * 部署落地页（用户 2026-12-28 定稿）：Windows 是唯一可执行主行动，使用中性实体
+ * 面板与一个系统蓝实心按钮；合体 boot、Linux、macOS 只是同一分组列表里的预留入口。
+ */
 @Composable
 fun DeployScreen(onStartWindows: () -> Unit) {
     val wide = LocalConfiguration.current.screenWidthDp >= 720
@@ -42,183 +60,29 @@ fun DeployScreen(onStartWindows: () -> Unit) {
         title = stringResource(R.string.nav_flash),
         subtitle = stringResource(R.string.deploy_subtitle),
     ) {
-        item(key = "deploy-cards") {
-            StaggerItem(0) {
-                if (wide) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            DeployPrimaryCard(
-                                badge = "BOOT",
-                                title = stringResource(R.string.deploy_boot_patch),
-                                subtitle = stringResource(R.string.deploy_boot_patch_summary),
-                                start = AtlasColors.BootPanel,
-                                end = AtlasColors.BootPanelEnd,
-                                accent = AtlasColors.BootAccent,
-                                status = stringResource(R.string.deploy_coming_soon),
-                                ready = false,
-                                onClick = null,
-                                modifier = Modifier.weight(1f).height(228.dp),
-                            )
-                            DeployPrimaryCard(
-                                badge = "WIN",
-                                title = stringResource(R.string.deploy_windows),
-                                subtitle = stringResource(R.string.deploy_windows_summary),
-                                start = AtlasColors.WindowsPanelStart,
-                                end = AtlasColors.WindowsDeep,
-                                accent = AtlasColors.Info,
-                                status = stringResource(R.string.deploy_ready),
-                                ready = true,
-                                onClick = onStartWindows,
-                                modifier = Modifier.weight(1f).height(228.dp),
-                            )
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            DeployFutureCard(
-                                badge = "LINUX",
-                                title = stringResource(R.string.deploy_linux),
-                                subtitle = stringResource(R.string.deploy_reserved),
-                                fill = AtlasColors.LinuxPanel,
-                                accent = AtlasColors.Linux,
-                                modifier = Modifier.weight(1f).height(112.dp),
-                            )
-                            DeployFutureCard(
-                                badge = "MAC",
-                                title = stringResource(R.string.deploy_macos),
-                                subtitle = stringResource(R.string.deploy_reserved),
-                                fill = AtlasColors.MacosPanel,
-                                accent = AtlasColors.Macos,
-                                modifier = Modifier.weight(1f).height(112.dp),
-                            )
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        DeployPrimaryCard(
-                            badge = "BOOT",
-                            title = stringResource(R.string.deploy_boot_patch),
-                            subtitle = stringResource(R.string.deploy_boot_patch_summary),
-                            start = AtlasColors.BootPanel,
-                            end = AtlasColors.BootPanelEnd,
-                            accent = AtlasColors.BootAccent,
-                            status = stringResource(R.string.deploy_coming_soon),
-                            ready = false,
-                            onClick = null,
-                            modifier = Modifier.fillMaxWidth().height(220.dp),
-                        )
-                        DeployPrimaryCard(
-                            badge = "WIN",
-                            title = stringResource(R.string.deploy_windows),
-                            subtitle = stringResource(R.string.deploy_windows_summary),
-                            start = AtlasColors.WindowsPanelStart,
-                            end = AtlasColors.WindowsDeep,
-                            accent = AtlasColors.Info,
-                            status = stringResource(R.string.deploy_ready),
-                            ready = true,
-                            onClick = onStartWindows,
-                            modifier = Modifier.fillMaxWidth().height(220.dp),
-                        )
-                        DeployFutureCard(
-                            badge = "LINUX",
-                            title = stringResource(R.string.deploy_linux),
-                            subtitle = stringResource(R.string.deploy_reserved),
-                            fill = AtlasColors.LinuxPanel,
-                            accent = AtlasColors.Linux,
-                            modifier = Modifier.fillMaxWidth().height(108.dp),
-                        )
-                        DeployFutureCard(
-                            badge = "MAC",
-                            title = stringResource(R.string.deploy_macos),
-                            subtitle = stringResource(R.string.deploy_reserved),
-                            fill = AtlasColors.MacosPanel,
-                            accent = AtlasColors.Macos,
-                            modifier = Modifier.fillMaxWidth().height(108.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeployPrimaryCard(
-    badge: String,
-    title: String,
-    subtitle: String,
-    start: Color,
-    end: Color,
-    accent: Color,
-    status: String,
-    ready: Boolean,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(start, end))),
-    ) {
-        Column(Modifier.fillMaxSize().padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PlatformBadge(badge, accent, AtlasColors.FutureInk)
-                Spacer(Modifier.weight(1f))
-                AtlasStatusPill(status, accent)
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = title,
-                style = GlasmioTheme.typography.titleLarge,
-                color = AtlasColors.FutureInk,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = subtitle,
-                style = GlasmioTheme.typography.bodyMedium,
-                color = AtlasColors.FutureInk.copy(alpha = 0.72f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(14.dp))
-            if (ready && onClick != null) {
-                GlasmioButton(
-                    onClick = onClick,
-                    emphasis = GlassEmphasis.Prominent,
+        item(key = "deploy-content") {
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Text(stringResource(R.string.deploy_start))
+                    WindowsDeployPanel(
+                        onStartWindows = onStartWindows,
+                        modifier = Modifier.weight(0.58f),
+                    )
+                    OtherMethodsPanel(Modifier.weight(0.42f))
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(AtlasColors.FutureInk.copy(alpha = 0.08f))
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    Box(
-                        Modifier.size(6.dp)
-                            .clip(CircleShape)
-                            .background(accent),
+                    WindowsDeployPanel(
+                        onStartWindows = onStartWindows,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = status,
-                        style = GlasmioTheme.typography.labelMedium,
-                        color = AtlasColors.FutureInk.copy(alpha = 0.82f),
-                        fontWeight = FontWeight.Medium,
-                    )
+                    OtherMethodsPanel(Modifier.fillMaxWidth())
                 }
             }
         }
@@ -226,71 +90,191 @@ private fun DeployPrimaryCard(
 }
 
 @Composable
-private fun DeployFutureCard(
-    badge: String,
-    title: String,
-    subtitle: String,
-    fill: Color,
-    accent: Color,
+private fun WindowsDeployPanel(
+    onStartWindows: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(fill)
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PlatformBadge(badge, accent, AtlasColors.FutureInk)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+    val colors = LocalGlassColors.current
+    GlasmioCard(modifier) {
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AtlasColors.Windows),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WindowsMark(color = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.deploy_windows),
+                        style = GlasmioTheme.typography.titleLarge,
+                        color = colors.content,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.deploy_windows_summary),
+                        style = GlasmioTheme.typography.bodyMedium,
+                        color = colors.secondaryContent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
             Text(
-                text = title,
-                style = GlasmioTheme.typography.titleMedium,
-                color = AtlasColors.FutureInk,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = stringResource(R.string.deploy_windows_steps),
+                style = GlasmioTheme.typography.bodyLarge,
+                color = colors.content.copy(alpha = 0.82f),
             )
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = subtitle,
+                text = stringResource(R.string.deploy_windows_check_note),
                 style = GlasmioTheme.typography.bodySmall,
-                color = AtlasColors.FutureInk.copy(alpha = 0.66f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = colors.secondaryContent,
             )
+            Spacer(Modifier.height(28.dp))
+            GlasmioButton(
+                onClick = onStartWindows,
+                emphasis = GlassEmphasis.Prominent,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.deploy_start),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = stringResource(R.string.deploy_coming_soon),
-            style = GlasmioTheme.typography.labelMedium,
-            color = accent,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
     }
 }
 
 @Composable
-private fun PlatformBadge(
-    text: String,
-    accent: Color,
-    ink: Color,
+private fun OtherMethodsPanel(modifier: Modifier = Modifier) {
+    Column(modifier) {
+        AtlasSectionLabel(stringResource(R.string.deploy_other_methods))
+        GlasmioGroupedList {
+            DeployMethodRow(
+                title = stringResource(R.string.deploy_boot_patch),
+                summary = stringResource(R.string.deploy_boot_patch_summary),
+                icon = Icons.Default.Build,
+                tone = BootTone,
+                showTopSeparator = false,
+            )
+            DeployMethodRow(
+                title = stringResource(R.string.deploy_linux),
+                summary = stringResource(R.string.deploy_linux_summary),
+                icon = Icons.Default.Terminal,
+                tone = LinuxTone,
+            )
+            DeployMethodRow(
+                title = stringResource(R.string.deploy_macos),
+                summary = stringResource(R.string.deploy_macos_summary),
+                icon = Icons.Default.Computer,
+                tone = MacosTone,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeployMethodRow(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    tone: Color,
+    showTopSeparator: Boolean = true,
 ) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(ink.copy(alpha = 0.09f))
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(3.dp).height(14.dp).clip(CircleShape).background(accent))
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = text,
-            style = GlasmioTheme.typography.labelMedium,
-            color = ink.copy(alpha = 0.86f),
-            fontWeight = FontWeight.SemiBold,
+    val colors = LocalGlassColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        if (showTopSeparator) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
+        }
+        Row(
+            modifier = Modifier.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(tone.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tone,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = GlasmioTheme.typography.bodyLarge,
+                    color = colors.content,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = summary,
+                    style = GlasmioTheme.typography.bodySmall,
+                    color = colors.secondaryContent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.deploy_coming_soon),
+                style = GlasmioTheme.typography.labelMedium,
+                color = colors.secondaryContent,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WindowsMark(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val gap = size.minDimension * 0.09f
+        val cellWidth = (size.width - gap) / 2f
+        val cellHeight = (size.height - gap) / 2f
+        val radius = CornerRadius(size.minDimension * 0.06f)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset.Zero,
+            size = Size(cellWidth, cellHeight),
+            cornerRadius = radius,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(cellWidth + gap, 0f),
+            size = Size(cellWidth, cellHeight),
+            cornerRadius = radius,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(0f, cellHeight + gap),
+            size = Size(cellWidth, cellHeight),
+            cornerRadius = radius,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(cellWidth + gap, cellHeight + gap),
+            size = Size(cellWidth, cellHeight),
+            cornerRadius = radius,
         )
     }
 }

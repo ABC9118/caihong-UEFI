@@ -34,8 +34,8 @@ import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
+import com.caihong.flashshell.ui.designsystem.AtlasSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,10 +79,10 @@ fun ManageScreen() {
         title = stringResource(R.string.manage_title),
         subtitle = stringResource(R.string.manage_subtitle),
         actions = {
-            GlasmioSegmentedControl(
+            AtlasSegmentedControl(
                 items = listOf(
-                    0 to stringResource(R.string.manage_group_android),
-                    1 to stringResource(R.string.manage_group_windows),
+                    stringResource(R.string.manage_group_android),
+                    stringResource(R.string.manage_group_windows),
                 ),
                 selected = scope,
                 onSelected = { scope = it },
@@ -116,7 +116,7 @@ private fun AndroidActions(
 ) {
     val colors = io.github.neoruaa.glasmio.core.LocalGlassColors.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        AtlasSectionLabel(stringResource(R.string.manage_available))
+        AtlasSectionLabel(stringResource(R.string.manage_group_checks))
         GlasmioGroupedList {
             AtlasActionRow(
                 title = stringResource(R.string.manage_root_title),
@@ -145,14 +145,14 @@ private fun AndroidActions(
             )
         }
         Spacer(Modifier.height(18.dp))
-        AtlasSectionLabel(stringResource(R.string.manage_reference))
+        AtlasSectionLabel(stringResource(R.string.manage_group_recovery))
         GlasmioGroupedList {
             AtlasActionRow(
                 title = stringResource(R.string.manage_uefi_title),
                 summary = stringResource(R.string.manage_uefi_summary),
                 icon = Icons.Default.Settings,
                 tone = colors.secondaryContent,
-                status = stringResource(R.string.manage_read_only),
+                trailing = stringResource(R.string.manage_read_only),
                 showTopSeparator = false,
                 onClick = null,
             )
@@ -161,7 +161,7 @@ private fun AndroidActions(
                 summary = stringResource(R.string.manage_gpt_backup_summary_short),
                 icon = Icons.Default.Info,
                 tone = AtlasColors.Warning,
-                status = stringResource(R.string.manage_coming_soon),
+                trailing = stringResource(R.string.manage_coming_soon),
                 onClick = null,
             )
         }
@@ -171,14 +171,14 @@ private fun AndroidActions(
 @Composable
 private fun WindowsActions() {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        AtlasSectionLabel(stringResource(R.string.manage_coming_soon))
+        AtlasSectionLabel(stringResource(R.string.manage_group_recovery))
         GlasmioGroupedList {
             AtlasActionRow(
                 title = stringResource(R.string.manage_ntfs_title),
                 summary = stringResource(R.string.manage_ntfs_summary_short),
                 icon = Icons.Default.Build,
                 tone = AtlasColors.Windows,
-                status = stringResource(R.string.manage_coming_soon),
+                trailing = stringResource(R.string.manage_coming_soon),
                 showTopSeparator = false,
                 onClick = null,
             )
@@ -187,7 +187,7 @@ private fun WindowsActions() {
                 summary = stringResource(R.string.manage_9008_summary_short),
                 icon = Icons.Default.Warning,
                 tone = AtlasColors.Warning,
-                status = stringResource(R.string.manage_coming_soon),
+                trailing = stringResource(R.string.manage_coming_soon),
                 onClick = null,
             )
         }

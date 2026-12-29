@@ -57,6 +57,7 @@
     <string name="home_battery_not_charging">On battery</string>
     <string name="home_windows_storage">Windows storage</string>
     <string name="home_windows_storage_summary">ESP and Windows partition sizes</string>
+    <string name="home_fixture_note">Example capacities</string>
     <string name="home_capacity_esp">ESP</string>
     <string name="home_capacity_windows">Windows</string>
     <string name="home_volume_capacity">Partition size</string>
@@ -76,6 +77,8 @@
     <string name="partition_title">Partition table</string>
     <string name="partition_subtitle">Live disk layout and readable partition details</string>
     <string name="search_hint">Search partitions</string>
+    <string name="search_unified_hint">Search pages, settings and partitions</string>
+    <string name="search_no_results">No matches</string>
     <string name="search_cancel">Cancel</string>
     <string name="partition_empty_title">No partition matches</string>
     <string name="partition_empty_subtitle">Clear the query to view every detected partition.</string>
@@ -173,6 +176,8 @@
     <string name="manage_group_windows">Windows ops</string>
     <string name="manage_available">Available now</string>
     <string name="manage_reference">Read-only &amp; upcoming</string>
+    <string name="manage_group_checks">Device checks</string>
+    <string name="manage_group_recovery">Recovery &amp; repair</string>
     <string name="manage_run">Run</string>
     <string name="manage_ok">OK</string>
     <string name="manage_review">Review</string>
@@ -241,6 +246,8 @@
     <string name="about_check_update_summary">Open GitHub Releases</string>
     <string name="about_open">Open</string>
     <string name="about_license">Licenses</string>
+    <string name="about_license_summary">Glasmio and caihong tools</string>
+    <string name="about_version_summary">App shell and Glasmio version</string>
     <string name="about_demo">About demo mode</string>
     <string name="about_demo_text">This shell mocks every dangerous action. No root, no partition access, no network.</string>
     <string name="license_text">glasmio: Apache-2.0. caihong tools: BSD-2-Clause-Patent. wimlib (v1.1+ engine, not bundled here): GPLv3+ — conveyance plan required before bundling.</string>
@@ -316,8 +323,13 @@
     <string name="deploy_pending">Page ships with batch CD</string>
     <string name="deploy_windows">Deploy Windows</string>
     <string name="deploy_windows_summary">Prepare partitions, download and write Windows</string>
+    <string name="deploy_windows_steps">Checks partitions and free space, downloads the image, then writes it.</string>
+    <string name="deploy_windows_check_note">Nothing is written until you confirm the full-screen wizard steps.</string>
+    <string name="deploy_other_methods">Other deployment options</string>
     <string name="deploy_linux">Deploy Linux</string>
+    <string name="deploy_linux_summary">Prepare a Linux boot entry</string>
     <string name="deploy_macos">Deploy macOS</string>
+    <string name="deploy_macos_summary">Reserved deployment entry</string>
     <string name="deploy_reserved">Planned deployment entry</string>
     <string name="deploy_start">Start deployment</string>
     <string name="deploy_ready">Ready</string>

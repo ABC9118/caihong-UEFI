@@ -57,6 +57,7 @@
     <string name="home_battery_not_charging">未充电</string>
     <string name="home_windows_storage">Windows 空间</string>
     <string name="home_windows_storage_summary">ESP 与 Windows 分区容量</string>
+    <string name="home_fixture_note">示例容量</string>
     <string name="home_capacity_esp">ESP</string>
     <string name="home_capacity_windows">Windows</string>
     <string name="home_volume_capacity">分区容量</string>
@@ -76,6 +77,8 @@
     <string name="partition_title">分区表</string>
     <string name="partition_subtitle">实时整盘布局与可读分区详情</string>
     <string name="search_hint">搜索分区</string>
+    <string name="search_unified_hint">搜索页面、设置与分区</string>
+    <string name="search_no_results">没有匹配项</string>
     <string name="search_cancel">取消</string>
     <string name="partition_empty_title">无匹配分区</string>
     <string name="partition_empty_subtitle">清空查询可查看全部已识别分区。</string>
@@ -173,6 +176,8 @@
     <string name="manage_group_windows">Windows 操作</string>
     <string name="manage_available">当前可用</string>
     <string name="manage_reference">只读与尚未开放</string>
+    <string name="manage_group_checks">设备检查</string>
+    <string name="manage_group_recovery">恢复与修复</string>
     <string name="manage_run">运行</string>
     <string name="manage_ok">正常</string>
     <string name="manage_review">需检查</string>
@@ -241,6 +246,8 @@
     <string name="about_check_update_summary">打开 GitHub Releases</string>
     <string name="about_open">打开</string>
     <string name="about_license">许可声明</string>
+    <string name="about_license_summary">Glasmio 与 caihong 工具</string>
+    <string name="about_version_summary">应用壳与 Glasmio 版本</string>
     <string name="about_demo">演示模式说明</string>
     <string name="about_demo_text">本壳所有危险操作均为 mock：无 root、无分区访问、无网络。</string>
     <string name="license_text">glasmio：Apache-2.0。caihong 自有工具：BSD-2-Clause-Patent。wimlib（v1.1+ 引擎，此处不捆绑）：GPLv3+——捆绑前需定传达方案。</string>
@@ -316,8 +323,13 @@
     <string name="deploy_pending">页面随批 CD 落地</string>
     <string name="deploy_windows">Windows 部署</string>
     <string name="deploy_windows_summary">准备分区、下载并写入 Windows</string>
+    <string name="deploy_windows_steps">先检查分区与可用空间，再下载镜像并写入。</string>
+    <string name="deploy_windows_check_note">在你逐项确认全屏向导之前不会写入任何数据。</string>
+    <string name="deploy_other_methods">其他部署方式</string>
     <string name="deploy_linux">Linux 部署</string>
+    <string name="deploy_linux_summary">为 Linux 准备启动入口</string>
     <string name="deploy_macos">macOS 部署</string>
+    <string name="deploy_macos_summary">预留部署入口</string>
     <string name="deploy_reserved">计划中的部署入口</string>
     <string name="deploy_start">开始部署</string>
     <string name="deploy_ready">可部署</string>

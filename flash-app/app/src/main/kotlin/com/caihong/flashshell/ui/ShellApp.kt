@@ -53,7 +53,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.AppThemeMode
-import com.caihong.flashshell.ui.designsystem.AtlasTopTabs
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
@@ -63,6 +62,8 @@ import com.caihong.flashshell.ui.partition.PartitionScreen
 import com.caihong.flashshell.ui.settings.SettingsScreen
 import com.caihong.flashshell.ui.shell.RootGate
 import com.caihong.flashshell.ui.shell.ShellSidebar
+import com.caihong.flashshell.ui.shell.UnifiedSearchDialog
+import com.caihong.flashshell.ui.shell.UnifiedSearchResult
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.GlasmioTheme
@@ -92,6 +93,7 @@ import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
 /**
@@ -104,15 +106,15 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
  * header（detail 形态 leading=自绘返回动作；根 tab 形态标题空——页内 PinnedListPage 大标题
  * 承担，去双标题；scrollState 联动注册表化随批 CD 精修）。
  *
- * tab bar=两落位：顶=AtlasTopTabs（GlasmioTabItem+SfSymbol 五目的地+汉堡槽接
- * toggleSidebar，去掉上游强制搜索项并保留自适应 host 的捕获协议）+底=GlasmioNavigationBar
+ * tab bar=两落位：顶=GlasmioTabBar 上游原生液态玻璃（五目的地+汉堡槽接
+ * toggleSidebar+尾随搜索接统一搜索面板）+底=GlasmioNavigationBar
  * （Portrait；onExpand=bar compact 展开语义）；按住液态玻璃切换/indicator 滑动=上游
  * 原生）；内容视口不做外层顶 padding，页面把首个 item 放在栏底、滚动内容可从
  * 顶栏玻璃下穿过；向导走整屏分支，不挂顶栏/侧栏。
  *
- * fixup15：部署 tab=落地页双栏大色块卡（根=DeployScreen；Flash#wizard 走整屏向导）；
- * 分区页宽屏以单层 AtlasPage 滚动，不再使用独立加权分栏；
- * 首页状态卡+构成条角色细分（PartRole 八角色色板）。
+ * 2026-12-28 设计落地：部署页=Windows 主行动面板+其他方式分组列表（Flash#wizard
+ * 仍走壳外整屏向导）；首页保留彩色状态卡、Windows 卡改中性实体表面；分区页保留
+ * 已验收的独立性滑动列表与分栏；设置/管理共用实体 AtlasSegmentedControl。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
  * 图标=SfSymbol 上游原生（BC 上游化：完整 glasmio-icons 中央原版件恢复，SfIcon 链原生工作；
@@ -190,6 +192,7 @@ fun ShellApp() {
     ) { Screen.entries.associate { it.name to mutableStateListOf(it.name) } }
     val activeStack = tabStacks.getValue(selectedRoot)
     val currentKey by rememberUpdatedState(activeStack.last())
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
 
     fun navigate(route: String) {
         if (activeStack.last() != route) activeStack.add(route)
@@ -217,6 +220,14 @@ fun ShellApp() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.size > 1) stack.subList(1, stack.size).clear()
         selectTab(Screen.Partition.name)
+    }
+    fun openSearchResult(result: UnifiedSearchResult) {
+        searchOpen = false
+        val stack = tabStacks.getValue(result.screen.name)
+        result.detailKey?.let { key ->
+            if (stack.last() != key) stack.add(key)
+        }
+        if (selectedRoot != result.screen.name) selectedRoot = result.screen.name
     }
     val headerMotion = remember {
         GlasmioNavHeaderMotion(currentKey) { from, to, pop ->
@@ -327,20 +338,24 @@ fun ShellApp() {
                                     },
                                 )
                             },
-                            // 顶栏=产品自持有 Glasmio 胶囊，保留自适应 host 的捕获协议，
-                            // 但不带上游 GlasmioTabBar 强制追加的搜索目的地。
+                            // 顶栏=GlasmioTabBar 上游原生液态玻璃（sample 同款）；尾随搜索
+                            // 接统一搜索面板（页面/设置项/by-name 分区），不保留无动作按钮。
                             topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
                                 { availableWidth ->
                                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                                        AtlasTopTabs(
+                                        GlasmioTabBar(
                                             items = tabItems,
                                             selectedKey = selectedRoot,
                                             onSelected = ::selectTab,
+                                            onReselect = ::selectTab,
+                                            onSearchClick = { searchOpen = true },
+                                            searchKey = "search",
+                                            searchLabel = stringResource(R.string.nav_search),
                                             onSidebarToggle = { adaptiveNavigation.toggleSidebar() },
                                             sidebarToggleLabel = stringResource(R.string.nav_sidebar_toggle),
-                                            modifier = Modifier
-                                                .widthIn(max = availableWidth.coerceAtMost(760.dp))
-                                                .fillMaxWidth(),
+                                            modifier = Modifier.widthIn(
+                                                max = availableWidth.coerceAtMost(760.dp),
+                                            ),
                                         )
                                     }
                                 }
@@ -399,6 +414,12 @@ fun ShellApp() {
                             }
                         }
                     }
+                        }
+                        if (searchOpen) {
+                            UnifiedSearchDialog(
+                                onDismiss = { searchOpen = false },
+                                onResult = ::openSearchResult,
+                            )
                         }
                     }
                 }

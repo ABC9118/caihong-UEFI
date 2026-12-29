@@ -18,10 +18,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +52,9 @@ import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
+import com.caihong.flashshell.ui.designsystem.AtlasSegmentedControl
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -208,70 +216,16 @@ private fun ThemeModeRow(
         Column(Modifier.padding(vertical = 12.dp)) {
             Text(
                 text = title,
-                style = io.github.neoruaa.glasmio.core.GlasmioTheme.typography.bodyLarge,
+                style = GlasmioTheme.typography.bodyLarge,
                 color = colors.content,
             )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.content.copy(alpha = 0.055f))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                items.forEachIndexed { index, label ->
-                    val isSelected = index == selected
-                    val interactionSource = remember(index) { MutableInteractionSource() }
-                    val pressed by interactionSource.collectIsPressedAsState()
-                    val scale by animateFloatAsState(
-                        targetValue = if (pressed) 0.95f else 1f,
-                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 540f),
-                        label = "themeSegmentPress",
-                    )
-                    val background by animateColorAsState(
-                        targetValue = when {
-                            isSelected -> colors.accent.copy(alpha = 0.18f)
-                            pressed -> colors.content.copy(alpha = 0.085f)
-                            else -> Color.Transparent
-                        },
-                        label = "themeSegmentBackground",
-                    )
-                    val foreground by animateColorAsState(
-                        targetValue = if (isSelected) colors.accent else colors.content,
-                        label = "themeSegmentForeground",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(background)
-                            .selectable(
-                                selected = isSelected,
-                                interactionSource = interactionSource,
-                                indication = null,
-                                role = Role.RadioButton,
-                                onClick = { onSelected(index) },
-                            )
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = io.github.neoruaa.glasmio.core.GlasmioTheme.typography.bodyMedium,
-                            color = foreground,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(10.dp))
+            AtlasSegmentedControl(
+                items = items,
+                selected = selected,
+                onSelected = onSelected,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -279,49 +233,65 @@ private fun ThemeModeRow(
 @Composable
 private fun AboutGroup() {
     val uriHandler = LocalUriHandler.current
+    var showLicense by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         AtlasSectionLabel(stringResource(R.string.group_about))
         GlasmioGroupedList {
             AtlasActionRow(
                 title = stringResource(R.string.about_repository),
                 summary = stringResource(R.string.about_repository_summary),
-                icon = Icons.Default.Info,
+                icon = Icons.Default.Code,
                 tone = AtlasColors.Windows,
-                status = stringResource(R.string.about_open),
+                showChevron = true,
                 showTopSeparator = false,
                 onClick = { uriHandler.openUri("https://github.com/ABC9118/caihong-UEFI") },
             )
             AtlasActionRow(
                 title = stringResource(R.string.about_author),
                 summary = stringResource(R.string.about_author_name),
-                icon = Icons.Default.Info,
+                icon = Icons.Default.Person,
                 tone = AtlasColors.Other,
+                trailing = stringResource(R.string.about_author_name),
                 onClick = null,
             )
             AtlasActionRow(
                 title = stringResource(R.string.about_version),
-                summary = stringResource(R.string.version_text),
+                summary = stringResource(R.string.about_version_summary),
                 icon = Icons.Default.Info,
                 tone = AtlasColors.Super,
+                trailing = stringResource(R.string.version_text),
                 onClick = null,
             )
             AtlasActionRow(
                 title = stringResource(R.string.about_check_update),
                 summary = stringResource(R.string.about_check_update_summary),
-                icon = Icons.Default.Refresh,
+                icon = Icons.Default.SystemUpdate,
                 tone = AtlasColors.Android,
-                status = stringResource(R.string.about_open),
+                showChevron = true,
                 onClick = {
                     uriHandler.openUri("https://github.com/ABC9118/caihong-UEFI/releases")
                 },
             )
             AtlasActionRow(
                 title = stringResource(R.string.about_license),
-                summary = stringResource(R.string.license_text),
-                icon = Icons.Default.Info,
+                summary = stringResource(R.string.about_license_summary),
+                icon = Icons.Default.Description,
                 tone = AtlasColors.Other,
-                onClick = null,
+                showChevron = true,
+                onClick = { showLicense = true },
             )
         }
+    }
+    if (showLicense) {
+        AlertDialog(
+            onDismissRequest = { showLicense = false },
+            title = { Text(stringResource(R.string.about_license)) },
+            text = { Text(stringResource(R.string.license_text)) },
+            confirmButton = {
+                TextButton(onClick = { showLicense = false }) {
+                    Text(stringResource(R.string.done))
+                }
+            },
+        )
     }
 }

@@ -57,7 +57,6 @@ import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.PartRole
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.ui.designsystem.AtlasColors
-import com.caihong.flashshell.ui.designsystem.StaggerItem
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
 import io.github.neoruaa.glasmio.core.GlassColors
@@ -74,7 +73,7 @@ internal fun HomeDashboard(reading: HomeReading) {
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            StaggerItem(0, Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
                 if (wide) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -107,7 +106,7 @@ internal fun HomeDashboard(reading: HomeReading) {
                     }
                 }
             }
-            StaggerItem(1, Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
                 PartitionAtlasCard(reading)
             }
         }
@@ -406,25 +405,18 @@ private fun WindowsStorageCard(
     reading: HomeReading,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(26.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(AtlasColors.WindowsPanelStart, AtlasColors.WindowsPanelEnd),
-                ),
-            ),
-    ) {
+    val colors = LocalGlassColors.current
+    GlasmioCard(modifier) {
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(34.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(AtlasColors.WindowsInk.copy(alpha = 0.10f)),
+                        .background(AtlasColors.Windows.copy(alpha = 0.13f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     WindowsMark(
-                        color = AtlasColors.WindowsInk,
+                        color = AtlasColors.Windows,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -433,48 +425,50 @@ private fun WindowsStorageCard(
                     Text(
                         text = stringResource(R.string.home_windows_storage),
                         style = GlasmioTheme.typography.titleLarge,
-                        color = AtlasColors.WindowsInk,
+                        color = colors.content,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = stringResource(R.string.home_windows_storage_summary),
                         style = GlasmioTheme.typography.bodySmall,
-                        color = AtlasColors.WindowsInk.copy(alpha = 0.62f),
+                        color = colors.secondaryContent,
+                    )
+                }
+                if (reading.channel == com.caihong.flashshell.data.LivePartitionSource.PartitionSource.Fixture) {
+                    Text(
+                        text = stringResource(R.string.home_fixture_note),
+                        style = GlasmioTheme.typography.labelSmall,
+                        color = AtlasColors.Warning,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                VolumeCapacityTile(
-                    label = stringResource(R.string.home_capacity_esp),
-                    totalBytes = reading.espBytes,
-                    usedBytes = reading.espUsedBytes,
-                    accent = AtlasColors.Esp,
-                    modifier = Modifier.weight(1f),
-                )
-                VolumeCapacityTile(
-                    label = stringResource(R.string.home_capacity_windows),
-                    totalBytes = reading.windowsBytes,
-                    usedBytes = reading.windowsUsedBytes,
-                    accent = AtlasColors.WindowsBar,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
+            VolumeUsageRow(
+                label = stringResource(R.string.home_capacity_esp),
+                totalBytes = reading.espBytes,
+                usedBytes = reading.espUsedBytes,
+                accent = AtlasColors.Esp,
+            )
+            Spacer(Modifier.height(14.dp))
+            VolumeUsageRow(
+                label = stringResource(R.string.home_capacity_windows),
+                totalBytes = reading.windowsBytes,
+                usedBytes = reading.windowsUsedBytes,
+                accent = AtlasColors.Windows,
+            )
+            Spacer(Modifier.height(18.dp))
             Box(
                 Modifier.fillMaxWidth()
                     .height(1.dp)
-                    .background(AtlasColors.WindowsInk.copy(alpha = 0.13f)),
+                    .background(colors.separator),
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.label_disk_total),
                     style = GlasmioTheme.typography.bodyMedium,
-                    color = AtlasColors.WindowsInk.copy(alpha = 0.68f),
+                    color = colors.secondaryContent,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -483,13 +477,13 @@ private fun WindowsStorageCard(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = AtlasColors.WindowsInk,
+                    color = colors.content,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = "${reading.partitionCount} · ${stringResource(R.string.label_partition_count)}",
                     style = GlasmioTheme.typography.bodyMedium,
-                    color = AtlasColors.WindowsInk.copy(alpha = 0.72f),
+                    color = colors.secondaryContent,
                 )
             }
         }
@@ -497,24 +491,14 @@ private fun WindowsStorageCard(
 }
 
 @Composable
-private fun VolumeCapacityTile(
+private fun VolumeUsageRow(
     label: String,
     totalBytes: Long,
     usedBytes: Long?,
     accent: Color,
-    modifier: Modifier = Modifier,
 ) {
+    val colors = LocalGlassColors.current
     val hasUsage = usedBytes != null && totalBytes > 0L
-    val target = if (hasUsage) {
-        (usedBytes!!.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val progress by animateFloatAsState(
-        targetValue = target,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 220f),
-        label = "volumeUsage-$label",
-    )
     val totalText = PartitionMath.formatGiB(totalBytes)
     val usedText = usedBytes?.let(PartitionMath::formatGiB)
     val description = if (hasUsage) {
@@ -523,16 +507,8 @@ private fun VolumeCapacityTile(
         stringResource(R.string.home_capacity_a11y_unknown, label, totalText)
     }
 
-    Column(
-        modifier = modifier
-            .heightIn(min = 246.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(AtlasColors.WindowsInk.copy(alpha = 0.065f))
-            .semantics { contentDescription = description }
-            .padding(17.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = description }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.width(4.dp)
                     .height(18.dp)
@@ -543,52 +519,20 @@ private fun VolumeCapacityTile(
             Text(
                 text = label,
                 style = GlasmioTheme.typography.titleMedium,
-                color = AtlasColors.WindowsInk,
+                color = colors.content,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = if (hasUsage) "${(progress * 100f).roundToInt()}%" else "—",
-                style = GlasmioTheme.typography.labelLarge.copy(
+                text = totalText,
+                style = GlasmioTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     fontFeatureSettings = "tnum",
                 ),
-                color = AtlasColors.WindowsInk.copy(alpha = if (hasUsage) 0.92f else 0.64f),
+                color = colors.content,
             )
         }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = totalText,
-            style = GlasmioTheme.typography.headlineLarge.copy(
-                fontFamily = FontFamily.Monospace,
-                fontFeatureSettings = "tnum",
-            ),
-            color = AtlasColors.WindowsInk,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-        Text(
-            text = stringResource(R.string.home_volume_capacity),
-            style = GlasmioTheme.typography.bodySmall,
-            color = AtlasColors.WindowsInk.copy(alpha = 0.68f),
-        )
-        Spacer(Modifier.height(16.dp))
-        Box(
-            Modifier.fillMaxWidth()
-                .height(7.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(AtlasColors.WindowsInk.copy(alpha = 0.13f)),
-        ) {
-            if (hasUsage && progress > 0f) {
-                Box(
-                    Modifier.fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(accent),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(5.dp))
         Text(
             text = if (hasUsage) {
                 "${usedText ?: "—"} / $totalText"
@@ -599,9 +543,28 @@ private fun VolumeCapacityTile(
                 fontFamily = if (hasUsage) FontFamily.Monospace else FontFamily.Default,
                 fontFeatureSettings = if (hasUsage) "tnum" else null,
             ),
-            color = AtlasColors.WindowsInk.copy(alpha = 0.75f),
+            color = colors.secondaryContent,
             maxLines = 1,
         )
+        if (hasUsage) {
+            val progress = (usedBytes!!.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(colors.content.copy(alpha = 0.09f)),
+            ) {
+                if (progress > 0f) {
+                    Box(
+                        Modifier.fillMaxWidth(progress)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(accent),
+                    )
+                }
+            }
+        }
     }
 }
 

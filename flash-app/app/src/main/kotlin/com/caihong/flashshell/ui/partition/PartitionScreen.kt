@@ -2,6 +2,8 @@ package com.caihong.flashshell.ui.partition
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -67,6 +69,7 @@ import com.caihong.flashshell.R
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.PartRole
+import com.caihong.flashshell.data.PartitionBackupNaming
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionGroups
 import com.caihong.flashshell.data.PartitionMath
@@ -876,7 +879,7 @@ private fun rememberPartitionBackupController(): PartitionBackupController {
     var state by remember { mutableStateOf<PartitionBackupState>(PartitionBackupState.Idle) }
     var pendingAlias by remember { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
+        ActivityResultContracts.CreateDocument(PartitionBackupNaming.MIME),
     ) { uri ->
         val alias = pendingAlias
         pendingAlias = null
@@ -884,7 +887,11 @@ private fun rememberPartitionBackupController(): PartitionBackupController {
             state = PartitionBackupState.Running(alias)
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    backupPartition(context, uri, alias)
+                    val backup = backupPartition(context, uri, alias)
+                    if (backup is RootResult.Ok) {
+                        ensureImgFileName(context, uri, alias)
+                    }
+                    backup
                 }
                 if (result is RootResult.Ok) {
                     state = PartitionBackupState.Done(alias)
@@ -898,8 +905,42 @@ private fun rememberPartitionBackupController(): PartitionBackupController {
     return PartitionBackupController(state) { row ->
         val alias = row.byName ?: row.name
         pendingAlias = alias
-        launcher.launch("$alias.img")
+        launcher.launch(PartitionBackupNaming.suggestedName(alias))
     }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null,
+    )?.use { cursor ->
+        if (!cursor.moveToFirst()) return@use null
+        val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (column >= 0) cursor.getString(column) else null
+    }
+}.getOrNull()
+
+private fun renameDocument(context: Context, uri: Uri, displayName: String): Uri? =
+    runCatching {
+        DocumentsContract.renameDocument(context.contentResolver, uri, displayName)
+    }.getOrNull()
+
+/**
+ * 某些 SAF 内容提供器会无视建议名，按 MIME 自动补扩展名。备份完成后读取实际显示名：
+ * 不是 `<别名>.img` 就回写重命名；若提供器仍坚持补自己的后缀，再试一次不带后缀的
+ * `<别名>`，让它按 `application/x-raw-disk-image` 映射补成 `.img`。
+ */
+private fun ensureImgFileName(context: Context, uri: Uri, alias: String) {
+    val actual = queryDisplayName(context, uri)
+    if (!PartitionBackupNaming.needsRename(actual, alias)) return
+    val renamed = renameDocument(context, uri, PartitionBackupNaming.desiredName(alias)) ?: uri
+    if (PartitionBackupNaming.hasImgSuffix(queryDisplayName(context, renamed).orEmpty())) return
+    val retried = renameDocument(context, renamed, alias) ?: renamed
+    // 最后再读一次仅用于确保重命名动作已提交；无法改名时保留备份文件，不删除用户数据。
+    queryDisplayName(context, retried)
 }
 
 private fun backupPartition(context: Context, uri: Uri, alias: String): RootResult {

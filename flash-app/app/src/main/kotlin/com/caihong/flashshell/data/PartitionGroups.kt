@@ -1,10 +1,13 @@
 package com.caihong.flashshell.data
 
+import java.util.Locale
+
 /**
  * 分区页分组/几何纯函数（BC 批：分区页主体迁移；JVM 可测，无 compose/android 依赖）。
  *
  * 口径（延续批 B 读数单源）：
- * · 分组=HomeMath.typeGroup 四组（ESP/Windows/Android/其他），组序固定，组内 fixture 索引序；
+ * · 分组=HomeMath.typeGroup 四组（ESP/Windows/Android/其他），组序固定，组内按名称
+ *   首字母不区分大小写排序（用户 2026-12-28 裁定：保留分类，分类内按首字母）；
  * · detail entry key=Partition#<分区号>（ShellApp rootOf=substringBefore('#') 根归属判定）；
  * · 地理条线段：root sgdisk 通道成功=真实起止扇区（GptEntry，index 对齐行）；回落=行尺寸
  *   线性映射（fixture 无逐行扇区几何，如实近似，调用方标注）；首隙/尾闲段=独立灰段
@@ -14,10 +17,20 @@ object PartitionGroups {
 
     data class RowGroup(val group: HomeMath.PartitionTypeGroup, val rows: List<PartitionRow>)
 
-    /** 四组归类（组序 Esp/Windows/Android/Other；空组省略）。 */
+    private val NAME_ORDER = compareBy<PartitionRow>(
+        { it.name.lowercase(Locale.ROOT) },
+        { it.name },
+        { it.id },
+    )
+
+    /** 四组归类（组序 Esp/Windows/Android/Other；空组省略；组内按名称首字母排序）。 */
     fun groupRows(rows: List<PartitionRow>): List<RowGroup> =
         HomeMath.PartitionTypeGroup.entries.map { g ->
-            RowGroup(g, rows.filter { HomeMath.typeGroup(it.byName, it.name, it.typeCode) == g })
+            RowGroup(
+                g,
+                rows.filter { HomeMath.typeGroup(it.byName, it.name, it.typeCode) == g }
+                    .sortedWith(NAME_ORDER),
+            )
         }.filter { it.rows.isNotEmpty() }
 
     /** detail entry key（Partition#<分区号>；根归属 Partition=ShellApp Screen.Partition.name）。 */
