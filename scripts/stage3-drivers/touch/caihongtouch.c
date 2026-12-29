@@ -130,6 +130,17 @@
  *     the HID read pipeline. This build removes the 0xFD/0xFE reflash path,
  *     throttles held-finger reports to movement-or-20ms, logs multi-contact
  *     frames (rate-limited), and doubles the log buffer.
+ *   - v1.4.0.13 = idle-fill fix after the v1.4.0.12 total-touch-loss boot.
+ *     With the ESD path gone, the fw's "no new data" placeholder frames
+ *     (0xFF/0xFD/0xFE first byte, zero checksum byte - the id31 release
+ *     channel family) started failing the checksum gate, so badRun hit 30
+ *     every ~120 ms of idle and the fw was hammered with fwinfo/setpage/
+ *     reflash transactions; the 2026-12-29 log shows it then never emitted a
+ *     single valid contact frame again (60 s of pure fill, zero EV lines, two
+ *     mid-session full reflashes). This build consumes those fill frames
+ *     silently - no badRun, no recovery traffic - while keeping the 0x77 WDT
+ *     path, the badRun->fwinfo->reflash backstop for genuine corruption, and
+ *     the v1.4.0.12 throttle/multi-log/FWmax instrumentation.
  */
 
 #include "wdm_arm64.h"
@@ -1575,7 +1586,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.12 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.13 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1830,6 +1841,22 @@ static VOID TouchThread(PVOID Ctx) {
                 LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
             if (!csumOk) {
+                /* v1.4.0.13: idle/release fill frames - the HUAXING fw emits
+                   0xFF/0xFD/0xFE first-byte frames with a zero checksum byte
+                   whenever the event buffer holds no new report (id31 family =
+                   release channel per Lenovo patch 9). v1.4.0.11 consumed
+                   0xFD/0xFE on the ESD path and let 0xFF fail here; v1.4.0.12
+                   routed ALL of them through the gate and the recovery storm
+                   that followed killed contact reporting entirely. Consume
+                   fill silently: no badRun, no fwinfo/setpage, no reflash.
+                   Any other first byte with a bad checksum still feeds
+                   badRun -> fwinfo -> reflash below. */
+                if (pt[1] == 0xFFu || pt[1] == 0xFDu || pt[1] == 0xFEu) {
+                    E->Wdt77Run = 0;
+                    E->WdtFdFeRun = 0;
+                    badRun = 0;
+                    continue;
+                }
                 E->CsumErrors++;
                 badRun++;
                 if (badRun >= 30u) {
@@ -2264,7 +2291,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.12 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.13 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
