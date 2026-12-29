@@ -51,6 +51,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
+import com.caihong.flashshell.ui.files.FilesScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.home.HomeScreen
@@ -266,6 +267,7 @@ fun ShellApp() {
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
                 Screen.Home.name -> HomeScreen()
+                Screen.Files.name -> FilesScreen()
                 Screen.Partition.name -> PartitionScreen(
                     entryKey,
                     onNavigate = ::navigate,
@@ -460,6 +462,7 @@ private object ShellIconResolver : GlasmioIconResolver {
 /** 五目的地（批 B 起逐屏迁移内容；数据/引擎层零动）。导航符号=SfSymbol 上游原生（BC 上游化）。 */
 enum class Screen(val sfSymbol: SfSymbol) {
     Home(SfSymbol.House),
+    Files(SfSymbol.SquareStack),
     Partition(SfSymbol.Layers),
     Flash(SfSymbol.Download),
     Manage(SfSymbol.Ellipsis),
@@ -468,6 +471,7 @@ enum class Screen(val sfSymbol: SfSymbol) {
     @Composable
     fun label(): String = when (this) {
         Home -> stringResource(R.string.nav_home)
+        Files -> stringResource(R.string.nav_files)
         Partition -> stringResource(R.string.nav_partition)
         Flash -> stringResource(R.string.nav_flash)
         Manage -> stringResource(R.string.nav_manage)

@@ -4,6 +4,7 @@
 
     <!-- nav -->
     <string name="nav_home">Home</string>
+    <string name="nav_files">Files</string>
     <string name="nav_partition">Partitions</string>
     <string name="nav_flash">Deploy</string>
     <string name="nav_manage">Manage</string>
@@ -127,6 +128,51 @@
     <string name="partition_backup_done">Backup complete</string>
     <string name="partition_backup_failed">Backup failed · Retry</string>
     <string name="partition_byname_path">by-name path</string>
+
+    <!-- files -->
+    <string name="files_title">Files</string>
+    <string name="files_subtitle">Mount volumes and browse device files</string>
+    <string name="files_devices">Device files</string>
+    <string name="files_internal_storage">Internal storage</string>
+    <string name="files_internal_storage_summary">Android shared storage</string>
+    <string name="files_system_root">System root</string>
+    <string name="files_system_root_summary">Read-only device filesystem</string>
+    <string name="files_mountable">Mountable volumes</string>
+    <string name="files_loading_volumes">Scanning volumes…</string>
+    <string name="files_no_volumes">No mountable volume found</string>
+    <string name="files_mount">Mount</string>
+    <string name="files_unmount">Unmount</string>
+    <string name="files_retry">Retry</string>
+    <string name="files_pick_volume_title">Choose a location</string>
+    <string name="files_pick_volume_body">Pick Android storage or mount a partition from the left.</string>
+    <string name="files_read_only">Read-only</string>
+    <string name="files_writable">Writable</string>
+    <string name="files_search_hint">Search this folder</string>
+    <string name="files_empty_folder">This folder is empty</string>
+    <string name="files_refresh">Refresh</string>
+    <string name="files_copy">Copy</string>
+    <string name="files_cut">Cut</string>
+    <string name="files_paste">Paste</string>
+    <string name="files_delete">Delete</string>
+    <string name="files_rename">Rename</string>
+    <string name="files_new_folder">New folder</string>
+    <string name="files_selected_count">%1$d selected</string>
+    <string name="files_delete_title">Delete selected items?</string>
+    <string name="files_delete_message">This removes %1$d item(s).</string>
+    <string name="files_folder_dialog_title">New folder</string>
+    <string name="files_rename_dialog_title">Rename</string>
+    <string name="files_name_hint">Name</string>
+    <string name="files_invalid_name">Invalid name</string>
+    <string name="files_operation_failed">Operation failed</string>
+    <string name="files_copied">%1$d item(s) copied</string>
+    <string name="files_cut_ready">%1$d item(s) ready to move</string>
+    <string name="files_pasted">Paste complete</string>
+    <string name="files_deleted">Deleted</string>
+    <string name="files_renamed">Renamed</string>
+    <string name="files_folder_created">Folder created</string>
+    <string name="files_unsupported_fs">Unsupported</string>
+    <string name="files_directory_failed">Cannot read this folder</string>
+    <string name="files_mounted">Mounted</string>
 
     <!-- flash wizard -->
     <string name="flash_title">Deploy</string>

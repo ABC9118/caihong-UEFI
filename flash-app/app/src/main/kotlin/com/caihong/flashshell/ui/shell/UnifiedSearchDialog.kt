@@ -83,6 +83,11 @@ fun UnifiedSearchDialog(
             Screen.Partition,
         ),
         UnifiedSearchResult(
+            stringResource(R.string.nav_files),
+            stringResource(R.string.files_subtitle),
+            Screen.Files,
+        ),
+        UnifiedSearchResult(
             stringResource(R.string.nav_flash),
             stringResource(R.string.deploy_subtitle),
             Screen.Flash,

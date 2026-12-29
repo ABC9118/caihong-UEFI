@@ -34,10 +34,128 @@ sealed class RootCommand(val argv: List<String>) {
     /** by-name 目录只读枚举；直接目录 API 不可用时由 root 通道取符号链接清单。 */
     object ListBlockByName : RootCommand(listOf("su", "-c", "ls -l /dev/block/by-name"))
 
+    /** 只扫描可挂载卷相关别名，输出 alias|target|bytes|fstype。 */
+    data class DiscoverMountableVolumes(val aliases: List<String>) : RootCommand(
+        listOf("su", "-c", discoverVolumesScript(aliases)),
+    ) {
+        init {
+            require(aliases.isNotEmpty()) { "no volume aliases" }
+            require(aliases.all(BY_NAME_RE::matches)) { "unsupported volume alias" }
+        }
+    }
+
+    /** 只读挂载分区；挂载点固定，不接受调用方传入。 */
+    data class MountVolume(val alias: String, val fsType: String) : RootCommand(
+        listOf("su", "-c", mountVolumeScript(alias, fsType)),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(fsType.lowercase() in MOUNT_FS_TYPES) { "unsupported filesystem: $fsType" }
+        }
+    }
+
+    /** 卸载应用内挂载的分区。 */
+    data class UnmountVolume(val alias: String) : RootCommand(
+        listOf("su", "-c", unmountVolumeScript(alias)),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+        }
+    }
+
+    /** 清理进程重启前遗留的应用内挂载点。 */
+    object CleanupStaleVolumeMounts : RootCommand(
+        listOf(
+            "su",
+            "-c",
+            "for d in /data/local/tmp/caihong-mounts/*; do " +
+                "[ -e \"\$d\" ] || continue; " +
+                "umount \"\$d\" 2>/dev/null || umount -l \"\$d\" 2>/dev/null; " +
+                "rmdir \"\$d\" 2>/dev/null; done; echo OK",
+        ),
+    )
+
+    /** 列出绝对目录；输出 d|bytes|mtime|path，路径使用 shell 单引号保护。 */
+    data class ListDirectory(val path: String) : RootCommand(
+        listOf("su", "-c", listDirectoryScript(path)),
+    ) {
+        init {
+            requireCleanAbsolutePath(path)
+        }
+    }
+
+    /** 复制到 Android 用户存储；来源可位于只读挂载卷。 */
+    data class CopyPaths(val sources: List<String>, val destinationDir: String) : RootCommand(
+        listOf("su", "-c", copyScript(sources, destinationDir)),
+    ) {
+        init {
+            require(sources.isNotEmpty()) { "no copy source" }
+            sources.forEach(::requireCleanAbsolutePath)
+            requireCleanAbsolutePath(destinationDir)
+            requireWritableUserPath(destinationDir)
+        }
+    }
+
+    /** 在 Android 用户存储内移动文件。 */
+    data class MovePaths(val sources: List<String>, val destinationDir: String) : RootCommand(
+        listOf("su", "-c", moveScript(sources, destinationDir)),
+    ) {
+        init {
+            require(sources.isNotEmpty()) { "no move source" }
+            sources.forEach {
+                requireCleanAbsolutePath(it)
+                requireWritableUserPath(it)
+            }
+            requireCleanAbsolutePath(destinationDir)
+            requireWritableUserPath(destinationDir)
+        }
+    }
+
+    /** 删除 Android 用户存储内的项目；拒绝删除根目录或越出用户存储。 */
+    data class DeletePaths(val paths: List<String>) : RootCommand(
+        listOf("su", "-c", "rm -rf " + paths.joinToString(" ") { shQuote(it) }),
+    ) {
+        init {
+            require(paths.isNotEmpty()) { "no delete target" }
+            paths.forEach {
+                requireCleanAbsolutePath(it)
+                requireWritableUserPath(it)
+                require(it != USER_STORAGE_ROOT) { "refuse to delete user storage root" }
+            }
+        }
+    }
+
+    /** 在 Android 用户存储内重命名项目。 */
+    data class RenamePath(val from: String, val to: String) : RootCommand(
+        listOf("su", "-c", "mv " + shQuote(from) + " " + shQuote(to)),
+    ) {
+        init {
+            requireCleanAbsolutePath(from)
+            requireCleanAbsolutePath(to)
+            requireWritableUserPath(from)
+            requireWritableUserPath(to)
+            require(from != USER_STORAGE_ROOT && to != USER_STORAGE_ROOT) {
+                "refuse to rename user storage root"
+            }
+        }
+    }
+
+    /** 在 Android 用户存储内创建目录。 */
+    data class CreateDirectory(val path: String) : RootCommand(
+        listOf("su", "-c", "mkdir " + shQuote(path)),
+    ) {
+        init {
+            requireCleanAbsolutePath(path)
+            requireWritableUserPath(path)
+            require(path != USER_STORAGE_ROOT) { "user storage root already exists" }
+        }
+    }
+
     /**
      * 在 root 域内一次读取全部 by-name 目标的大小。App 域通常无法读
      * /sys/class/block/<target>/size，因此不能在解析 stdout 后再由 App 补读。
      * 输出为每行 `<target>\t<bytes>`；同一 target 只输出一次。
+     * Android mksh 的整数算术是 32 位，必须先走 blockdev，避免 >2GiB 分区溢出。
      */
     object ReadBlockSizes : RootCommand(
         listOf(
@@ -49,9 +167,11 @@ sealed class RootCommand(val argv: List<String>) {
                 "[ -n \"\$b\" ] || continue; " +
                 "case \"\$seen\" in *\"|\$b|\"*) continue;; esac; " +
                 "seen=\"\${seen}\${b}|\"; " +
+                "n=\$(blockdev --getsize64 \"\$t\" 2>/dev/null); " +
+                "if [ -z \"\$n\" ] || [ \"\$n\" -le 0 ] 2>/dev/null; then " +
                 "s=\$(cat \"/sys/class/block/\$b/size\" 2>/dev/null); " +
-                "if [ -n \"\$s\" ] && [ \"\$s\" -gt 0 ] 2>/dev/null; then n=\$((s*512)); " +
-                "else n=\$(blockdev --getsize64 \"\$t\" 2>/dev/null); fi; " +
+                "if [ -n \"\$s\" ] && [ \"\$s\" -gt 0 ] 2>/dev/null; then " +
+                "n=\$(printf '%s' \"\$s\" | awk '{printf \"%.0f\", \$1*512}'); fi; fi; " +
                 "[ -n \"\$n\" ] && printf '%s\t%s\n' \"\$b\" \"\$n\"; done",
         ),
     )
@@ -97,6 +217,84 @@ sealed class RootCommand(val argv: List<String>) {
         val BY_NAME_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
     }
 }
+
+private const val USER_STORAGE_ROOT = "/storage/emulated/0"
+private const val VOLUME_MOUNT_ROOT = "/data/local/tmp/caihong-mounts"
+private val MOUNT_FS_TYPES = setOf("vfat", "ntfs", "ext4", "exfat")
+
+private fun volumeMountPoint(alias: String): String = "$VOLUME_MOUNT_ROOT/$alias"
+
+private fun shQuote(value: String): String =
+    "'" + value.replace("'", "'\\''") + "'"
+
+private fun requireCleanAbsolutePath(path: String) {
+    require(path.startsWith("/")) { "path must be absolute: $path" }
+    require('\u0000' !in path) { "path contains NUL" }
+    require(path.length <= 4096) { "path too long" }
+    require(path.split('/').none { it == ".." || it == "." }) {
+        "path must not contain dot segments: $path"
+    }
+}
+
+private fun requireWritableUserPath(path: String) {
+    require(path == USER_STORAGE_ROOT || path.startsWith("$USER_STORAGE_ROOT/")) {
+        "writes are limited to $USER_STORAGE_ROOT: $path"
+    }
+}
+
+private fun discoverVolumesScript(aliases: List<String>): String {
+    // mksh arithmetic is 32-bit on Android; blockdev returns the full 64-bit byte count.
+    val aliasList = aliases.joinToString(" ") { shQuote(it) }
+    return "for a in $aliasList; do " +
+        "f=\"/dev/block/by-name/\$a\"; [ -e \"\$f\" ] || continue; " +
+        "t=\$(readlink -f \"\$f\" 2>/dev/null || readlink \"\$f\" 2>/dev/null); b=\${t##*/}; " +
+        "n=\$(blockdev --getsize64 \"\$t\" 2>/dev/null); " +
+        "if [ -z \"\$n\" ] || [ \"\$n\" -le 0 ] 2>/dev/null; then " +
+        "s=\$(cat \"/sys/class/block/\$b/size\" 2>/dev/null); " +
+        "if [ -n \"\$s\" ] && [ \"\$s\" -gt 0 ] 2>/dev/null; then " +
+        "n=\$(printf '%s' \"\$s\" | awk '{printf \"%.0f\", \$1*512}'); fi; fi; " +
+        "ty=\$(blkid -s TYPE -o value \"\$f\" 2>/dev/null); " +
+        "printf '%s|%s|%s|%s\\n' \"\$a\" \"\$b\" \"\$n\" \"\$ty\"; done"
+}
+
+private fun mountVolumeScript(alias: String, fsType: String): String {
+    val fs = fsType.lowercase()
+    val device = "/dev/block/by-name/$alias"
+    val mountPoint = volumeMountPoint(alias)
+    val command = when (fs) {
+        "vfat", "exfat" -> "mount -t ${shQuote(fs)} -o ro ${shQuote(device)} \"\$d\""
+        "ntfs" -> "ntfs-3g -o ro ${shQuote(device)} \"\$d\""
+        "ext4" -> "mount -t ext4 -o ro,noload ${shQuote(device)} \"\$d\""
+        else -> "exit 2"
+    }
+    return "d=${shQuote(mountPoint)}; mkdir -p \"\$d\" || exit 1; " +
+        "umount \"\$d\" 2>/dev/null; " +
+        "$command; rc=\$?; " +
+        "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; exit \$rc; fi; " +
+        "grep -q \" \$d \" /proc/mounts || { " +
+        "umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; exit 3; }; echo OK"
+}
+
+private fun unmountVolumeScript(alias: String): String {
+    val mountPoint = volumeMountPoint(alias)
+    return "d=${shQuote(mountPoint)}; " +
+        "umount \"\$d\" 2>/dev/null || umount -l \"\$d\" 2>/dev/null; rc=\$?; " +
+        "rmdir \"\$d\" 2>/dev/null; exit \$rc"
+}
+
+private fun listDirectoryScript(path: String): String =
+    "find -L ${shQuote(path)} -mindepth 1 -maxdepth 1 -print0 2>/dev/null | " +
+        "while IFS= read -r -d '' p; do " +
+        "if [ -d \"\$p\" ]; then k=d; else k=f; fi; " +
+        "s=\$(stat -c %s \"\$p\" 2>/dev/null); m=\$(stat -c %Y \"\$p\" 2>/dev/null); " +
+        "[ -n \"\$s\" ] || s=0; [ -n \"\$m\" ] || m=0; " +
+        "printf '%s|%s|%s|%s\\n' \"\$k\" \"\$s\" \"\$m\" \"\$p\"; done"
+
+private fun copyScript(sources: List<String>, destinationDir: String): String =
+    "cp -a " + (sources + destinationDir).joinToString(" ") { shQuote(it) }
+
+private fun moveScript(sources: List<String>, destinationDir: String): String =
+    "mv " + (sources + destinationDir).joinToString(" ") { shQuote(it) }
 
 sealed class RootResult {
     /** 退出码 0：stdout 全量。 */
