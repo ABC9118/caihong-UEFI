@@ -1,11 +1,10 @@
 package com.caihong.flashshell.ui.partition
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.MediaStore
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -66,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
+import com.caihong.flashshell.data.HomeBandMath
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.PartRole
@@ -182,7 +182,7 @@ private fun PartitionWorkspace(
     val workspaceHeight = 620.dp
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         PartitionRailPanel(
             reading = reading,
@@ -253,12 +253,12 @@ private fun PartitionRailPanel(
                             stringResource(
                                 R.string.partition_byname_meta,
                                 reading.alignedRows.size,
-                                PartitionMath.formatGiB(reading.diskTotalBytes),
+                                PartitionMath.formatPartitionSize(reading.diskTotalBytes),
                             )
                         } else {
                             stringResource(
                                 R.string.partition_rail_meta,
-                                PartitionMath.formatGiB(reading.disks.sumOf { it.totalBytes }),
+                                PartitionMath.formatPartitionSize(reading.disks.sumOf { it.totalBytes }),
                                 reading.alignedRows.size,
                             )
                         },
@@ -338,10 +338,10 @@ private fun PartitionRail(
     val freeColor = colors.content.copy(alpha = 0.10f)
     val gridColor = colors.content.copy(alpha = 0.055f)
     val byName = reading.channel == LivePartitionSource.PartitionSource.ByName
-    val totalSectors = if (byName) {
-        reading.segments.size.coerceAtLeast(1).toLong()
-    } else {
-        (reading.diskTotalBytes / PartitionFixture.SECTOR_BYTES).coerceAtLeast(1L)
+    val fractions = remember(reading.segments) {
+        HomeBandMath.displayFractions(
+            reading.segments.map { (it.endSector - it.startSector + 1L).coerceAtLeast(0L) },
+        )
     }
 
     Canvas(
@@ -365,11 +365,12 @@ private fun PartitionRail(
         val trackHeight = size.height * 0.46f
         val gap = if (byName) 0.55.dp.toPx() else 1.2.dp.toPx()
 
+        var fractionCursor = 0f
         reading.segments.forEachIndexed { index, segment ->
-            val fractionStart = segment.startSector.toFloat() / totalSectors.toFloat()
-            val fractionEnd = (segment.endSector + 1L).toFloat() / totalSectors.toFloat()
-            val rawLeft = trackLeft + trackWidth * fractionStart.coerceIn(0f, 1f)
-            val rawRight = trackLeft + trackWidth * fractionEnd.coerceIn(0f, 1f)
+            val fraction = fractions.getOrElse(index) { 0f }
+            val rawLeft = trackLeft + trackWidth * fractionCursor
+            fractionCursor += fraction
+            val rawRight = trackLeft + trackWidth * fractionCursor
             val left = rawLeft + if (index == 0) 0f else gap / 2f
             val right = rawRight - if (index == reading.segments.lastIndex) 0f else gap / 2f
             val width = max(right - left, 1f)
@@ -781,7 +782,7 @@ private fun PartitionDetailCard(
                     )
                     GlassReadoutRow(
                         "精确大小",
-                        if (row.sizeBytes > 0L) "${row.sizeBytes} B" else "—",
+                        if (row.sizeBytes > 0L) PartitionMath.formatPartitionSize(row.sizeBytes) else "—",
                         colors,
                     )
                     if (!byName) {
@@ -889,35 +890,21 @@ private fun rememberPartitionBackupController(): PartitionBackupController {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<PartitionBackupState>(PartitionBackupState.Idle) }
-    var pendingAlias by remember { mutableStateOf<String?>(null) }
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(PartitionBackupNaming.MIME),
-    ) { uri ->
-        val alias = pendingAlias
-        pendingAlias = null
-        if (uri != null && alias != null) {
+    return PartitionBackupController(state) { row ->
+        val alias = row.byName ?: row.name
+        if (state !is PartitionBackupState.Running) {
             state = PartitionBackupState.Running(alias)
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    val backup = backupPartition(context, uri, alias)
-                    if (backup is RootResult.Ok) {
-                        ensureImgFileName(context, uri, alias)
-                    }
-                    backup
+                    backupToDownloads(context, alias)
                 }
-                if (result is RootResult.Ok) {
-                    state = PartitionBackupState.Done(alias)
+                state = if (result is RootResult.Ok) {
+                    PartitionBackupState.Done(alias)
                 } else {
-                    runCatching { context.contentResolver.delete(uri, null, null) }
-                    state = PartitionBackupState.Failed(alias)
+                    PartitionBackupState.Failed(alias)
                 }
             }
         }
-    }
-    return PartitionBackupController(state) { row ->
-        val alias = row.byName ?: row.name
-        pendingAlias = alias
-        launcher.launch(PartitionBackupNaming.suggestedName(alias))
     }
 }
 
@@ -935,25 +922,77 @@ private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching 
     }
 }.getOrNull()
 
-private fun renameDocument(context: Context, uri: Uri, displayName: String): Uri? =
-    runCatching {
-        DocumentsContract.renameDocument(context.contentResolver, uri, displayName)
-    }.getOrNull()
-
 /**
- * 某些 SAF 内容提供器会无视建议名，按 MIME 自动补扩展名。备份完成后读取实际显示名：
- * 不是 `<别名>.img` 就回写重命名；若提供器仍坚持补自己的后缀，再试一次不带后缀的
- * `<别名>`，让它按 `application/x-raw-disk-image` 映射补成 `.img`。
+ * 直接在 MediaStore.Downloads 创建完整 `<别名>.img` 名称，避免 SAF 按 MIME 猜成
+ * `.image`。条目写入期间保持 IS_PENDING，失败时删除，不留下半成品或错误扩展名。
  */
-private fun ensureImgFileName(context: Context, uri: Uri, alias: String) {
-    val actual = queryDisplayName(context, uri)
-    if (!PartitionBackupNaming.needsRename(actual, alias)) return
-    val renamed = renameDocument(context, uri, PartitionBackupNaming.desiredName(alias)) ?: uri
-    if (PartitionBackupNaming.hasImgSuffix(queryDisplayName(context, renamed).orEmpty())) return
-    val retried = renameDocument(context, renamed, alias) ?: renamed
-    // 最后再读一次仅用于确保重命名动作已提交；无法改名时保留备份文件，不删除用户数据。
-    queryDisplayName(context, retried)
+private fun backupToDownloads(context: Context, alias: String): RootResult {
+    val resolver = context.contentResolver
+    val existing = existingBackupNames(context)
+    val desired = PartitionBackupNaming.uniqueDisplayName(alias, existing)
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, desired)
+        put(MediaStore.MediaColumns.MIME_TYPE, PartitionBackupNaming.MIME)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, PartitionBackupNaming.RELATIVE_PATH)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = runCatching {
+        resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+    }.getOrNull() ?: return RootResult.Failed("cannot create MediaStore backup entry")
+
+    val insertedName = queryDisplayName(context, uri).orEmpty()
+    if (!PartitionBackupNaming.hasImgSuffix(insertedName)) {
+        runCatching {
+            resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, desired) },
+                null,
+                null,
+            )
+        }
+    }
+    if (!PartitionBackupNaming.hasImgSuffix(queryDisplayName(context, uri).orEmpty())) {
+        runCatching { resolver.delete(uri, null, null) }
+        return RootResult.Failed("backup provider did not preserve .img suffix")
+    }
+
+    val backup = backupPartition(context, uri, alias)
+    if (backup !is RootResult.Ok) {
+        runCatching { resolver.delete(uri, null, null) }
+        return backup
+    }
+    val published = runCatching {
+        resolver.update(
+            uri,
+            ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+            null,
+            null,
+        )
+    }.getOrDefault(0)
+    val finalName = queryDisplayName(context, uri).orEmpty()
+    if (published <= 0 || !PartitionBackupNaming.hasImgSuffix(finalName)) {
+        runCatching { resolver.delete(uri, null, null) }
+        return RootResult.Failed("backup completion did not preserve .img suffix")
+    }
+    return backup
 }
+
+private fun existingBackupNames(context: Context): Set<String> = runCatching {
+    context.contentResolver.query(
+        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+        arrayOf(PartitionBackupNaming.RELATIVE_PATH),
+        null,
+    )?.use { cursor ->
+        val column = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+        buildSet {
+            while (cursor.moveToNext()) {
+                if (column >= 0) cursor.getString(column)?.let(::add)
+            }
+        }
+    }.orEmpty()
+}.getOrDefault(emptySet())
 
 private fun backupPartition(context: Context, uri: Uri, alias: String): RootResult {
     val output = runCatching { context.contentResolver.openOutputStream(uri, "w") }
@@ -1096,7 +1135,7 @@ private fun PartitionCompactRow(
                 )
             }
             Text(
-                text = PartitionMath.formatSize(row.sizeBytes),
+                text = if (row.sizeBytes > 0L) PartitionMath.formatSize(row.sizeBytes) else "—",
                 style = GlasmioTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     fontFeatureSettings = "tnum",

@@ -67,7 +67,7 @@ fun UnifiedSearchDialog(
     var partitions by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(Unit) {
         partitions = withContext(Dispatchers.IO) {
-            runCatching { LivePartitionSource.readByNameEntries().map { it.alias } }
+            runCatching { LivePartitionSource.readByNameAliases() }
                 .getOrDefault(emptyList())
         }
     }

@@ -147,18 +147,18 @@ fun FlashWizardScreen(
                             GlasmioCardTitle(stringResource(R.string.step_prepare))
                             GlassReadoutRow(
                                 stringResource(R.string.label_windows_partition),
-                                "${PartitionMath.formatGiB(PartitionFixture.PARTITIONS.first { it.index == 17 }.sizeBytes)} · NTFS 4Kn",
+                                "${PartitionMath.formatPartitionSize(PartitionFixture.PARTITIONS.first { it.index == 17 }.sizeBytes)} · NTFS 4Kn",
                                 colors,
                             )
-                            GlassReadoutRow(stringResource(R.string.budget_keep), PartitionMath.formatGiB(0L), colors)
-                            GlassReadoutRow(stringResource(R.string.budget_esp), PartitionMath.formatGiB(PartitionMath.ESP_BYTES), colors)
-                            GlassReadoutRow(stringResource(R.string.budget_margin), PartitionMath.formatGiB(PartitionMath.MARGIN_BYTES), colors)
-                            GlassReadoutRow(stringResource(R.string.budget_windows), PartitionMath.formatGiB(budget.windowsBytes), colors)
+                            GlassReadoutRow(stringResource(R.string.budget_keep), PartitionMath.formatPartitionSize(0L), colors)
+                            GlassReadoutRow(stringResource(R.string.budget_esp), PartitionMath.formatPartitionSize(PartitionMath.ESP_BYTES), colors)
+                            GlassReadoutRow(stringResource(R.string.budget_margin), PartitionMath.formatPartitionSize(PartitionMath.MARGIN_BYTES), colors)
+                            GlassReadoutRow(stringResource(R.string.budget_windows), PartitionMath.formatPartitionSize(budget.windowsBytes), colors)
                             Text(
                                 text = if (budget.ok) {
                                     stringResource(R.string.budget_ok)
                                 } else {
-                                    stringResource(R.string.budget_short, PartitionMath.formatGiB(budget.shortageBytes))
+                                    stringResource(R.string.budget_short, PartitionMath.formatPartitionSize(budget.shortageBytes))
                                 },
                                 style = GlasmioTheme.typography.bodyLarge,
                                 color = if (budget.ok) colors.accent else colors.destructive,

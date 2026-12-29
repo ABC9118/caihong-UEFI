@@ -8,8 +8,9 @@ import org.junit.Test
 class PartitionBackupNamingTest {
 
     @Test
-    fun mime_isRawDiskImageWhichMapsToImg() {
-        assertEquals("application/x-raw-disk-image", PartitionBackupNaming.MIME)
+    fun mime_and_relative_path_do_not_let_provider_guess_image_suffix() {
+        assertEquals("application/octet-stream", PartitionBackupNaming.MIME)
+        assertEquals("Download/CaihongBackup/", PartitionBackupNaming.RELATIVE_PATH)
     }
 
     @Test
@@ -36,5 +37,27 @@ class PartitionBackupNamingTest {
         assertFalse(PartitionBackupNaming.hasImgSuffix("boot_a.image"))
         assertFalse(PartitionBackupNaming.hasImgSuffix("boot_a.bin"))
         assertFalse(PartitionBackupNaming.hasImgSuffix("boot_a.img.bin"))
+    }
+
+    @Test
+    fun uniqueDisplayName_keeps_img_suffix_on_collision() {
+        assertEquals(
+            "boot_a.img",
+            PartitionBackupNaming.uniqueDisplayName("boot_a", emptySet()),
+        )
+        assertEquals(
+            "boot_a (1).img",
+            PartitionBackupNaming.uniqueDisplayName(
+                "boot_a",
+                setOf("boot_a.img"),
+            ),
+        )
+        assertEquals(
+            "boot_a (2).img",
+            PartitionBackupNaming.uniqueDisplayName(
+                "boot_a",
+                setOf("BOOT_A.IMG", "boot_a (1).img"),
+            ),
+        )
     }
 }

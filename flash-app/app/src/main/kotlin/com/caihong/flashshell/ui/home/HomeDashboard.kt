@@ -72,37 +72,37 @@ internal fun HomeDashboard(reading: HomeReading) {
         val wide = maxWidth >= 700.dp
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(Modifier.fillMaxWidth()) {
                 if (wide) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(
                             modifier = Modifier.weight(0.38f),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             DeploymentStatusCard(
                                 reading = reading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 136.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 128.dp),
                             )
                             AndroidSystemCard(
                                 reading = reading,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 286.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 268.dp),
                             )
                         }
                         WindowsStorageCard(
                             reading = reading,
-                            modifier = Modifier.weight(0.62f).heightIn(min = 438.dp),
+                            modifier = Modifier.weight(0.62f).heightIn(min = 410.dp),
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        DeploymentStatusCard(reading, Modifier.fillMaxWidth().heightIn(min = 136.dp))
-                        AndroidSystemCard(reading, Modifier.fillMaxWidth().heightIn(min = 286.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        DeploymentStatusCard(reading, Modifier.fillMaxWidth().heightIn(min = 128.dp))
+                        AndroidSystemCard(reading, Modifier.fillMaxWidth().heightIn(min = 268.dp))
                         WindowsStorageCard(reading, Modifier.fillMaxWidth().heightIn(min = 380.dp))
                     }
                 }
@@ -119,7 +119,7 @@ private fun DeploymentStatusCard(
     reading: HomeReading,
     modifier: Modifier = Modifier,
 ) {
-    val detected = reading.windowsPartitionDetected
+    val detected = reading.windowsInstalled
     val fillStart by animateColorAsState(
         targetValue = if (detected) AtlasColors.StatusReadyStart else AtlasColors.StatusIdleStart,
         animationSpec = tween(280),
@@ -138,10 +138,14 @@ private fun DeploymentStatusCard(
     val status = stringResource(
         if (detected) R.string.status_installed else R.string.status_not_installed,
     )
-    val detail = stringResource(
-        if (detected) R.string.home_status_detected_detail else R.string.home_status_missing_detail,
-        PartitionMath.formatGiB(reading.windowsBytes),
-    )
+    val detail = if (reading.windowsPartitionDetected) {
+        stringResource(
+            R.string.home_status_detected_detail,
+            PartitionMath.formatPartitionSize(reading.windowsBytes),
+        )
+    } else {
+        stringResource(R.string.home_status_missing_detail)
+    }
 
     Box(
         modifier
@@ -473,7 +477,7 @@ private fun WindowsStorageCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = PartitionMath.formatGiB(reading.diskTotalBytes),
+                    text = PartitionMath.formatPartitionSize(reading.diskTotalBytes),
                     style = GlasmioTheme.typography.bodyMedium.copy(
                         fontFamily = FontFamily.Monospace,
                         fontFeatureSettings = "tnum",
@@ -500,8 +504,8 @@ private fun VolumeUsageRow(
 ) {
     val colors = LocalGlassColors.current
     val hasUsage = usedBytes != null && totalBytes > 0L
-    val totalText = PartitionMath.formatGiB(totalBytes)
-    val usedText = usedBytes?.let(PartitionMath::formatGiB)
+    val totalText = PartitionMath.formatPartitionSize(totalBytes)
+    val usedText = usedBytes?.let(PartitionMath::formatPartitionSize)
     val description = if (hasUsage) {
         stringResource(R.string.home_capacity_a11y, label, usedText.orEmpty(), totalText)
     } else {
@@ -573,7 +577,7 @@ private fun VolumeUsageRow(
 private fun PartitionAtlasCard(reading: HomeReading) {
     val colors = LocalGlassColors.current
     val segments = remember(reading.partitionSegments) {
-        reading.partitionSegments.filter { it.bytes > 0L && it.role != null }
+        reading.partitionSegments.filter { it.role != null }
     }
     val roles = remember(segments) {
         segments.mapNotNull { it.role }.distinct()
@@ -595,7 +599,7 @@ private fun PartitionAtlasCard(reading: HomeReading) {
                 Text(
                     text = stringResource(
                         R.string.home_partition_atlas_meta,
-                        PartitionMath.formatGiB(reading.diskTotalBytes),
+                        PartitionMath.formatPartitionSize(reading.diskTotalBytes),
                         reading.partitionCount,
                     ),
                     style = GlasmioTheme.typography.bodyMedium.copy(
@@ -631,7 +635,11 @@ private fun PartitionAtlasCard(reading: HomeReading) {
                 }
                 if (selectedSegment != null) {
                     Text(
-                        text = PartitionMath.formatGiB(selectedSegment.bytes),
+                        text = if (selectedSegment.bytes > 0L) {
+                            PartitionMath.formatPartitionSize(selectedSegment.bytes)
+                        } else {
+                            "—"
+                        },
                         style = GlasmioTheme.typography.titleMedium.copy(
                             fontFamily = FontFamily.Monospace,
                             fontFeatureSettings = "tnum",
@@ -683,7 +691,9 @@ private fun PartitionBand(
         if (index > 0) descriptionBuilder.append("，")
         descriptionBuilder.append(segment.label)
         descriptionBuilder.append(' ')
-        descriptionBuilder.append(PartitionMath.formatGiB(segment.bytes))
+        descriptionBuilder.append(
+            if (segment.bytes > 0L) PartitionMath.formatPartitionSize(segment.bytes) else "—",
+        )
     }
     val description = descriptionBuilder.toString()
     val shape = RoundedCornerShape(14.dp)

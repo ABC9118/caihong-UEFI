@@ -142,4 +142,60 @@ class LivePartitionSourceTest {
         assertEquals("FFFF", table.entries[1].code)
         assertEquals(49152L * 4096L, table.bytesOf(table.entries[1]))
     }
+
+    @Test
+    fun parse_block_sizes_reads_root_batch_output() {
+        val sizes = LivePartitionSource.parseBlockSizes(
+            """
+            sda	507510784000
+            sda17	161061273600
+            bad/target	123
+            sda18	not-a-number
+            sda19	0
+            """.trimIndent(),
+        )
+        assertEquals(
+            mapOf(
+                "sda" to 507510784000L,
+                "sda17" to 161061273600L,
+            ),
+            sizes,
+        )
+    }
+
+    @Test
+    fun build_snapshot_joins_sizes_gpt_type_geometry_and_ntfs() {
+        val table = LivePartitionSource.parseSgdiskPrint(
+            """
+            Disk /dev/block/sda: 100000 sectors, 390.6 GiB
+            Sector size (logical/physical): 4096/4096 bytes
+            First usable sector is 6, last usable sector is 99994
+            Total free space is 0 sectors (0 bytes)
+
+            Number  Start (sector)    End (sector)  Size       Code  Name
+              17            2048           99999   374.9 GiB  0700  windows
+            """.trimIndent(),
+            "sda",
+        )!!
+        val base = listOf(
+            LivePartitionSource.ByNameEntry("windows", "sda17", 0L),
+            LivePartitionSource.ByNameEntry("esp", "sda15", 0L),
+        )
+        val snapshot = LivePartitionSource.buildPartitionSnapshot(
+            base = base,
+            sizesByTarget = mapOf(
+                "sda17" to 150L * PartitionMath.GiB,
+                "sda15" to PartitionMath.GiB,
+            ),
+            tables = listOf(table),
+            ntfsTargets = setOf("sda17"),
+        )
+        val windows = snapshot.entries.first { it.alias == "windows" }
+        assertEquals(150L * PartitionMath.GiB, windows.sizeBytes)
+        assertEquals("0700", windows.typeCode)
+        assertEquals(2048L, windows.gptStartSector)
+        assertEquals(99999L, windows.gptEndSector)
+        assertEquals(4096L, windows.sectorBytes)
+        assertEquals("NTFS", windows.filesystem)
+    }
 }

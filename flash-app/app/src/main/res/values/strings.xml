@@ -96,7 +96,7 @@
     <string name="partition_live_failed">Live read failed</string>
     <string name="partition_live_sizes">Names, types, sizes and geometry are read live from GPT</string>
     <string name="partition_source_byname">BY-NAME</string>
-    <string name="partition_byname_sizes">Names and sizes come from /dev/block/by-name and sysfs</string>
+    <string name="partition_byname_sizes">Names and sizes come from by-name and root block-device reads</string>
     <string name="partition_retry">Retry live read</string>
     <string name="partition_diag">channel %1$s · proc rows %2$d · sysfs rows %3$d · by-name %4$s</string>
     <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>

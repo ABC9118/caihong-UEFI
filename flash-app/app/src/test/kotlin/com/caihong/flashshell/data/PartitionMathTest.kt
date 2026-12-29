@@ -52,4 +52,18 @@ class PartitionMathTest {
         assertEquals("1.0 GiB", PartitionMath.formatGiB(PartitionMath.GiB))
         assertEquals("—", PartitionMath.formatGiB(-1L))
     }
+
+    @Test
+    fun format_partition_size_uses_512mb_boundary() {
+        assertEquals("0 MB", PartitionMath.formatPartitionSize(0L))
+        assertEquals("1 MB", PartitionMath.formatPartitionSize(1L))
+        assertEquals("16 MB", PartitionMath.formatPartitionSize(16L * PartitionMath.MiB))
+        assertEquals("512 MB", PartitionMath.formatPartitionSize(512L * PartitionMath.MiB))
+        assertEquals(
+            "0.50 GB",
+            PartitionMath.formatPartitionSize(512L * PartitionMath.MiB + 1L),
+        )
+        assertEquals("1.00 GB", PartitionMath.formatPartitionSize(PartitionMath.GiB))
+        assertEquals("14.00 GB", PartitionMath.formatPartitionSize(14L * PartitionMath.GiB))
+    }
 }

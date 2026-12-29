@@ -1,5 +1,7 @@
 package com.caihong.flashshell.data
 
+import java.util.Locale
+
 /**
  * 布局数学纯函数（BOOT-REPAIR §5.1：v1 即带 JVM 单元测试）。
  *
@@ -37,14 +39,22 @@ object PartitionMath {
     /** 字节 → GiB 字符串（1 位小数；负数=口径错误调用方守卫）。 */
     fun formatGiB(bytes: Long): String = if (bytes < 0) "—" else "%.1f GiB".format(bytes / 1073741824.0)
 
-    /** 自动选择 KiB/MiB/GiB；小分区不再全部显示成 0.0 GiB。 */
-    fun formatSize(bytes: Long): String = when {
-        bytes < 0 -> "—"
-        bytes < 1024L -> "$bytes B"
-        bytes < MiB -> "%.1f KiB".format(bytes / 1024.0)
-        bytes < GiB -> "%.1f MiB".format(bytes / MiB.toDouble())
-        else -> "%.2f GiB".format(bytes / GiB.toDouble())
+    /**
+     * 分区容量统一口径：> 512MB 显示两位小数 GB；<= 512MB 显示整数 MB。
+     * 此处沿用 1024 进位（1GB=1024MB），因此 0.5GB 精确等于 512MB。
+     */
+    fun formatPartitionSize(bytes: Long): String {
+        if (bytes < 0L) return "—"
+        if (bytes == 0L) return "0 MB"
+        if (bytes > 512L * MiB) {
+            return String.format(Locale.ROOT, "%.2f GB", bytes / GiB.toDouble())
+        }
+        val mib = ((bytes + MiB / 2L) / MiB).coerceAtLeast(1L)
+        return "$mib MB"
     }
+
+    /** 兼容旧调用名；分区列表/详情均使用新的 512MB 分界口径。 */
+    fun formatSize(bytes: Long): String = formatPartitionSize(bytes)
 
     /** 1 MiB 上取整对齐（布局对齐纪律）。 */
     fun alignMiB(bytes: Long): Long = (bytes + MiB - 1) / MiB * MiB

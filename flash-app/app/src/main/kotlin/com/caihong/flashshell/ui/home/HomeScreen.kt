@@ -98,7 +98,7 @@ private fun HomeHeader(
     onRefresh: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

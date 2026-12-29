@@ -28,6 +28,10 @@ object HomeMath {
     /** gdisk Apple 系类型码（AF00 HFS+/AF01·AF02 RAID/AF03 标签/ABA1 boot）。 */
     private val MACOS_TYPE_CODES = setOf("AF00", "AF01", "AF02", "AF03", "ABA1")
 
+    /** Windows 基本数据、MSR 与 Windows Recovery 的标准 gdisk 类型码。 */
+    private val WINDOWS_DATA_TYPE_CODES = setOf("0700", "2700")
+    private const val WINDOWS_MSR_TYPE_CODE = "0C01"
+
     /** GPT 分区类型分组（色板/图例/donut 聚合维度）。 */
     enum class PartitionTypeGroup { Esp, Windows, Android, Other }
 
@@ -49,10 +53,12 @@ object HomeMath {
         val key = (byName ?: name).lowercase()
         val code = typeCode.uppercase()
         val kind = PartitionCatalog.meaning(name, listOfNotNull(byName), code).kind
+        val windowsDataCode = code in WINDOWS_DATA_TYPE_CODES &&
+            (kind == PartitionKind.Other || kind == PartitionKind.Windows)
         return when {
             code == "EF00" || key == "esp" -> PartitionTypeGroup.Esp
-            key == "windows" || key == "msr" || kind == PartitionKind.Windows ||
-                (code == "0700" && kind == PartitionKind.Other) ->
+            key == "windows" || key == "msr" || windowsDataCode ||
+                code == WINDOWS_MSR_TYPE_CODE || kind == PartitionKind.Windows ->
                 PartitionTypeGroup.Windows
             key == "super" || key == "userdata" || code == "A03A" ||
                 code.startsWith("A") ||
@@ -117,10 +123,12 @@ object HomeMath {
         val key = (byName ?: name).lowercase()
         val code = typeCode.uppercase()
         val kind = PartitionCatalog.meaning(name, listOfNotNull(byName), code).kind
+        val windowsDataCode = code in WINDOWS_DATA_TYPE_CODES &&
+            (kind == PartitionKind.Other || kind == PartitionKind.Windows)
         return when {
             code == "EF00" || key == "esp" -> PartRole.Esp
-            key == "windows" || key == "msr" || kind == PartitionKind.Windows ||
-                (code == "0700" && kind == PartitionKind.Other) ->
+            key == "windows" || key == "msr" || windowsDataCode ||
+                code == WINDOWS_MSR_TYPE_CODE || kind == PartitionKind.Windows ->
                 PartRole.Windows
             key == "super" -> PartRole.Super
             key == "userdata" -> PartRole.Userdata
@@ -158,7 +166,7 @@ object HomeMath {
      * 与 roleDonutSegments 的角色聚合不同，这个函数保留每个分区的独立色段与标识。
      */
     fun partitionSegments(rows: List<PartitionRow>): List<DonutSegment> =
-        rows.filter { it.sizeBytes > 0L }
+        rows.distinctBy { it.physicalTarget }
             .map { row ->
                 val role = partRole(row.byName, row.name, row.typeCode)
                 DonutSegment(
@@ -176,6 +184,28 @@ object HomeMath {
                     { it.key.orEmpty() },
                 ),
             )
+
+    fun isEspPartition(row: PartitionRow): Boolean =
+        row.typeCode.equals("EF00", ignoreCase = true) || hasAlias(row, "esp")
+
+    /** 可承载 Windows 系统/恢复数据的容量；MSR 与 ESP 不计入该容量。 */
+    fun isWindowsDataPartition(row: PartitionRow): Boolean {
+        val code = row.typeCode.uppercase()
+        if (isEspPartition(row) || hasAlias(row, "msr") || code == WINDOWS_MSR_TYPE_CODE) return false
+        val kind = PartitionCatalog.meaning(row.name, row.aliases, code).kind
+        return hasAlias(row, "windows") ||
+            (code in WINDOWS_DATA_TYPE_CODES &&
+                (kind == PartitionKind.Other || kind == PartitionKind.Windows)) ||
+            kind == PartitionKind.Windows
+    }
+
+    fun isNtfsVerified(row: PartitionRow): Boolean =
+        row.filesystem.equals("NTFS", ignoreCase = true)
+
+    private fun hasAlias(row: PartitionRow, alias: String): Boolean =
+        sequenceOf(row.byName, row.name).plus(row.aliases.asSequence())
+            .filterNotNull()
+            .any { it.equals(alias, ignoreCase = true) }
 
     fun roleLabel(role: PartRole): String = when (role) {
         PartRole.AndroidSmall -> "Android 小分区"

@@ -19,6 +19,8 @@ data class PartitionRow(
     val partitionNumber: Int = index,
     val aliases: List<String> = listOfNotNull(byName),
     val idOverride: String? = null,
+    val physicalTarget: String = "$disk$partitionNumber",
+    val filesystem: String? = null,
 ) {
     /** 跨磁盘唯一标识；不同 GPT 表的同名序号不再冲突。 */
     val id: String get() = idOverride ?: "$disk$partitionNumber"

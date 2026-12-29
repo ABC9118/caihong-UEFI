@@ -104,21 +104,25 @@ object PartitionGroups {
     }
 
     /**
-     * by-name 目录轨：每个别名占一个等宽色段，顺序与目录读取顺序一致。
-     *
-     * 这里不再按底层 target 合并，也不使用整盘容量做大段比例，否则 `sda..sdf`
-     * 六个整盘节点会把其余 130 多个真实分区别名压成看不见的灰线。等宽刻度表达
-     * 的是「目录里有哪些节点」，分区页列表与首页构成条共用同一批 PartitionRow。
+     * by-name 总览轨：调用方传入去重后的物理分区，起止单位直接使用真实字节数。
+     * 大小未知的行只占一个内部单位，再由 UI 的最小区段宽度保底，不能伪造容量。
      */
     fun byNameSegments(rows: List<PartitionRow>): List<LineSegment> =
-        rows.mapIndexed { index, row ->
-            LineSegment(
-                startSector = index.toLong(),
-                endSector = index.toLong(),
-                group = HomeMath.typeGroup(row.byName, row.name, row.typeCode),
-                partitionIndex = row.index,
-                role = HomeMath.partRole(row.byName, row.name, row.typeCode),
-            )
+        buildList {
+            var cursor = 0L
+            rows.forEach { row ->
+                val weight = row.sizeBytes.coerceAtLeast(0L).coerceAtLeast(1L)
+                add(
+                    LineSegment(
+                        startSector = cursor,
+                        endSector = cursor + weight - 1L,
+                        group = HomeMath.typeGroup(row.byName, row.name, row.typeCode),
+                        partitionIndex = row.index,
+                        role = HomeMath.partRole(row.byName, row.name, row.typeCode),
+                    ),
+                )
+                cursor += weight
+            }
         }
 
     private fun cursor(segments: List<LineSegment>, firstUsable: Long): Long =

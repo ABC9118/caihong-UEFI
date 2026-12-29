@@ -64,6 +64,7 @@ data class HomeReading(
     val espUsedBytes: Long?,
     val windowsUsedBytes: Long?,
     val windowsPartitionDetected: Boolean,
+    val windowsInstalled: Boolean,
     val linuxPartitionDetected: Boolean,
     val macosPartitionDetected: Boolean,
     val channel: LivePartitionSource.PartitionSource,
@@ -87,7 +88,8 @@ private fun assembleHomeReading(context: Context): HomeReading {
     val batteryPercent = battery
         ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         ?.takeIf { it in 0..100 }
-    val byNameEntries = LivePartitionSource.readByNameEntries()
+    val snapshot = LivePartitionSource.readPartitionSnapshot()
+    val byNameEntries = snapshot.entries
     val byNameAvailable = byNameEntries.isNotEmpty()
     val allByNameRows = if (byNameAvailable) PartitionByName.rows(byNameEntries) else emptyList()
     val (liveRows, fallbackChannel) = if (byNameAvailable) {
@@ -112,20 +114,15 @@ private fun assembleHomeReading(context: Context): HomeReading {
         PartitionFixture.TOTAL_BYTES
     }
     val allocated = diskTotal - tailFree
-    val roleSums = mutableMapOf<PartRole, Long>()
-    partitionRows.forEach { row ->
-        val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
-        roleSums[role] = (roleSums[role] ?: 0L) + row.sizeBytes
-    }
-    fun detected(role: PartRole): Boolean = (roleSums[role] ?: 0L) > 0L
-    val espRow = partitionRows.firstOrNull {
-        it.byName.equals("esp", ignoreCase = true) || it.name.equals("esp", ignoreCase = true)
-    }
-    val windowsRow = partitionRows.firstOrNull {
-        it.byName.equals("windows", ignoreCase = true) ||
-            it.name.equals("windows", ignoreCase = true) ||
-            it.typeCode.equals("0700", ignoreCase = true)
-    }
+    fun detected(role: PartRole): Boolean =
+        partitionRows.any { HomeMath.partRole(it.byName, it.name, it.typeCode) == role }
+    val physicalRows = partitionRows.distinctBy { it.physicalTarget }
+    val espRows = physicalRows.filter(HomeMath::isEspPartition)
+    val windowsRows = physicalRows.filter(HomeMath::isWindowsDataPartition)
+    val espBytes = espRows.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    val windowsBytes = windowsRows.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    val windowsInstalled = espRows.isNotEmpty() &&
+        windowsRows.any(HomeMath::isNtfsVerified)
     return HomeReading(
         model = rootOemModel() ?: BuildPropSource.oemModel(),
         systemVersion = BuildPropSource.systemVersionId(),
@@ -148,11 +145,12 @@ private fun assembleHomeReading(context: Context): HomeReading {
         tailFreeBytes = tailFree,
         roleSegments = HomeMath.roleDonutSegments(partitionRows),
         partitionSegments = HomeMath.partitionSegments(partitionRows),
-        espBytes = espRow?.sizeBytes ?: 0L,
-        windowsBytes = windowsRow?.sizeBytes ?: 0L,
+        espBytes = espBytes,
+        windowsBytes = windowsBytes,
         espUsedBytes = null,
         windowsUsedBytes = null,
-        windowsPartitionDetected = windowsRow != null,
+        windowsPartitionDetected = windowsRows.isNotEmpty(),
+        windowsInstalled = windowsInstalled,
         linuxPartitionDetected = detected(PartRole.Linux),
         macosPartitionDetected = detected(PartRole.Macos),
         channel = if (byNameAvailable) {
@@ -160,7 +158,7 @@ private fun assembleHomeReading(context: Context): HomeReading {
         } else {
             fallbackChannel
         },
-        diag = LivePartitionSource.diagnose(),
+        diag = LivePartitionSource.diagnose(snapshot),
     )
 }
 

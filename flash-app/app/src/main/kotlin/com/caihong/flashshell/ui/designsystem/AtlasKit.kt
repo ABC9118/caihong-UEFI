@@ -206,7 +206,7 @@ fun AtlasPageHeader(
     val wide = LocalConfiguration.current.screenWidthDp >= 720
     if (wide) {
         Row(
-            modifier = modifier.fillMaxWidth().padding(top = 8.dp, bottom = 18.dp),
+            modifier = modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AtlasTitleBlock(title, subtitle, colors, Modifier.weight(1f))
@@ -217,7 +217,7 @@ fun AtlasPageHeader(
             }
         }
     } else {
-        Column(modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)) {
+        Column(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)) {
             AtlasTitleBlock(title, subtitle, colors, Modifier.fillMaxWidth())
             val headerActions = actions
             if (headerActions != null) {

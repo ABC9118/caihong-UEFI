@@ -1,6 +1,7 @@
 package com.caihong.flashshell.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeMathTest {
@@ -18,6 +19,8 @@ class HomeMathTest {
         assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("windows", "windows", "0700"))
         assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("msr", "msr", "FFFF"))
         assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("x", "x", "0700"))
+        assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("x", "x", "0C01"))
+        assertEquals(HomeMath.PartitionTypeGroup.Windows, HomeMath.typeGroup("x", "x", "2700"))
     }
 
     @Test
@@ -168,5 +171,60 @@ class HomeMathTest {
             segments.map { it.role },
         )
         assertEquals(segments.size, segments.map { it.key }.distinct().size)
+    }
+
+    @Test
+    fun partitionSegments_dedupePhysicalTargetsAndKeepUnknownSize() {
+        val windows = row(
+            17,
+            "windows",
+            100L * PartitionMath.GiB,
+            "0700",
+            "windows",
+        ).copy(physicalTarget = "sda17", filesystem = "NTFS")
+        val alias = windows.copy(
+            index = 18,
+            name = "windows_bak",
+            byName = "windows_bak",
+            idOverride = "windows_bak",
+        )
+        val unknown = row(19, "mystery", 0L, "", "mystery").copy(
+            physicalTarget = "sda19",
+        )
+
+        val segments = HomeMath.partitionSegments(listOf(alias, windows, unknown))
+
+        assertEquals(listOf("windows_bak", "mystery"), segments.map { it.label })
+        assertEquals(2, segments.size)
+        assertTrue(HomeMath.isWindowsDataPartition(windows))
+        assertTrue(HomeMath.isNtfsVerified(windows))
+    }
+
+    @Test
+    fun windows_detection_excludes_esp_and_msr_even_when_alias_is_not_primary() {
+        val esp = PartitionRow(
+            15,
+            "a_esp_alias",
+            PartitionMath.GiB,
+            "FFFF",
+            "a_esp_alias",
+            null,
+            aliases = listOf("a_esp_alias", "esp"),
+            physicalTarget = "sda15",
+        )
+        val msr = PartitionRow(
+            16,
+            "a_msr_alias",
+            16L * PartitionMath.MiB,
+            "FFFF",
+            "a_msr_alias",
+            null,
+            aliases = listOf("a_msr_alias", "msr"),
+            physicalTarget = "sda16",
+        )
+
+        assertTrue(HomeMath.isEspPartition(esp))
+        assertTrue(!HomeMath.isWindowsDataPartition(esp))
+        assertTrue(!HomeMath.isWindowsDataPartition(msr))
     }
 }

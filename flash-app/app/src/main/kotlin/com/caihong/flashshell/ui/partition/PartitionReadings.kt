@@ -58,8 +58,9 @@ fun rememberPartitionReading(refreshKey: Int = 0): PartitionReading? {
 }
 
 fun assemblePartitionReading(): PartitionReading {
-    val byNameEntries = LivePartitionSource.readByNameEntries()
-    if (byNameEntries.isNotEmpty()) return assembleByNameReading(byNameEntries)
+    val snapshot = LivePartitionSource.readPartitionSnapshot()
+    val byNameEntries = snapshot.entries
+    if (byNameEntries.isNotEmpty()) return assembleByNameReading(snapshot)
 
     val rows = PartitionFixture.PARTITIONS
     val total = PartitionFixture.TOTAL_BYTES
@@ -90,7 +91,7 @@ fun assemblePartitionReading(): PartitionReading {
         tailFreeBytes = tail,
         segments = fallbackDisk.segments,
         channel = LivePartitionSource.PartitionSource.Fixture,
-        diag = LivePartitionSource.diagnose(tables = emptyList()),
+        diag = LivePartitionSource.diagnose(byName = null, tables = emptyList()),
         disks = listOf(fallbackDisk),
     )
 }
@@ -100,31 +101,18 @@ fun byNameRows(entries: List<LivePartitionSource.ByNameEntry>): List<PartitionRo
     PartitionByName.rows(entries)
 
 private fun assembleByNameReading(
-    entries: List<LivePartitionSource.ByNameEntry>,
+    snapshot: LivePartitionSource.PartitionSnapshot,
 ): PartitionReading {
+    val entries = snapshot.entries
     val rows = byNameRows(entries)
-    val aliasesByTarget = entries.groupBy({ it.target }, { it.alias })
-    val physicalRows = entries
-        .distinctBy { it.target }
-        .mapIndexed { index, entry ->
-            val (disk, partitionNumber) = targetLocation(entry.target, index + 1)
-            PartitionRow(
-                index = index + 1,
-                name = aliasesByTarget[entry.target]?.firstOrNull() ?: entry.alias,
-                sizeBytes = entry.sizeBytes.takeIf { it > 0L } ?: 1L,
-                typeCode = "",
-                byName = entry.alias,
-                note = null,
-                disk = disk,
-                partitionNumber = partitionNumber,
-                aliases = aliasesByTarget[entry.target].orEmpty(),
-                idOverride = entry.target,
-            )
-        }
+    val visualRows = PartitionByName.partitionRows(entries)
+        .distinctBy { it.physicalTarget }
     val totalBytes = PartitionByName.primaryDiskBytes(entries)
     val totalSectors = (totalBytes / PartitionFixture.SECTOR_BYTES).coerceAtLeast(1L)
-    // 轨道直接消费完整 by-name 行列表：每个别名一段，不再先按 target 合并。
-    val segments = PartitionGroups.byNameSegments(rows)
+    // 列表保留 144 个别名；总览按物理 target 去重，并用真实字节数作为段宽。
+    val segments = PartitionGroups.byNameSegments(visualRows)
+    val gptSummary = snapshot.tables.firstOrNull { it.diskName == "sda" }
+        ?: snapshot.tables.firstOrNull()
     val disk = DiskPartitionReading(
         diskName = "by-name",
         totalBytes = totalBytes,
@@ -133,36 +121,20 @@ private fun assembleByNameReading(
         lastUsableSector = totalSectors,
         tailFreeBytes = 0L,
         rows = rows,
-        gpt = null,
+        gpt = gptSummary,
         segments = segments,
     )
     return PartitionReading(
         alignedRows = rows,
         groups = PartitionGroups.groupRows(rows),
-        gptSummary = null,
-        gptFromRoot = false,
+        gptSummary = gptSummary,
+        gptFromRoot = gptSummary != null,
         diskTotalBytes = totalBytes,
-        allocatedBytes = totalBytes,
+        allocatedBytes = PartitionByName.physicalBytes(entries),
         tailFreeBytes = 0L,
         segments = segments,
         channel = LivePartitionSource.PartitionSource.ByName,
-        diag = LivePartitionSource.LiveDiagnostic(
-            procRows = 0,
-            sysfsRows = rows.count { it.sizeBytes > 0L },
-            byNameOk = true,
-            blockDevices = physicalRows.map { it.disk }.distinct().size,
-            byNameNodes = rows.size,
-        ),
+        diag = LivePartitionSource.diagnose(snapshot),
         disks = listOf(disk),
     )
-}
-
-private fun targetLocation(target: String, fallbackNumber: Int): Pair<String, Int> {
-    val match = Regex("^(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)(p?)(\\d+)$")
-        .matchEntire(target)
-    return if (match == null) {
-        target to fallbackNumber
-    } else {
-        match.groupValues[1] to match.groupValues[3].toInt()
-    }
 }

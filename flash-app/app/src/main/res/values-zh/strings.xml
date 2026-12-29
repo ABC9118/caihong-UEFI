@@ -96,7 +96,7 @@
     <string name="partition_live_failed">现场读取失败</string>
     <string name="partition_live_sizes">名称、类型、尺寸与扇区来自实时 GPT</string>
     <string name="partition_source_byname">BY-NAME</string>
-    <string name="partition_byname_sizes">名称与大小来自 /dev/block/by-name 和 sysfs</string>
+    <string name="partition_byname_sizes">名称与大小来自 by-name 与 Root 块设备读数</string>
     <string name="partition_retry">重试现场读取</string>
     <string name="partition_diag">通道 %1$s · proc 读 %2$d 行 · sysfs 读 %3$d 行 · by-name %4$s</string>
     <string name="byname_degraded">by-name 枚举需 root（管理模式探针）。</string>

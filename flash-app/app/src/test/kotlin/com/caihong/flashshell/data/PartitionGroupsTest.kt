@@ -185,27 +185,25 @@ class PartitionGroupsTest {
     }
 
     @Test
-    fun byNameSegments_keepsAllNodesAsDistinctTracks() {
-        val rows = (1..144).map { index ->
-            PartitionRow(
-                index = index,
-                name = if (index <= 6) "sd${'a' + index - 1}" else "node_$index",
-                sizeBytes = if (index <= 6) 400L * PartitionMath.GiB else index.toLong() * 4096L,
-                typeCode = "",
-                byName = if (index <= 6) "sd${'a' + index - 1}" else "node_$index",
-                note = null,
-                idOverride = if (index <= 6) "sd${'a' + index - 1}" else "node_$index",
-            )
-        }
+    fun byNameSegments_useRealBytesAndKeepUnknownVisible() {
+        val rows = listOf(
+            PartitionRow(1, "esp", PartitionMath.GiB, "EF00", "esp", null),
+            PartitionRow(2, "windows", 150L * PartitionMath.GiB, "0700", "windows", null),
+            PartitionRow(3, "userdata", 300L * PartitionMath.GiB, "A03A", "userdata", null),
+            PartitionRow(4, "unknown", 0L, "", "unknown", null),
+        )
 
         val segments = PartitionGroups.byNameSegments(rows)
 
-        assertEquals(144, segments.size)
-        assertEquals((0L until 144L).toList(), segments.map { it.startSector })
-        assertEquals(segments.map { it.startSector }, segments.map { it.endSector })
-        assertEquals(144, segments.map { it.partitionIndex }.distinct().size)
-        // 整盘节点的巨量尺寸不再吞掉其余节点：每段都获得同等轨道位置。
+        assertEquals(4, segments.size)
         assertEquals(0L, segments.first().startSector)
-        assertEquals(143L, segments.last().startSector)
+        assertEquals(PartitionMath.GiB - 1L, segments[0].endSector)
+        assertEquals(PartitionMath.GiB, segments[1].startSector)
+        assertEquals(151L * PartitionMath.GiB - 1L, segments[1].endSector)
+        assertEquals(151L * PartitionMath.GiB, segments[2].startSector)
+        assertEquals(451L * PartitionMath.GiB - 1L, segments[2].endSector)
+        // 未知大小只占内部 1 单位，UI 仍用最小显示份额保底。
+        assertEquals(451L * PartitionMath.GiB, segments[3].startSector)
+        assertEquals(451L * PartitionMath.GiB, segments[3].endSector)
     }
 }

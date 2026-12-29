@@ -127,17 +127,96 @@ object LivePartitionSource {
         byNameNodes = byName?.values?.sumOf { it.size } ?: 0,
     )
 
+    fun diagnose(snapshot: PartitionSnapshot): LiveDiagnostic = LiveDiagnostic(
+        procRows = parseSdaPartitions(
+            runCatching { File("/proc/partitions").readText() }.getOrDefault(""),
+        ).size,
+        sysfsRows = snapshot.entries.count { it.sizeBytes > 0L },
+        byNameOk = snapshot.entries.isNotEmpty(),
+        blockDevices = snapshot.tables.size,
+        gptTables = snapshot.tables.size,
+        gptPartitions = snapshot.tables.sumOf { it.entries.size },
+        byNameNodes = snapshot.entries.size,
+    )
+
     data class ByNameEntry(
         val alias: String,
         val target: String,
         val sizeBytes: Long,
+        val typeCode: String = "",
+        val gptStartSector: Long? = null,
+        val gptEndSector: Long? = null,
+        val sectorBytes: Long? = null,
+        val filesystem: String? = null,
     )
+
+    data class PartitionSnapshot(
+        val entries: List<ByNameEntry>,
+        val tables: List<GptSummary>,
+    ) {
+        fun gptFor(target: String): Pair<GptSummary, GptEntry>? {
+            val location = targetLocation(target) ?: return null
+            val table = tables.firstOrNull { it.diskName == location.disk } ?: return null
+            val entry = table.entries.firstOrNull { it.index == location.partitionNumber } ?: return null
+            return table to entry
+        }
+    }
+
+    data class TargetLocation(val disk: String, val partitionNumber: Int)
+
+    fun targetLocation(target: String): TargetLocation? {
+        val match = Regex("^(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)(p?)(\\d+)$")
+            .matchEntire(target) ?: return null
+        return TargetLocation(
+            disk = match.groupValues[1],
+            partitionNumber = match.groupValues[3].toInt(),
+        )
+    }
 
     /**
      * /dev/block/by-name 目录中的完整节点清单。这里不按物理 target 去重：用户看到的是
      * 目录里真实存在的 144 条 by-name 节点，别名与底层分区必须一一保留。
      */
-    fun readByNameEntries(): List<ByNameEntry> {
+    fun readByNameEntries(): List<ByNameEntry> = readPartitionSnapshot().entries
+
+    /** 搜索等只需要节点名时直接读取目录，避免不必要地触发 GPT/NTFS 探针。 */
+    fun readByNameAliases(): List<String> =
+        readBaseByNameEntries().map { it.alias }.distinct()
+
+    /**
+     * 单次刷新使用的统一快照：by-name 别名、root 域大小、GPT 类型/几何与 NTFS 签名。
+     * 首页和分区表都消费这里，不再各自补读 sysfs 或使用不同的类型口径。
+     */
+    fun readPartitionSnapshot(): PartitionSnapshot {
+        val base = readBaseByNameEntries()
+        if (base.isEmpty()) return PartitionSnapshot(emptyList(), emptyList())
+
+        val procSizes = procBlockSizes()
+        val rootSizes = readRootBlockSizes()
+        val sizes = procSizes + rootSizes
+        val disks = base.mapNotNull { targetLocation(it.target)?.disk }
+            .distinct()
+            .ifEmpty { physicalDiskNames() }
+        val tables = readAllGpt(disks)
+        val preliminary = buildPartitionSnapshot(base, sizes, tables)
+        val ntfsTargets = preliminary.entries
+            .asSequence()
+            .filterNot { isWholeDiskEntry(it) }
+            .filter {
+                it.typeCode.equals("0700", ignoreCase = true) ||
+                    it.alias.equals("windows", ignoreCase = true)
+            }
+            .map { it.target }
+            .distinct()
+            .filter { target ->
+                val alias = preliminary.entries.first { it.target == target }.alias
+                hasNtfsSignature(alias)
+            }
+            .toSet()
+        return buildPartitionSnapshot(base, sizes, tables, ntfsTargets)
+    }
+
+    private fun readBaseByNameEntries(): List<ByNameEntry> {
         val direct = runCatching {
             val directory = File("/dev/block/by-name")
             directory.listFiles()
@@ -149,7 +228,7 @@ object LivePartitionSource {
                         ByNameEntry(
                             alias = node.name,
                             target = target,
-                            sizeBytes = sysfsSizeBytes(target),
+                            sizeBytes = 0L,
                         )
                     }
                 }
@@ -163,6 +242,71 @@ object LivePartitionSource {
         }
     }
 
+    /** 纯映射：把大小、GPT 类型/几何和 NTFS 证据合入 by-name 别名，不改变条目数量。 */
+    fun buildPartitionSnapshot(
+        base: List<ByNameEntry>,
+        sizesByTarget: Map<String, Long>,
+        tables: List<GptSummary>,
+        ntfsTargets: Set<String> = emptySet(),
+    ): PartitionSnapshot {
+        val byDisk = tables.associateBy { it.diskName }
+        val entries = base.map { entry ->
+            val location = targetLocation(entry.target)
+            val table = location?.let { byDisk[it.disk] }
+            val gpt = location?.let { loc ->
+                table?.entries?.firstOrNull { it.index == loc.partitionNumber }
+            }
+            val gptBytes = if (gpt != null && table != null) table.bytesOf(gpt) else 0L
+            entry.copy(
+                sizeBytes = sizesByTarget[entry.target]?.takeIf { it > 0L }
+                    ?: entry.sizeBytes.takeIf { it > 0L }
+                    ?: gptBytes,
+                typeCode = gpt?.code ?: entry.typeCode,
+                gptStartSector = gpt?.startSector,
+                gptEndSector = gpt?.endSector,
+                sectorBytes = table?.sectorBytes,
+                filesystem = if (entry.target in ntfsTargets) "NTFS" else entry.filesystem,
+            )
+        }
+        return PartitionSnapshot(entries.sortedWith(BY_NAME_ORDER), tables)
+    }
+
+    private fun readRootBlockSizes(): Map<String, Long> =
+        when (val result = RootExec.run(RootCommand.ReadBlockSizes)) {
+            is RootResult.Ok -> parseBlockSizes(result.stdout)
+            else -> emptyMap()
+        }
+
+    private fun procBlockSizes(): Map<String, Long> {
+        val direct = runCatching { File("/proc/partitions").readText() }.getOrNull()
+        val text = direct?.takeIf { it.isNotBlank() } ?: when (
+            val result = RootExec.run(RootCommand.ReadProcPartitions)
+        ) {
+            is RootResult.Ok -> result.stdout
+            else -> ""
+        }
+        return parseProcPartitions(text).associate { it.name to it.sizeBytes }
+    }
+
+    /** 纯函数：root 批量输出 `<target>\t<bytes>`。 */
+    fun parseBlockSizes(text: String): Map<String, Long> =
+        text.lineSequence().mapNotNull { raw ->
+            val parts = raw.trim().split(Regex("\\s+"))
+            if (parts.size < 2 || !BLOCK_TARGET_RE.matches(parts[0])) return@mapNotNull null
+            val bytes = parts[1].toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
+            parts[0] to bytes
+        }.toMap()
+
+    private fun hasNtfsSignature(alias: String): Boolean =
+        when (val result = RootExec.run(RootCommand.ReadFsSignature(alias))) {
+            is RootResult.Ok -> result.stdout.startsWith("NTFS")
+            else -> false
+        }
+
+    private fun isWholeDiskEntry(entry: ByNameEntry): Boolean =
+        entry.alias == entry.target &&
+            PHYSICAL_DISK_NAME_RE.matches(entry.target)
+
     /** 纯函数：逐条解析 `ls -l /dev/block/by-name`，绝不按 target 合并别名。 */
     fun parseByNameEntries(text: String): List<ByNameEntry> =
         text.lineSequence().mapNotNull { rawLine ->
@@ -175,7 +319,7 @@ object LivePartitionSource {
             val targetPath = line.substring(marker + " -> ".length).trim()
             val target = targetPath.substringBefore(' ').trimEnd('/').substringAfterLast('/')
             if (!BLOCK_TARGET_RE.matches(target)) return@mapNotNull null
-            ByNameEntry(alias, target, sysfsSizeBytes(target))
+            ByNameEntry(alias, target, 0L)
         }.toList().sortedWith(BY_NAME_ORDER)
 
     /** by-name 直接目录枚举 → 每张物理分区节点的全部别名（诊断兼容口径）。 */
@@ -183,10 +327,6 @@ object LivePartitionSource {
         readByNameEntries().takeIf { it.isNotEmpty() }
             ?.groupBy({ it.target }, { it.alias })
             ?.mapValues { (_, names) -> names.sorted() }
-
-    private fun sysfsSizeBytes(target: String): Long = runCatching {
-        File("/sys/class/block/$target/size").readText().trim().toLong() * 512L
-    }.getOrDefault(0L)
 
     private val BLOCK_TARGET_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
     private val BY_NAME_ALIAS_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")

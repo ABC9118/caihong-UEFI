@@ -167,6 +167,8 @@ object PartitionCatalog {
         "" -> "by-name 分区"
         "EF00" -> "EFI 系统分区（ESP）"
         "0700" -> "Microsoft 基本数据分区"
+        "0C01" -> "Microsoft Reserved（MSR）"
+        "2700" -> "Windows Recovery 分区"
         "A03A" -> "Android 用户数据分区"
         "FFFF" -> "OEM / 未映射 GPT 类型"
         else -> if (code.startsWith("A", ignoreCase = true)) {

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
  *   by-name 块节点读取并流式写出镜像的备份命令——白名单外命令编译期不可达；
  * · 调用点：管理模式探针页按钮 onClick + 冷启动入口闸（RootGate，用户 2026-12-27 裁定
  *   「拿到 Root 才能进入 App」）；KernelSU/Magisk 系统授权框始终是人闸（首次允许后记住）；
- * · 分区侧无写/刷/重启/挂载语义；备份只读取块节点，目标文件由用户经 SAF 选择；
+ * · 分区侧无写/刷/重启/挂载语义；备份只读取块节点，目标文件写入 MediaStore；
  * · 文本探针超时 10s；备份按分区大小连续流式传输。无 su/授权拒绝=降级结果，不抛异常。
  */
 sealed class RootCommand(val argv: List<String>) {
@@ -33,6 +33,41 @@ sealed class RootCommand(val argv: List<String>) {
 
     /** by-name 目录只读枚举；直接目录 API 不可用时由 root 通道取符号链接清单。 */
     object ListBlockByName : RootCommand(listOf("su", "-c", "ls -l /dev/block/by-name"))
+
+    /**
+     * 在 root 域内一次读取全部 by-name 目标的大小。App 域通常无法读
+     * /sys/class/block/<target>/size，因此不能在解析 stdout 后再由 App 补读。
+     * 输出为每行 `<target>\t<bytes>`；同一 target 只输出一次。
+     */
+    object ReadBlockSizes : RootCommand(
+        listOf(
+            "su",
+            "-c",
+            "seen='|'; for f in /dev/block/by-name/*; do " +
+                "t=\$(readlink -f \"\$f\" 2>/dev/null || readlink \"\$f\" 2>/dev/null); " +
+                "b=\${t##*/}; " +
+                "[ -n \"\$b\" ] || continue; " +
+                "case \"\$seen\" in *\"|\$b|\"*) continue;; esac; " +
+                "seen=\"\${seen}\${b}|\"; " +
+                "s=\$(cat \"/sys/class/block/\$b/size\" 2>/dev/null); " +
+                "if [ -n \"\$s\" ] && [ \"\$s\" -gt 0 ] 2>/dev/null; then n=\$((s*512)); " +
+                "else n=\$(blockdev --getsize64 \"\$t\" 2>/dev/null); fi; " +
+                "[ -n \"\$n\" ] && printf '%s\t%s\n' \"\$b\" \"\$n\"; done",
+        ),
+    )
+
+    /** 只读 Windows 卷的 NTFS 签名：读取偏移 3 字节处的 8 字节 OEM ID。 */
+    data class ReadFsSignature(val alias: String) : RootCommand(
+        listOf(
+            "su",
+            "-c",
+            "dd if=/dev/block/by-name/$alias bs=1 skip=3 count=8 2>/dev/null",
+        ),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+        }
+    }
 
     /**
      * 单个 by-name 分区的原始镜像备份：dd 只读块节点并经 stdout 交给 App 的 SAF 输出流。

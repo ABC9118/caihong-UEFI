@@ -385,8 +385,14 @@ fun ShellApp() {
                                 }
                             },
                         ) { padding ->
+                            val fullTop = padding.calculateTopPadding()
+                            val pageTop = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
+                                (fullTop - 44.dp).coerceAtLeast(10.dp)
+                            } else {
+                                fullTop
+                            }
                             CompositionLocalProvider(
-                                LocalShellTopContentPadding provides padding.calculateTopPadding(),
+                                LocalShellTopContentPadding provides pageTop,
                             ) {
                                 Box(Modifier.fillMaxSize()) {
                                     val tabEntries = Screen.entries.associate { screen ->
