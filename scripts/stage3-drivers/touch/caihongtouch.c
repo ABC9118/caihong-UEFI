@@ -91,6 +91,12 @@
  *     Flush immediately after loop-body entry, loopIter increment, diagIter
  *     selection, a fixed first-line prefix, the complete first snapshot and
  *     its commit marker so the next 0x1E narrows this boundary to one step.
+ *   - v1.4.0.8 = teardown boundary localization. v1.4.0.7 persisted both
+ *     T1 loop enter and T1 loop exit with no loop body, proving StopFlag was
+ *     already set before the first iteration. Record every PnP minor and
+ *     flushed checkpoints around each TouchStopHw operation, pending-IRP
+ *     cancellation, thread return and MMIO unmap so the next 0x1E identifies
+ *     the exact teardown call and whether STOP/REMOVE overlap.
  */
 
 #include "wdm_arm64.h"
@@ -1394,6 +1400,8 @@ static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_
 static VOID TouchCancelAllPendingIrps(PTOUCH_DEV_EXT E) {
     PIRP list[MAX_PENDING_IRPS];
     ULONG count = 0;
+
+    LogAppendStr(E, "CANCEL begin\r\n"); LogFlushToFile(E);
     KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
 
     for (ULONG i = 0; i < MAX_PENDING_IRPS; i++) {
@@ -1409,16 +1417,24 @@ static VOID TouchCancelAllPendingIrps(PTOUCH_DEV_EXT E) {
     }
     E->QueueHead = E->QueueTail = E->QueueCount = 0;
     KeReleaseSpinLock(&E->Lock, oldIrql);
+    LogAppendStr(E, "CANCEL lock released n="); LogAppendHex(E, count, 2);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
 
     for (ULONG i = 0; i < count; i++) {
+        LogAppendStr(E, "CANCEL complete begin i="); LogAppendHex(E, i, 2);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         list[i]->IoStatus.Status = STATUS_CANCELLED;
         list[i]->IoStatus.Information = 0;
         IofCompleteRequest(list[i], IO_NO_INCREMENT);
+        LogAppendStr(E, "CANCEL complete done i="); LogAppendHex(E, i, 2);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     }
     if (count != 0u) {
         TouchPendingIrpsCompleted(E, count);
     }
+    LogAppendStr(E, "CANCEL signal begin\r\n"); LogFlushToFile(E);
     TouchSignalIfPendingIrpsDrained(E);
+    LogAppendStr(E, "CANCEL exit\r\n"); LogFlushToFile(E);
 }
 
 /* ---- Polling Thread: Reads NT36532 108-byte frames & emits Windows HID reports ---- */
@@ -1495,7 +1511,14 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, "\r\n");
     }
     LogFlushToFile(E);
-    LogAppendStr(E, "T1 loop enter\r\n");
+    LogAppendStr(E, "T1 loop enter stop=");
+    LogAppendHex(E, (ULONG)E->StopFlag, 1);
+    LogAppendStr(E, " rem="); LogAppendHex(E, (ULONG)E->Removing, 1);
+    LogAppendStr(E, " throbj="); LogAppendHex(E, (E->ThreadObj != NULL) ? 1u : 0u, 1);
+    LogAppendStr(E, " cb1="); LogAppendHex(E, (E->PowerCbReg != NULL) ? 1u : 0u, 1);
+    LogAppendStr(E, " cb2="); LogAppendHex(E, (E->PowerCbReg2 != NULL) ? 1u : 0u, 1);
+    LogAppendStr(E, " pend="); LogAppendHex(E, E->PendingIrpCount, 2);
+    LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
 
     while (!E->StopFlag) {
@@ -1963,7 +1986,13 @@ static VOID TouchThread(PVOID Ctx) {
     LogAppendStr(E, "T1 loop exit\r\n");
     LogFlushToFile(E);
     E->Running = 0;
+    LogAppendStr(E, "T1 exit running=0\r\n");
+    LogFlushToFile(E);
     KeSetEvent(&E->ThreadDone, IO_NO_INCREMENT, FALSE);
+    LogAppendStr(E, "T1 exit threaddone signaled\r\n");
+    LogFlushToFile(E);
+    LogAppendStr(E, "T1 exit terminate begin\r\n");
+    LogFlushToFile(E);
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
@@ -2069,7 +2098,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.7 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.8 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
@@ -2181,47 +2210,93 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
 
 
 static VOID TouchStopHw(PTOUCH_DEV_EXT E, BOOLEAN finalRemove) {
+    NTSTATUS ust;
+    ULONG pending;
+
+    LogAppendStr(E, "STOP begin final="); LogAppendHex(E, finalRemove ? 1u : 0u, 1);
+    LogAppendStr(E, " rem="); LogAppendHex(E, (ULONG)E->Removing, 1);
+    LogAppendStr(E, " stop="); LogAppendHex(E, (ULONG)E->StopFlag, 1);
+    LogAppendStr(E, " throbj="); LogAppendHex(E, (E->ThreadObj != NULL) ? 1u : 0u, 1);
+    LogAppendStr(E, " cb1="); LogAppendHex(E, (E->PowerCbReg != NULL) ? 1u : 0u, 1);
+    LogAppendStr(E, " cb2="); LogAppendHex(E, (E->PowerCbReg2 != NULL) ? 1u : 0u, 1);
+    LogAppendStr(E, " pend="); LogAppendHex(E, E->PendingIrpCount, 2);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+
     KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
     E->Removing = finalRemove ? 2 : 1;
     E->StopFlag = 1;
     KeReleaseSpinLock(&E->Lock, oldIrql);
+    LogAppendStr(E, "STOP flags set\r\n"); LogFlushToFile(E);
     KeClearEvent(&E->PendingIrpsDrained);
+    LogAppendStr(E, "STOP drain event cleared\r\n"); LogFlushToFile(E);
 
     if (E->PowerCbReg != NULL) {
-        (VOID)PoUnregisterPowerSettingCallback(E->PowerCbReg);
+        LogAppendStr(E, "STOP cb1 begin\r\n"); LogFlushToFile(E);
+        ust = PoUnregisterPowerSettingCallback(E->PowerCbReg);
+        LogAppendStr(E, "STOP cb1 rc=0x"); LogAppendHex(E, (ULONG)ust, 8);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         E->PowerCbReg = NULL;
     }
     if (E->PowerCbReg2 != NULL) {
-        (VOID)PoUnregisterPowerSettingCallback(E->PowerCbReg2);
+        LogAppendStr(E, "STOP cb2 begin\r\n"); LogFlushToFile(E);
+        ust = PoUnregisterPowerSettingCallback(E->PowerCbReg2);
+        LogAppendStr(E, "STOP cb2 rc=0x"); LogAppendHex(E, (ULONG)ust, 8);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         E->PowerCbReg2 = NULL;
     }
     E->StopFlag = 1;
+    LogAppendStr(E, "STOP wake set begin\r\n"); LogFlushToFile(E);
     KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
+    LogAppendStr(E, "STOP threaddone wait begin\r\n"); LogFlushToFile(E);
     KeWaitForSingleObject(&E->ThreadDone, Executive, KernelMode, FALSE, NULL);
+    LogAppendStr(E, "STOP threaddone wait done\r\n"); LogFlushToFile(E);
     if (E->ThreadObj != NULL) {
+        LogAppendStr(E, "STOP threadobj wait begin\r\n"); LogFlushToFile(E);
         KeWaitForSingleObject(E->ThreadObj, Executive, KernelMode, FALSE, NULL);
+        LogAppendStr(E, "STOP threadobj wait done\r\n"); LogFlushToFile(E);
+        LogAppendStr(E, "STOP threadobj deref begin\r\n"); LogFlushToFile(E);
         ObfDereferenceObject(E->ThreadObj);
+        LogAppendStr(E, "STOP threadobj deref done\r\n"); LogFlushToFile(E);
         E->ThreadObj = NULL;
+    } else {
+        LogAppendStr(E, "STOP threadobj null\r\n"); LogFlushToFile(E);
     }
+    pending = E->PendingIrpCount;
+    LogAppendStr(E, "STOP cancel begin pend="); LogAppendHex(E, pending, 2);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     TouchCancelAllPendingIrps(E);
+    LogAppendStr(E, "STOP cancel done pend="); LogAppendHex(E, E->PendingIrpCount, 2);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    LogAppendStr(E, "STOP drain signal begin\r\n"); LogFlushToFile(E);
     TouchSignalIfPendingIrpsDrained(E);
+    LogAppendStr(E, "STOP drain wait begin\r\n"); LogFlushToFile(E);
     KeWaitForSingleObject(&E->PendingIrpsDrained, Executive, KernelMode, FALSE, NULL);
+    LogAppendStr(E, "STOP drain wait done\r\n"); LogFlushToFile(E);
     if (E->TimerResSet) {
+        LogAppendStr(E, "STOP timer off begin\r\n"); LogFlushToFile(E);
         ExSetTimerResolution(10000u, FALSE);
         E->TimerResSet = FALSE;
+        LogAppendStr(E, "STOP timer off done\r\n"); LogFlushToFile(E);
     }
     if (E->Gpio161Base != NULL) {
+        LogAppendStr(E, "STOP unmap g161 begin\r\n"); LogFlushToFile(E);
         MmUnmapIoSpace(E->Gpio161Base, 0x1000);
         E->Gpio161Base = NULL;
+        LogAppendStr(E, "STOP unmap g161 done\r\n"); LogFlushToFile(E);
     }
     if (E->Gpio162Base != NULL) {
+        LogAppendStr(E, "STOP unmap g162 begin\r\n"); LogFlushToFile(E);
         MmUnmapIoSpace(E->Gpio162Base, 0x1000);
         E->Gpio162Base = NULL;
+        LogAppendStr(E, "STOP unmap g162 done\r\n"); LogFlushToFile(E);
     }
     if (E->TlmmSpiBase != NULL) {
+        LogAppendStr(E, "STOP unmap spi begin\r\n"); LogFlushToFile(E);
         MmUnmapIoSpace(E->TlmmSpiBase, 0x4000u);
         E->TlmmSpiBase = NULL;
+        LogAppendStr(E, "STOP unmap spi done\r\n"); LogFlushToFile(E);
     }
+    LogAppendStr(E, "STOP exit\r\n"); LogFlushToFile(E);
 }
 
 /* ---- WDM HID Minidriver Dispatch Routines ---- */
@@ -2478,6 +2553,11 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
     UCHAR minor = sp->MinorFunction;
 
+    LogAppendStr(E, "PNP enter minor=0x"); LogAppendHex(E, minor, 2);
+    LogAppendStr(E, " rem="); LogAppendHex(E, (ULONG)E->Removing, 1);
+    LogAppendStr(E, " stop="); LogAppendHex(E, (ULONG)E->StopFlag, 1);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+
     if (minor == IRP_MN_START_DEVICE) {
         KEVENT ev;
         KeInitializeEvent(&ev, NotificationEvent, FALSE);
@@ -2491,6 +2571,8 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
         if (NT_SUCCESS(st)) {
             st = TouchStartHw(E);
         }
+        LogAppendStr(E, "PNP start complete st=0x"); LogAppendHex(E, (ULONG)st, 8);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         Irp->IoStatus.Status = st;
         IofCompleteRequest(Irp, IO_NO_INCREMENT);
         return st;
@@ -2499,10 +2581,13 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     if (minor == IRP_MN_STOP_DEVICE ||
         minor == IRP_MN_REMOVE_DEVICE ||
         minor == IRP_MN_SURPRISE_REMOVAL) {
+        LogAppendStr(E, "PNP stop dispatch\r\n"); LogFlushToFile(E);
         TouchStopHw(E, (minor == IRP_MN_STOP_DEVICE) ? FALSE : TRUE);
+        LogAppendStr(E, "PNP stop return\r\n"); LogFlushToFile(E);
     }
 
     IoCopyCurrentIrpStackLocationToNext(Irp);
+    LogAppendStr(E, "PNP pass down\r\n"); LogFlushToFile(E);
     return IofCallDriver(nextDev, Irp);
 }
 
