@@ -25,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,7 @@ import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.glasmioTypography
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
@@ -92,6 +94,8 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
+import io.github.neoruaa.glasmio.ui.GlasmioMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
@@ -193,6 +197,12 @@ fun ShellApp() {
     val activeStack = tabStacks.getValue(selectedRoot)
     val currentKey by rememberUpdatedState(activeStack.last())
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // 管理页操作范围（安卓/Windows）：2026-12-29 用户裁定并入顶栏子菜单——页内分段
+    // 控件与悬浮顶栏重叠，撤掉；切换=GlasmioHeaderAction menuAnchor + 上游 GlasmioMenu
+    // （不自绘）。状态提升壳级，header 动作与 ManageScreen 共用。
+    var manageScope by rememberSaveable { mutableIntStateOf(0) }
+    val manageScopeMenuAnchor = rememberGlasmioMenuAnchorState()
+    var manageScopeMenuExpanded by remember { mutableStateOf(false) }
 
     fun navigate(route: String) {
         if (activeStack.last() != route) activeStack.add(route)
@@ -263,6 +273,23 @@ fun ShellApp() {
     ) {
         SfIcon(if (darkTheme) "sun.max" else "moon", null)
     }
+    // 顶栏管理范围子菜单动作：图标走上游 SfIcon 符号链（slider.* → Tune 向量兜底），
+    // menuAnchor 让 GlasmioMenu 以该按钮几何为锚展开（上游 GlasmioNavigationBackMenu
+    // 同范式）。
+    val manageScopeAction = GlasmioHeaderAction(
+        key = "manage.scope",
+        visualKey = "slider.horizontal.3",
+        contentDescription = if (manageScope == 0) {
+            stringResource(R.string.manage_group_android)
+        } else {
+            stringResource(R.string.manage_group_windows)
+        },
+        onClick = { manageScopeMenuExpanded = true },
+        menuAnchor = manageScopeMenuAnchor,
+        overflowSystemName = "slider.horizontal.3",
+    ) {
+        SfIcon("slider.horizontal.3", null)
+    }
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
@@ -284,7 +311,7 @@ fun ShellApp() {
                     // Windows 部署深推向导/Linux·macOS 入口预留
                     DeployScreen(onStartWindows = { openFlashWizard() })
                 }
-                Screen.Manage.name -> ManageScreen()
+                Screen.Manage.name -> ManageScreen(manageScope)
                 Screen.Settings.name -> SettingsScreen(
                     darkTheme = darkTheme,
                     onDarkThemeChange = ::updateDarkTheme,
@@ -337,6 +364,7 @@ fun ShellApp() {
                             contentBackdrop = navigationBackdrop,
                             header = { entryKey ->
                                 val isDetail = (entryKey as? String)?.contains('#') == true
+                                val isManageRoot = !isDetail && entryKey == Screen.Manage.name
                                 GlasmioHeaderSpec(
                                     title = if (isDetail) entryTitle(entryKey) else "",
                                     leading = if (isDetail) {
@@ -345,7 +373,13 @@ fun ShellApp() {
                                         emptyList()
                                     },
                                     trailing = listOf(
-                                        GlasmioHeaderGroup("primary", listOf(themeToggleAction)),
+                                        GlasmioHeaderGroup(
+                                            "primary",
+                                            buildList {
+                                                if (isManageRoot) add(manageScopeAction)
+                                                add(themeToggleAction)
+                                            },
+                                        ),
                                     ),
                                 )
                             },
@@ -436,6 +470,29 @@ fun ShellApp() {
                             UnifiedSearchDialog(
                                 onDismiss = { searchOpen = false },
                                 onResult = ::openSearchResult,
+                            )
+                        }
+                        // 管理范围子菜单：锚在顶栏 manage.scope 动作上（menuAnchorState
+                        // 用触发器布局定位）；离开管理 tab 时随 selectedRoot 守卫收起。
+                        GlasmioMenu(
+                            expanded = manageScopeMenuExpanded && selectedRoot == Screen.Manage.name,
+                            onExpandedChange = { manageScopeMenuExpanded = it },
+                            itemCount = 2,
+                            menuAnchorState = manageScopeMenuAnchor,
+                            onClosed = { manageScopeMenuExpanded = false },
+                            anchor = {},
+                        ) { menuBackdrop, close ->
+                            GlasmioMenuItem(
+                                title = stringResource(R.string.manage_group_android),
+                                onClick = { manageScope = 0; close() },
+                                checked = manageScope == 0,
+                                backdrop = menuBackdrop,
+                            )
+                            GlasmioMenuItem(
+                                title = stringResource(R.string.manage_group_windows),
+                                onClick = { manageScope = 1; close() },
+                                checked = manageScope == 1,
+                                backdrop = menuBackdrop,
                             )
                         }
                     }
