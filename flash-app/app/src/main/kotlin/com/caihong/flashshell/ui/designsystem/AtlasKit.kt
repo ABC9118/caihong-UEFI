@@ -1,17 +1,8 @@
 package com.caihong.flashshell.ui.designsystem
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,15 +12,12 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -37,20 +25,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,13 +42,12 @@ import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.PartRole
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.scaffold.glasmioHorizontalContentPadding
 import io.github.neoruaa.glasmio.scaffold.glasmioHorizontalEdgeToEdge
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioFlingBehavior
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
-
-enum class AppThemeMode { System, Light, Dark }
 
 /** 壳级顶栏让位高度：页面视口延伸到顶栏下方，仅首个内容项从栏底开始。 */
 val LocalShellTopContentPadding = staticCompositionLocalOf { 0.dp }
@@ -118,6 +100,41 @@ fun atlasRoleColor(role: PartRole?): Color = when (role) {
     PartRole.Linux -> AtlasColors.Linux
     PartRole.Macos -> AtlasColors.Macos
     null, PartRole.Other -> AtlasColors.Other
+}
+
+private val AndroidSmallTones = listOf(
+    Color(0xFF2F9D91),
+    Color(0xFF3C9A86),
+    Color(0xFF4895A2),
+    Color(0xFF4C8FAE),
+    Color(0xFF5A8CB8),
+    Color(0xFF6A88B8),
+)
+
+private val NeutralPartitionTones = listOf(
+    Color(0xFF6F7B87),
+    Color(0xFF7B848E),
+    Color(0xFF657781),
+    Color(0xFF7D7B88),
+    Color(0xFF6E8079),
+    Color(0xFF82808B),
+)
+
+/**
+ * 单分区色（首页构成条与分区轨共用的图例扩展）：角色决定色系，名称散列决定同系
+ * 内的克制色阶。这样一百多个 Android 小分区不会压成同一种青绿，也不会引入杂色。
+ */
+fun atlasPartitionColor(role: PartRole?, key: String): Color {
+    val tones = when (role) {
+        PartRole.AndroidSmall -> AndroidSmallTones
+        null, PartRole.Other -> NeutralPartitionTones
+        else -> return atlasRoleColor(role)
+    }
+    var hash = 7
+    for (ch in key) {
+        hash = (hash * 31 + ch.code) and 0x7FFFFFFF
+    }
+    return tones[hash % tones.size]
 }
 
 fun atlasGroupColor(group: HomeMath.PartitionTypeGroup): Color = when (group) {
@@ -297,45 +314,19 @@ fun AtlasActionRow(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalGlassColors.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
-        label = "actionRowPressScale",
-    )
-    val pressBackground by animateColorAsState(
-        targetValue = if (pressed) colors.content.copy(alpha = 0.065f) else Color.Transparent,
-        label = "actionRowPressBackground",
-    )
-    Column(
-        Modifier.fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .clip(RoundedCornerShape(12.dp))
-            .background(pressBackground)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
+    GlasmioPreferenceEntry(
+        title = {
+            Text(
+                text = title,
+                style = GlasmioTheme.typography.bodyLarge,
+                color = colors.content,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            .padding(horizontal = 16.dp),
-    ) {
-        if (showTopSeparator) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
-        }
-        Row(
-            modifier = Modifier.padding(vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        },
+        description = summary,
+        icon = {
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -350,155 +341,36 @@ fun AtlasActionRow(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = GlasmioTheme.typography.bodyLarge,
-                    color = colors.content,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = summary,
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = colors.secondaryContent,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (status != null) {
-                Spacer(Modifier.width(10.dp))
-                AtlasStatusPill(status, tone)
-            } else if (trailing != null) {
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = trailing,
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = colors.secondaryContent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (showChevron) {
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.secondaryContent,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 实体分段控件（用户 2026-12-28 定稿）：设置页主题模式与管理页 Android/Windows
- * 共用。中性灰轨道 + 实心选中块，不使用 blur/玻璃叠玻璃；指示块临界阻尼弹簧移动，
- * 选中块与文字在按下时立即缩放反馈。
- */
-@Composable
-fun AtlasSegmentedControl(
-    items: List<String>,
-    selected: Int,
-    onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    if (items.isEmpty()) return
-    val colors = LocalGlassColors.current
-    val isDark = colors.groupedBackground.luminance() < 0.5f
-    val trackColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFE8E8ED)
-    val selectedSurface = if (isDark) Color(0xFF48484A) else Color.White
-    val edgeColor = if (isDark) {
-        Color.White.copy(alpha = 0.10f)
-    } else {
-        Color.Black.copy(alpha = 0.07f)
-    }
-    val blockShape = RoundedCornerShape(13.dp)
-    val clampedSelected = selected.coerceIn(0, items.lastIndex)
-
-    BoxWithConstraints(
-        modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(trackColor)
-            .selectableGroup(),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val inset = 3.dp
-        val innerWidth = (maxWidth - inset * 2).coerceAtLeast(0.dp)
-        val itemWidth = innerWidth / items.size.toFloat()
-        val indicatorOffset by animateDpAsState(
-            targetValue = itemWidth * clampedSelected.toFloat(),
-            animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
-            label = "atlasSegmentIndicator",
-        )
-        if (innerWidth > 0.dp) {
-            Box(
-                Modifier
-                    .padding(start = inset)
-                    .offset(x = indicatorOffset)
-                    .width(itemWidth)
-                    .height(38.dp)
-                    .shadow(1.dp, blockShape, clip = false)
-                    .clip(blockShape)
-                    .background(selectedSurface)
-                    .border(1.dp, edgeColor, blockShape),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxSize().padding(inset),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEachIndexed { index, label ->
-                val isSelected = index == clampedSelected
-                val interaction = remember(index) { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val scale by animateFloatAsState(
-                    targetValue = if (pressed) 0.97f else 1f,
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 620f),
-                    label = "atlasSegmentPress",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                        .clip(blockShape)
-                        .background(
-                            if (pressed && !isSelected) {
-                                colors.content.copy(alpha = 0.06f)
-                            } else {
-                                Color.Transparent
-                            },
+        },
+        trailingContent = if (status != null || trailing != null || showChevron) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (status != null) {
+                        AtlasStatusPill(status, tone)
+                    } else if (trailing != null) {
+                        Text(
+                            text = trailing,
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        .selectable(
-                            selected = isSelected,
-                            enabled = enabled,
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelected(index) },
+                    }
+                    if (showChevron) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.secondaryContent,
+                            modifier = Modifier.size(18.dp),
                         )
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = GlasmioTheme.typography.labelLarge,
-                        color = if (isSelected) colors.content else colors.secondaryContent,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    }
                 }
             }
-        }
-    }
+        } else {
+            null
+        },
+        onClick = onClick,
+        showTopSeparator = showTopSeparator,
+    )
 }

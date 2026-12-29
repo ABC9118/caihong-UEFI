@@ -34,8 +34,8 @@ import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
-import com.caihong.flashshell.ui.designsystem.AtlasSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,10 +79,10 @@ fun ManageScreen() {
         title = stringResource(R.string.manage_title),
         subtitle = stringResource(R.string.manage_subtitle),
         actions = {
-            AtlasSegmentedControl(
+            GlasmioSegmentedControl(
                 items = listOf(
-                    stringResource(R.string.manage_group_android),
-                    stringResource(R.string.manage_group_windows),
+                    0 to stringResource(R.string.manage_group_android),
+                    1 to stringResource(R.string.manage_group_windows),
                 ),
                 selected = scope,
                 onSelected = { scope = it },

@@ -57,6 +57,7 @@ import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.PartRole
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.ui.designsystem.AtlasColors
+import com.caihong.flashshell.ui.designsystem.atlasPartitionColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
 import io.github.neoruaa.glasmio.core.GlassColors
@@ -571,22 +572,15 @@ private fun VolumeUsageRow(
 @Composable
 private fun PartitionAtlasCard(reading: HomeReading) {
     val colors = LocalGlassColors.current
-    val segments = reading.roleSegments
-        .filter {
-            it.bytes > 0L &&
-                it.role != null &&
-                it.role != PartRole.Other
-        }
-        .sortedBy { bandOrder(it.role ?: PartRole.Other) }
-    var selectedRoleName by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedRole = selectedRoleName
-        ?.let { runCatching { PartRole.valueOf(it) }.getOrNull() }
-        ?.takeIf { role -> segments.any { it.role == role } }
-    val selectedSegment = segments.firstOrNull { it.role == selectedRole }
-
-    fun select(role: PartRole) {
-        selectedRoleName = role.name
+    val segments = remember(reading.partitionSegments) {
+        reading.partitionSegments.filter { it.bytes > 0L && it.role != null }
     }
+    val roles = remember(segments) {
+        segments.mapNotNull { it.role }.distinct()
+    }
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedSegment = segments.firstOrNull { it.key == selectedKey }
+    val selectedRole = selectedSegment?.role
 
     GlasmioCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
@@ -616,15 +610,26 @@ private fun PartitionAtlasCard(reading: HomeReading) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = selectedRole?.let { atlasRoleLabel(it) }
-                        ?: stringResource(R.string.home_partition_atlas_hint),
-                    style = GlasmioTheme.typography.bodyLarge,
-                    color = selectedRole?.let(::atlasRoleColor) ?: colors.secondaryContent,
-                    fontWeight = if (selectedRole != null) FontWeight.SemiBold else FontWeight.Normal,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = selectedSegment?.label
+                            ?: stringResource(R.string.home_partition_atlas_hint),
+                        style = GlasmioTheme.typography.bodyLarge,
+                        color = selectedRole?.let(::atlasRoleColor) ?: colors.secondaryContent,
+                        fontWeight = if (selectedSegment != null) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (selectedSegment != null && selectedRole != null) {
+                        Text(
+                            text = atlasRoleLabel(selectedRole),
+                            style = GlasmioTheme.typography.labelSmall,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 if (selectedSegment != null) {
-                    Spacer(Modifier.weight(1f))
                     Text(
                         text = PartitionMath.formatGiB(selectedSegment.bytes),
                         style = GlasmioTheme.typography.titleMedium.copy(
@@ -638,14 +643,16 @@ private fun PartitionAtlasCard(reading: HomeReading) {
             Spacer(Modifier.height(14.dp))
             PartitionBand(
                 segments = segments,
-                selectedRole = selectedRole,
-                onSelect = ::select,
+                selectedKey = selectedKey,
+                onSelect = { selectedKey = it },
             )
             Spacer(Modifier.height(14.dp))
             RoleLegend(
-                segments = segments,
+                roles = roles,
                 selectedRole = selectedRole,
-                onSelect = ::select,
+                onSelect = { role ->
+                    segments.firstOrNull { it.role == role }?.key?.let { selectedKey = it }
+                },
             )
         }
     }
@@ -654,28 +661,27 @@ private fun PartitionAtlasCard(reading: HomeReading) {
 @Composable
 private fun PartitionBand(
     segments: List<HomeMath.DonutSegment>,
-    selectedRole: PartRole?,
-    onSelect: (PartRole) -> Unit,
+    selectedKey: String?,
+    onSelect: (String) -> Unit,
 ) {
     val colors = LocalGlassColors.current
     val fractions = remember(segments) {
         HomeBandMath.displayFractions(segments.map { it.bytes })
     }
     val nonSelectedAlpha by animateFloatAsState(
-        targetValue = if (selectedRole == null) 1f else 0.44f,
+        targetValue = if (selectedKey == null) 1f else 0.44f,
         animationSpec = tween(180),
         label = "bandNonSelectedAlpha",
     )
     val inactiveTop by animateDpAsState(
-        targetValue = if (selectedRole == null) 0.dp else 6.dp,
+        targetValue = if (selectedKey == null) 0.dp else 6.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
         label = "bandInactiveTop",
     )
     val descriptionBuilder = StringBuilder()
     segments.forEachIndexed { index, segment ->
         if (index > 0) descriptionBuilder.append("，")
-        val role = segment.role ?: PartRole.Other
-        descriptionBuilder.append(atlasRoleLabel(role))
+        descriptionBuilder.append(segment.label)
         descriptionBuilder.append(' ')
         descriptionBuilder.append(PartitionMath.formatGiB(segment.bytes))
     }
@@ -697,7 +703,7 @@ private fun PartitionBand(
                         edge += share
                         fractionX < edge
                     }
-                    segments.getOrNull(index)?.role?.let(onSelect)
+                    segments.getOrNull(index)?.key?.let(onSelect)
                 }
             },
     ) {
@@ -706,15 +712,15 @@ private fun PartitionBand(
         fractions.forEachIndexed { index, fraction ->
             val segment = segments[index]
             val role = segment.role ?: PartRole.Other
-            val selected = role == selectedRole
+            val selected = segment.key == selectedKey
             val right = left + size.width * fraction
             val drawLeft = left + if (index == 0) 0f else gap / 2f
             val drawRight = right - if (index == fractions.lastIndex) 0f else gap / 2f
-            val top = if (selectedRole != null && !selected) inactiveTop.toPx() else 0f
+            val top = if (selectedKey != null && !selected) inactiveTop.toPx() else 0f
             val width = (drawRight - drawLeft).coerceAtLeast(1f)
-            val alpha = if (selectedRole == null || selected) 1f else nonSelectedAlpha
+            val alpha = if (selectedKey == null || selected) 1f else nonSelectedAlpha
             drawRoundRect(
-                color = atlasRoleColor(role).copy(alpha = alpha),
+                color = atlasPartitionColor(role, segment.key ?: segment.label).copy(alpha = alpha),
                 topLeft = Offset(drawLeft, top),
                 size = Size(width, size.height - top),
                 cornerRadius = CornerRadius(
@@ -729,7 +735,7 @@ private fun PartitionBand(
 
 @Composable
 private fun RoleLegend(
-    segments: List<HomeMath.DonutSegment>,
+    roles: List<PartRole>,
     selectedRole: PartRole?,
     onSelect: (PartRole) -> Unit,
 ) {
@@ -738,8 +744,7 @@ private fun RoleLegend(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (segment in segments) {
-            val role = segment.role ?: PartRole.Other
+        for (role in roles) {
             val isSelected = role == selectedRole
             val background by animateColorAsState(
                 targetValue = if (isSelected) {
@@ -774,17 +779,6 @@ private fun RoleLegend(
             }
         }
     }
-}
-
-private fun bandOrder(role: PartRole): Int = when (role) {
-    PartRole.AndroidSmall -> 0
-    PartRole.Super -> 1
-    PartRole.Userdata -> 2
-    PartRole.Esp -> 3
-    PartRole.Windows -> 4
-    PartRole.Linux -> 5
-    PartRole.Macos -> 6
-    PartRole.Other -> 7
 }
 
 @Composable

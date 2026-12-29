@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.caihong.flashshell.data.BuildPropSource
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
+import com.caihong.flashshell.data.PartitionByName
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.data.PartRole
@@ -56,6 +57,8 @@ data class HomeReading(
     val partitionCount: Int,
     val tailFreeBytes: Long,
     val roleSegments: List<HomeMath.DonutSegment>,
+    /** 首页分区总览=单分区独立色段（完整 by-name 列表，不含六个整盘节点）。 */
+    val partitionSegments: List<HomeMath.DonutSegment>,
     val espBytes: Long,
     val windowsBytes: Long,
     val espUsedBytes: Long?,
@@ -84,17 +87,45 @@ private fun assembleHomeReading(context: Context): HomeReading {
     val batteryPercent = battery
         ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         ?.takeIf { it in 0..100 }
-    val (liveRows, channel) = LivePartitionSource.sdaPartitionsWithFallback()
-    val aligned = HomeMath.alignLiveSizes(PartitionFixture.PARTITIONS, liveRows)
-    val tailFree = PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong() * PartitionFixture.SECTOR_BYTES
-    val allocated = PartitionFixture.TOTAL_BYTES - tailFree
-    val byIndex = PartitionFixture.PARTITIONS.associateBy { it.index }
+    val byNameEntries = LivePartitionSource.readByNameEntries()
+    val byNameAvailable = byNameEntries.isNotEmpty()
+    val allByNameRows = if (byNameAvailable) PartitionByName.rows(byNameEntries) else emptyList()
+    val (liveRows, fallbackChannel) = if (byNameAvailable) {
+        emptyList<LivePartitionSource.ProcRow>() to LivePartitionSource.PartitionSource.ByName
+    } else {
+        LivePartitionSource.sdaPartitionsWithFallback()
+    }
+    val alignedFixture = HomeMath.alignLiveSizes(PartitionFixture.PARTITIONS, liveRows)
+    val partitionRows = if (byNameAvailable) {
+        PartitionByName.partitionRows(byNameEntries)
+    } else {
+        alignedFixture
+    }
+    val tailFree = if (byNameAvailable) {
+        0L
+    } else {
+        PartitionFixture.DISK_FREE_TAIL_SECTORS.toLong() * PartitionFixture.SECTOR_BYTES
+    }
+    val diskTotal = if (byNameAvailable) {
+        PartitionByName.primaryDiskBytes(byNameEntries)
+    } else {
+        PartitionFixture.TOTAL_BYTES
+    }
+    val allocated = diskTotal - tailFree
     val roleSums = mutableMapOf<PartRole, Long>()
-    aligned.forEach { row ->
+    partitionRows.forEach { row ->
         val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
         roleSums[role] = (roleSums[role] ?: 0L) + row.sizeBytes
     }
     fun detected(role: PartRole): Boolean = (roleSums[role] ?: 0L) > 0L
+    val espRow = partitionRows.firstOrNull {
+        it.byName.equals("esp", ignoreCase = true) || it.name.equals("esp", ignoreCase = true)
+    }
+    val windowsRow = partitionRows.firstOrNull {
+        it.byName.equals("windows", ignoreCase = true) ||
+            it.name.equals("windows", ignoreCase = true) ||
+            it.typeCode.equals("0700", ignoreCase = true)
+    }
     return HomeReading(
         model = rootOemModel() ?: BuildPropSource.oemModel(),
         systemVersion = BuildPropSource.systemVersionId(),
@@ -110,24 +141,25 @@ private fun assembleHomeReading(context: Context): HomeReading {
         dataAvailBytes = dataStat?.availableBytes,
         dataTotalBytes = dataStat?.totalBytes,
         rootOk = ProbeState.rootOk,
-        diskTotalBytes = PartitionFixture.TOTAL_BYTES,
+        diskTotalBytes = diskTotal,
         gptAllocatedBytes = allocated,
         gptFreeBytes = tailFree,
-        partitionCount = aligned.size,
+        partitionCount = if (byNameAvailable) allByNameRows.size else alignedFixture.size,
         tailFreeBytes = tailFree,
-        roleSegments = HomeMath.roleDonutSegments(aligned),
-        espBytes = byIndex[15]?.sizeBytes ?: 0L,
-        windowsBytes = byIndex[17]?.sizeBytes ?: 0L,
+        roleSegments = HomeMath.roleDonutSegments(partitionRows),
+        partitionSegments = HomeMath.partitionSegments(partitionRows),
+        espBytes = espRow?.sizeBytes ?: 0L,
+        windowsBytes = windowsRow?.sizeBytes ?: 0L,
         espUsedBytes = null,
         windowsUsedBytes = null,
-        windowsPartitionDetected = aligned.any { row ->
-            row.typeCode.equals("0700", ignoreCase = true) ||
-                row.byName.equals("windows", ignoreCase = true) ||
-                row.name.equals("windows", ignoreCase = true)
-        },
+        windowsPartitionDetected = windowsRow != null,
         linuxPartitionDetected = detected(PartRole.Linux),
         macosPartitionDetected = detected(PartRole.Macos),
-        channel = channel,
+        channel = if (byNameAvailable) {
+            LivePartitionSource.PartitionSource.ByName
+        } else {
+            fallbackChannel
+        },
         diag = LivePartitionSource.diagnose(),
     )
 }

@@ -81,6 +81,7 @@ import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasPageHeader
 import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
+import com.caihong.flashshell.ui.designsystem.atlasPartitionColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
 import com.caihong.flashshell.ui.shell.GlassReadoutRow
@@ -336,7 +337,12 @@ private fun PartitionRail(
     val colors = LocalGlassColors.current
     val freeColor = colors.content.copy(alpha = 0.10f)
     val gridColor = colors.content.copy(alpha = 0.055f)
-    val totalSectors = (reading.diskTotalBytes / PartitionFixture.SECTOR_BYTES).coerceAtLeast(1L)
+    val byName = reading.channel == LivePartitionSource.PartitionSource.ByName
+    val totalSectors = if (byName) {
+        reading.segments.size.coerceAtLeast(1).toLong()
+    } else {
+        (reading.diskTotalBytes / PartitionFixture.SECTOR_BYTES).coerceAtLeast(1L)
+    }
 
     Canvas(
         modifier
@@ -357,24 +363,30 @@ private fun PartitionRail(
         val trackWidth = size.width * 0.95f
         val trackTop = size.height * 0.27f
         val trackHeight = size.height * 0.46f
-        val minimumWidth = 2.2.dp.toPx()
+        val gap = if (byName) 0.55.dp.toPx() else 1.2.dp.toPx()
 
-        reading.segments.forEach { segment ->
+        reading.segments.forEachIndexed { index, segment ->
             val fractionStart = segment.startSector.toFloat() / totalSectors.toFloat()
             val fractionEnd = (segment.endSector + 1L).toFloat() / totalSectors.toFloat()
             val rawLeft = trackLeft + trackWidth * fractionStart.coerceIn(0f, 1f)
             val rawRight = trackLeft + trackWidth * fractionEnd.coerceIn(0f, 1f)
-            val left = rawLeft + 1.2.dp.toPx()
-            val right = max(rawRight - 1.2.dp.toPx(), left + minimumWidth)
-            val color = segment.role?.let { atlasRoleColor(it) } ?: freeColor
+            val left = rawLeft + if (index == 0) 0f else gap / 2f
+            val right = rawRight - if (index == reading.segments.lastIndex) 0f else gap / 2f
+            val width = max(right - left, 1f)
+            val color = segment.role?.let {
+                atlasPartitionColor(
+                    role = it,
+                    key = segment.partitionIndex?.toString() ?: index.toString(),
+                )
+            } ?: freeColor
             val shapeRadius = CornerRadius(
-                x = minOf(8.dp.toPx(), (right - left) / 2f),
+                x = minOf(8.dp.toPx(), width / 2f),
                 y = minOf(8.dp.toPx(), trackHeight / 2f),
             )
             drawRoundRect(
                 color = color,
                 topLeft = Offset(left, trackTop),
-                size = Size(right - left, trackHeight),
+                size = Size(width, trackHeight),
                 cornerRadius = shapeRadius,
             )
         }

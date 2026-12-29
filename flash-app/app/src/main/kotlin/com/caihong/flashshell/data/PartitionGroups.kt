@@ -103,6 +103,24 @@ object PartitionGroups {
         return segments
     }
 
+    /**
+     * by-name 目录轨：每个别名占一个等宽色段，顺序与目录读取顺序一致。
+     *
+     * 这里不再按底层 target 合并，也不使用整盘容量做大段比例，否则 `sda..sdf`
+     * 六个整盘节点会把其余 130 多个真实分区别名压成看不见的灰线。等宽刻度表达
+     * 的是「目录里有哪些节点」，分区页列表与首页构成条共用同一批 PartitionRow。
+     */
+    fun byNameSegments(rows: List<PartitionRow>): List<LineSegment> =
+        rows.mapIndexed { index, row ->
+            LineSegment(
+                startSector = index.toLong(),
+                endSector = index.toLong(),
+                group = HomeMath.typeGroup(row.byName, row.name, row.typeCode),
+                partitionIndex = row.index,
+                role = HomeMath.partRole(row.byName, row.name, row.typeCode),
+            )
+        }
+
     private fun cursor(segments: List<LineSegment>, firstUsable: Long): Long =
         (segments.maxOfOrNull { it.endSector } ?: (firstUsable - 1L)) + 1L
 

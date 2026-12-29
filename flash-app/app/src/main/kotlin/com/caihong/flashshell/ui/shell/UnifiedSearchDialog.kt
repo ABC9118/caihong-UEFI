@@ -98,7 +98,7 @@ fun UnifiedSearchDialog(
             Screen.Settings,
         ),
         UnifiedSearchResult(
-            stringResource(R.string.pref_theme_mode),
+            stringResource(R.string.pref_dark_mode),
             stringResource(R.string.settings_title),
             Screen.Settings,
         ),

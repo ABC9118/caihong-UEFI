@@ -139,4 +139,34 @@ class HomeMathTest {
         assertEquals(100 * PartitionMath.GiB + 16 * PartitionMath.MiB, segments[3].bytes)
         assertEquals(8 * PartitionMath.MiB, segments[4].bytes)
     }
+
+    @Test
+    fun partitionSegments_keepEachPartitionAndSortByRole() {
+        val rows = listOf(
+            row(17, "windows", 100L * PartitionMath.GiB, "", "windows"),
+            row(13, "super", 14L * PartitionMath.GiB, "", "super"),
+            row(5, "frp", 512L * 1024L, "", "frp"),
+            row(14, "userdata", 300L * PartitionMath.GiB, "", "userdata"),
+            row(15, "esp", 1L * PartitionMath.GiB, "", "esp"),
+        ).map { it.copy(idOverride = it.byName) }
+
+        val segments = HomeMath.partitionSegments(rows)
+
+        assertEquals(5, segments.size)
+        assertEquals(
+            listOf("frp", "super", "userdata", "esp", "windows"),
+            segments.map { it.label },
+        )
+        assertEquals(
+            listOf(
+                PartRole.AndroidSmall,
+                PartRole.Super,
+                PartRole.Userdata,
+                PartRole.Esp,
+                PartRole.Windows,
+            ),
+            segments.map { it.role },
+        )
+        assertEquals(segments.size, segments.map { it.key }.distinct().size)
+    }
 }

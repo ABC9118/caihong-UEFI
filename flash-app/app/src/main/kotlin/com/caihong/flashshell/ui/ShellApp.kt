@@ -1,7 +1,6 @@
 package com.caihong.flashshell.ui
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
@@ -40,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -52,7 +50,6 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
-import com.caihong.flashshell.ui.designsystem.AppThemeMode
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
@@ -90,6 +87,7 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import io.github.neoruaa.glasmio.icons.GlasmioIconResolver
 import io.github.neoruaa.glasmio.icons.MaterialGlasmioIconResolver
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
@@ -114,7 +112,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
  *
  * 2026-12-28 设计落地：部署页=Windows 主行动面板+其他方式分组列表（Flash#wizard
  * 仍走壳外整屏向导）；首页保留彩色状态卡、Windows 卡改中性实体表面；分区页保留
- * 已验收的独立性滑动列表与分栏；设置/管理共用实体 AtlasSegmentedControl。
+ * 已验收的独立性滑动列表与分栏；设置开关/管理分段与顶栏外观切换均走上游控件。
  *
  * 玻璃宿主纪律：外层 GlasmioBackdropHost 包 RootGate 全部门面；壳级 rememberLayerBackdrop。
  * 图标=SfSymbol 上游原生（BC 上游化：完整 glasmio-icons 中央原版件恢复，SfIcon 链原生工作；
@@ -122,29 +120,30 @@ import io.github.neoruaa.glasmio.ui.GlasmioTabItem
  */
 @Composable
 fun ShellApp() {
-    val configuration = LocalConfiguration.current
     val context = LocalContext.current
     val view = LocalView.current
     val preferences = remember(context) {
         context.getSharedPreferences("caihong_ui", Context.MODE_PRIVATE)
     }
-    var themeModeName by rememberSaveable {
+    var darkTheme by rememberSaveable {
         mutableStateOf(
-            preferences.getString("theme_mode", AppThemeMode.System.name)
-                ?: AppThemeMode.System.name,
+            if (preferences.contains("dark_theme")) {
+                preferences.getBoolean("dark_theme", false)
+            } else {
+                preferences.getString("theme_mode", null).equals("Dark", ignoreCase = true)
+            },
         )
     }
     var keepScreenOn by rememberSaveable {
         mutableStateOf(preferences.getBoolean("keep_screen_on", false))
     }
-    val themeMode = runCatching { AppThemeMode.valueOf(themeModeName) }
-        .getOrDefault(AppThemeMode.System)
-    val systemDark =
-        (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val darkTheme = when (themeMode) {
-        AppThemeMode.System -> systemDark
-        AppThemeMode.Light -> false
-        AppThemeMode.Dark -> true
+
+    fun updateDarkTheme(enabled: Boolean) {
+        darkTheme = enabled
+        preferences.edit()
+            .putBoolean("dark_theme", enabled)
+            .remove("theme_mode")
+            .apply()
     }
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
@@ -253,6 +252,16 @@ fun ShellApp() {
             modifier = Modifier.size(18.dp),
         )
     }
+    val themeToggleAction = GlasmioHeaderAction(
+        key = "appearance.toggle",
+        visualKey = if (darkTheme) "sun.max" else "moon",
+        contentDescription = stringResource(
+            if (darkTheme) R.string.theme_switch_to_light else R.string.theme_switch_to_dark,
+        ),
+        onClick = { updateDarkTheme(!darkTheme) },
+    ) {
+        SfIcon(if (darkTheme) "sun.max" else "moon", null)
+    }
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
@@ -275,11 +284,8 @@ fun ShellApp() {
                 }
                 Screen.Manage.name -> ManageScreen()
                 Screen.Settings.name -> SettingsScreen(
-                    themeMode = themeMode,
-                    onThemeModeChange = { mode ->
-                        themeModeName = mode.name
-                        preferences.edit().putString("theme_mode", mode.name).apply()
-                    },
+                    darkTheme = darkTheme,
+                    onDarkThemeChange = ::updateDarkTheme,
                     keepScreenOn = keepScreenOn,
                     onKeepScreenOnChange = { enabled ->
                         keepScreenOn = enabled
@@ -336,6 +342,9 @@ fun ShellApp() {
                                     } else {
                                         emptyList()
                                     },
+                                    trailing = listOf(
+                                        GlasmioHeaderGroup("primary", listOf(themeToggleAction)),
+                                    ),
                                 )
                             },
                             // 顶栏=GlasmioTabBar 上游原生液态玻璃（sample 同款）；尾随搜索

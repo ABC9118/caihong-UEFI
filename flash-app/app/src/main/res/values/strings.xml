@@ -221,6 +221,10 @@
     <string name="pref_screen_on_summary">Keep the display awake across the app</string>
     <string name="settings_effect_note">Liquid glass by Glasmio native pipeline (shader-based, no third-party blur). HDR refraction effects not migrated (D7).</string>
     <string name="pref_theme_mode">Theme</string>
+    <string name="pref_dark_mode">Dark mode</string>
+    <string name="pref_dark_mode_summary">Off uses the light appearance; on uses dark</string>
+    <string name="theme_switch_to_light">Switch to light appearance</string>
+    <string name="theme_switch_to_dark">Switch to dark appearance</string>
     <string name="pref_dark_style">Dark style</string>
     <string name="pref_nav_mode">Navigation form</string>
     <string name="pref_effect_layer">Effect layer</string>

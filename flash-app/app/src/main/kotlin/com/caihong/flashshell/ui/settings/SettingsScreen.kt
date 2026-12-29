@@ -1,22 +1,12 @@
 package com.caihong.flashshell.ui.settings
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
@@ -34,27 +24,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.engine.MirrorProbe
-import com.caihong.flashshell.ui.designsystem.AppThemeMode
 import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
-import com.caihong.flashshell.ui.designsystem.AtlasSegmentedControl
-import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -64,8 +43,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
-    themeMode: AppThemeMode,
-    onThemeModeChange: (AppThemeMode) -> Unit,
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
     keepScreenOn: Boolean,
     onKeepScreenOnChange: (Boolean) -> Unit,
 ) {
@@ -108,8 +87,8 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.height(18.dp))
                             InterfaceGroup(
-                                themeMode = themeMode,
-                                onThemeModeChange = onThemeModeChange,
+                                darkTheme = darkTheme,
+                                onDarkThemeChange = onDarkThemeChange,
                                 keepScreenOn = keepScreenOn,
                                 onKeepScreenOnChange = onKeepScreenOnChange,
                             )
@@ -125,8 +104,8 @@ fun SettingsScreen(
                             onMirrorTest = ::mirrorTest,
                         )
                         InterfaceGroup(
-                            themeMode = themeMode,
-                            onThemeModeChange = onThemeModeChange,
+                            darkTheme = darkTheme,
+                            onDarkThemeChange = onDarkThemeChange,
                             keepScreenOn = keepScreenOn,
                             onKeepScreenOnChange = onKeepScreenOnChange,
                         )
@@ -170,24 +149,19 @@ private fun DownloadGroup(
 
 @Composable
 private fun InterfaceGroup(
-    themeMode: AppThemeMode,
-    onThemeModeChange: (AppThemeMode) -> Unit,
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
     keepScreenOn: Boolean,
     onKeepScreenOnChange: (Boolean) -> Unit,
 ) {
-    val themeItems = listOf(
-        stringResource(R.string.theme_system),
-        stringResource(R.string.theme_light),
-        stringResource(R.string.theme_dark),
-    )
     Column(Modifier.fillMaxWidth()) {
         AtlasSectionLabel(stringResource(R.string.group_interface))
         GlasmioGroupedList {
-            ThemeModeRow(
-                title = stringResource(R.string.pref_theme_mode),
-                items = themeItems,
-                selected = themeMode.ordinal,
-                onSelected = { onThemeModeChange(AppThemeMode.entries[it]) },
+            GlasmioSwitchPreference(
+                title = { Text(stringResource(R.string.pref_dark_mode)) },
+                description = stringResource(R.string.pref_dark_mode_summary),
+                checked = darkTheme,
+                onCheckedChange = onDarkThemeChange,
                 showTopSeparator = false,
             )
             GlasmioSwitchPreference(
@@ -195,36 +169,6 @@ private fun InterfaceGroup(
                 description = stringResource(R.string.pref_screen_on_summary),
                 checked = keepScreenOn,
                 onCheckedChange = onKeepScreenOnChange,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ThemeModeRow(
-    title: String,
-    items: List<String>,
-    selected: Int,
-    onSelected: (Int) -> Unit,
-    showTopSeparator: Boolean = true,
-) {
-    val colors = LocalGlassColors.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        if (showTopSeparator) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
-        }
-        Column(Modifier.padding(vertical = 12.dp)) {
-            Text(
-                text = title,
-                style = GlasmioTheme.typography.bodyLarge,
-                color = colors.content,
-            )
-            Spacer(Modifier.height(10.dp))
-            AtlasSegmentedControl(
-                items = items,
-                selected = selected,
-                onSelected = onSelected,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

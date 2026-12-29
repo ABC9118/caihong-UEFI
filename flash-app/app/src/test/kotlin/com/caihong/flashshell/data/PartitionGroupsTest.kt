@@ -183,4 +183,29 @@ class PartitionGroupsTest {
             PartitionGroups.lineSegments(zero, null, 12288L, 0L),
         )
     }
+
+    @Test
+    fun byNameSegments_keepsAllNodesAsDistinctTracks() {
+        val rows = (1..144).map { index ->
+            PartitionRow(
+                index = index,
+                name = if (index <= 6) "sd${'a' + index - 1}" else "node_$index",
+                sizeBytes = if (index <= 6) 400L * PartitionMath.GiB else index.toLong() * 4096L,
+                typeCode = "",
+                byName = if (index <= 6) "sd${'a' + index - 1}" else "node_$index",
+                note = null,
+                idOverride = if (index <= 6) "sd${'a' + index - 1}" else "node_$index",
+            )
+        }
+
+        val segments = PartitionGroups.byNameSegments(rows)
+
+        assertEquals(144, segments.size)
+        assertEquals((0L until 144L).toList(), segments.map { it.startSector })
+        assertEquals(segments.map { it.startSector }, segments.map { it.endSector })
+        assertEquals(144, segments.map { it.partitionIndex }.distinct().size)
+        // 整盘节点的巨量尺寸不再吞掉其余节点：每段都获得同等轨道位置。
+        assertEquals(0L, segments.first().startSector)
+        assertEquals(143L, segments.last().startSector)
+    }
 }

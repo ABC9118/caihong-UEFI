@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
-import com.caihong.flashshell.data.PartitionCatalog
+import com.caihong.flashshell.data.PartitionByName
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionGroups
 import com.caihong.flashshell.data.PartitionRow
@@ -97,22 +97,7 @@ fun assemblePartitionReading(): PartitionReading {
 
 /** 纯映射：每个 by-name 目录项生成一行，行 ID 使用别名，确保 144 项均可独立选择。 */
 fun byNameRows(entries: List<LivePartitionSource.ByNameEntry>): List<PartitionRow> =
-    entries.mapIndexed { index, entry ->
-        val (disk, partitionNumber) = targetLocation(entry.target, index + 1)
-        val meaning = PartitionCatalog.meaning(entry.alias, listOf(entry.alias), "")
-        PartitionRow(
-            index = index + 1,
-            name = entry.alias,
-            sizeBytes = entry.sizeBytes,
-            typeCode = "",
-            byName = entry.alias,
-            note = meaning.description,
-            disk = disk,
-            partitionNumber = partitionNumber,
-            aliases = listOf(entry.alias),
-            idOverride = entry.alias,
-        )
-    }
+    PartitionByName.rows(entries)
 
 private fun assembleByNameReading(
     entries: List<LivePartitionSource.ByNameEntry>,
@@ -136,15 +121,10 @@ private fun assembleByNameReading(
                 idOverride = entry.target,
             )
         }
-    val totalBytes = physicalRows.sumOf { it.sizeBytes }.coerceAtLeast(1L)
+    val totalBytes = PartitionByName.primaryDiskBytes(entries)
     val totalSectors = (totalBytes / PartitionFixture.SECTOR_BYTES).coerceAtLeast(1L)
-    val segments = PartitionGroups.lineSegments(
-        rows = physicalRows,
-        gpt = null,
-        diskTotalSectors = totalSectors,
-        tailFreeSectors = 0L,
-        firstUsable = 0L,
-    )
+    // 轨道直接消费完整 by-name 行列表：每个别名一段，不再先按 target 合并。
+    val segments = PartitionGroups.byNameSegments(rows)
     val disk = DiskPartitionReading(
         diskName = "by-name",
         totalBytes = totalBytes,
@@ -152,7 +132,7 @@ private fun assembleByNameReading(
         firstUsableSector = 0L,
         lastUsableSector = totalSectors,
         tailFreeBytes = 0L,
-        rows = physicalRows,
+        rows = rows,
         gpt = null,
         segments = segments,
     )

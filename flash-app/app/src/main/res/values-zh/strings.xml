@@ -221,6 +221,10 @@
     <string name="pref_screen_on_summary">在应用内保持屏幕常亮</string>
     <string name="settings_effect_note">液态玻璃由 Glasmio 原生管线承载（自研 shader，无第三方模糊）；HDR 折射效果不迁移（D7）。</string>
     <string name="pref_theme_mode">主题模式</string>
+    <string name="pref_dark_mode">深色模式</string>
+    <string name="pref_dark_mode_summary">关闭为浅色外观，打开为深色外观</string>
+    <string name="theme_switch_to_light">切换到浅色外观</string>
+    <string name="theme_switch_to_dark">切换到深色外观</string>
     <string name="pref_dark_style">深色样式</string>
     <string name="pref_nav_mode">导航形态</string>
     <string name="pref_effect_layer">效果层</string>

@@ -37,6 +37,8 @@ object HomeMath {
         val bytes: Long,
         /** 构成条角色（roleDonutSegments 口径）；null=四组聚合段（donutSegments 口径）。 */
         val role: PartRole? = null,
+        /** 单个分区段的稳定标识（partitionSegments 口径）；聚合段为 null。 */
+        val key: String? = null,
     )
 
     /**
@@ -149,6 +151,31 @@ object HomeMath {
             )
         }
     }
+
+    /**
+     * 首页分区总览的单分区段：每个 by-name 分区各占一段，按角色顺序聚拢
+     * （小分区→super→userdata→ESP→Windows→Linux→macOS→其他），角色内按名称排序。
+     * 与 roleDonutSegments 的角色聚合不同，这个函数保留每个分区的独立色段与标识。
+     */
+    fun partitionSegments(rows: List<PartitionRow>): List<DonutSegment> =
+        rows.filter { it.sizeBytes > 0L }
+            .map { row ->
+                val role = partRole(row.byName, row.name, row.typeCode)
+                DonutSegment(
+                    group = typeGroup(row.byName, row.name, row.typeCode),
+                    label = row.name,
+                    bytes = row.sizeBytes,
+                    role = role,
+                    key = row.id,
+                )
+            }
+            .sortedWith(
+                compareBy<DonutSegment>(
+                    { it.role?.ordinal ?: Int.MAX_VALUE },
+                    { it.label.lowercase() },
+                    { it.key.orEmpty() },
+                ),
+            )
 
     fun roleLabel(role: PartRole): String = when (role) {
         PartRole.AndroidSmall -> "Android 小分区"
