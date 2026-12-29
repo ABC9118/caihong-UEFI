@@ -77,6 +77,13 @@
  *     *PsThreadType; pass it correctly and keep a ThreadDone event so both
  *     normal teardown and the post-create reference-failure path wait for the
  *     worker before unmapping MMIO.
+ *   - v1.4.0.6 = post-download 0x1E localization. v1.4.0.5 reached firmware
+ *     download OK plus the NT36532 identity log, then bugchecked before any
+ *     loop marker. This build adds one-shot persistent markers around timer
+ *     setup, first delay, first SPI frame read, checksum and HID report push,
+ *     plus periodic iteration checkpoints and a lock-free snapshot of
+ *     HIDCLASS's latest internal IOCTL (entered/finished counts, code, output
+ *     length, maximum pending reads).
  */
 
 #include "wdm_arm64.h"
@@ -193,7 +200,7 @@
 
 #define MAX_PENDING_IRPS          16u
 #define REPORT_QUEUE_CAP          64u
-#define TOUCH_LOG_CAP             8192u
+#define TOUCH_LOG_CAP             32768u
 
 #define TLOG(...) DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "CAIHONGTOUCH: " __VA_ARGS__)
 
@@ -400,6 +407,11 @@ typedef struct _TOUCH_DEV_EXT {
     KEVENT         WakeEvent;
     KEVENT         ThreadDone;
     PVOID          ThreadObj;
+    volatile LONG  HidEntered;
+    volatile LONG  HidFinished;
+    volatile LONG  HidLastCode;
+    volatile LONG  HidLastOutLen;
+    volatile LONG  HidPendingMax;
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1422,6 +1434,7 @@ static VOID TouchThread(PVOID Ctx) {
     ULONG idleTicks = 0;
     ULONG badRun = 0;
     ULONG loggedEvents = 0;
+    ULONG loopIter = 0;
 
     memset(prevDown, 0, sizeof(prevDown));
     memset(prevX, 0, sizeof(prevX));
@@ -1429,7 +1442,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.5 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.6 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1475,8 +1488,31 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, "\r\n");
     }
     LogFlushToFile(E);
+    LogAppendStr(E, "T1 loop enter\r\n");
+    LogFlushToFile(E);
 
     while (!E->StopFlag) {
+        BOOLEAN diagIter;
+        loopIter++;
+        diagIter = (loopIter <= 3u) || (loopIter == 10u) || (loopIter == 25u) ||
+                   (loopIter == 100u) || (loopIter == 250u) || (loopIter == 500u) ||
+                   (loopIter == 1000u) || (loopIter == 1250u) || (loopIter == 1251u) ||
+                   (loopIter == 1500u) || (loopIter == 2000u) || (loopIter == 5000u) ||
+                   (loopIter == 10000u) || (loopIter == 15000u);
+        if (diagIter) {
+            LogAppendStr(E, "T1 iter="); LogAppendHex(E, loopIter, 4);
+            LogAppendStr(E, " begin stop="); LogAppendHex(E, (ULONG)E->StopFlag, 1);
+            LogAppendStr(E, " display="); LogAppendHex(E, (ULONG)E->DisplayOff, 1);
+            LogAppendStr(E, " timer="); LogAppendHex(E, E->TimerResSet ? 1u : 0u, 1);
+            LogAppendStr(E, " hid="); LogAppendHex(E, (ULONG)E->HidEntered, 4);
+            LogAppendStr(E, "/"); LogAppendHex(E, (ULONG)E->HidFinished, 4);
+            LogAppendStr(E, " last="); LogAppendHex(E, (ULONG)E->HidLastCode, 8);
+            LogAppendStr(E, " out="); LogAppendHex(E, (ULONG)E->HidLastOutLen, 4);
+            LogAppendStr(E, " pend="); LogAppendHex(E, E->PendingIrpCount, 2);
+            LogAppendStr(E, " max="); LogAppendHex(E, (ULONG)E->HidPendingMax, 2);
+            LogAppendStr(E, "\r\n");
+            LogFlushToFile(E);
+        }
         if (__atomic_load_n(&E->DisplayOff, __ATOMIC_ACQUIRE)) {
             if (E->TimerResSet) {
                 ExSetTimerResolution(10000u, FALSE);
@@ -1499,6 +1535,10 @@ static VOID TouchThread(PVOID Ctx) {
             KeClearEvent(&E->WakeEvent);
             if (E->StopFlag) break;
             if (__atomic_load_n(&E->DisplayOff, __ATOMIC_ACQUIRE)) {
+                if (diagIter) {
+                    LogAppendStr(E, "T1 displayoff wait\r\n");
+                    LogFlushToFile(E);
+                }
                 (void)KeWaitForSingleObject(&E->WakeEvent, Executive, KernelMode, FALSE, NULL);
             }
             continue;
@@ -1523,14 +1563,33 @@ static VOID TouchThread(PVOID Ctx) {
             LogFlushToFile(E);
         }
 #endif
+        if (diagIter) {
+            LogAppendStr(E, "T1 timer begin\r\n");
+            LogFlushToFile(E);
+        }
         if (!E->TimerResSet) {
             ExSetTimerResolution(10000u, TRUE);
             E->TimerResSet = TRUE;
         }
+        if (diagIter) {
+            LogAppendStr(E, "T1 timer done\r\n");
+            LogFlushToFile(E);
+        }
         /* Adaptive poll (R3/UniXNU-sheng behavior): 4ms bring-up headroom;
          * 50ms after 250 frames (~1s) without a down-contact (IC active scan
          * ~120Hz - sheng median report interval 8.3ms; uke polling ~58fps stable). */
-        DelayMs(E->IdleFrames >= 250u ? 50u : 4u);
+        {
+            ULONG pollMs = E->IdleFrames >= 250u ? 50u : 4u;
+            if (diagIter) {
+                LogAppendStr(E, "T1 delay begin ms="); LogAppendHex(E, pollMs, 4);
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            }
+            DelayMs(pollMs);
+            if (diagIter) {
+                LogAppendStr(E, "T1 delay done\r\n");
+                LogFlushToFile(E);
+            }
+        }
         if (E->StopFlag) break;
 
         /* If never flashed successfully yet, retry every 2 seconds */
@@ -1553,14 +1612,26 @@ static VOID TouchThread(PVOID Ctx) {
         /* Read 108-byte touch frame from EVENT_BUF_ADDR (offset 0x00) */
         memset(pt, 0, sizeof(pt));
         pt[0] = 0x00u;
-        if (!NvtSpiRead(E, pt, POINT_DATA_LEN + 1u)) {
-            badRun++;
-            if (badRun >= 20u) {
-                badRun = 0;
-                SeReinit(E, E->SclkDiv);
-                NvtSetPage(E, NVT_EVENT_BUF_ADDR);
+        if (diagIter) {
+            LogAppendStr(E, "T1 read begin\r\n");
+            LogFlushToFile(E);
+        }
+        {
+            BOOLEAN rdOk = NvtSpiRead(E, pt, POINT_DATA_LEN + 1u);
+            if (diagIter) {
+                LogAppendStr(E, "T1 read ret="); LogAppendHex(E, rdOk ? 1u : 0u, 1);
+                LogAppendStr(E, " pt1="); LogAppendHex(E, pt[1], 2);
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
-            continue;
+            if (!rdOk) {
+                badRun++;
+                if (badRun >= 20u) {
+                    badRun = 0;
+                    SeReinit(E, E->SclkDiv);
+                    NvtSetPage(E, NVT_EVENT_BUF_ADDR);
+                }
+                continue;
+            }
         }
 
         /* WDT/ESD recovery signatures - consecutive-frame thresholds aligned to
@@ -1599,20 +1670,29 @@ static VOID TouchThread(PVOID Ctx) {
         E->Wdt77Run = 0;
         E->WdtFdFeRun = 0;
 
-        if (!VerifyPointChecksum(pt)) {
-            E->CsumErrors++;
-            badRun++;
-            if (badRun >= 30u) {
-                badRun = 0;
-                if (!NvtGetFwInfo(E)) {
-                    TLOG("NT36532 FW dead (csum fail), reflashing\n");
-                    SeReinit(E, E->SclkDiv);
-                    NvtBootAndFlash(E);
-                } else {
-                    NvtSetPage(E, NVT_EVENT_BUF_ADDR);
-                }
+        {
+            BOOLEAN csumOk = VerifyPointChecksum(pt);
+            if (diagIter) {
+                LogAppendStr(E, "T1 csum ret="); LogAppendHex(E, csumOk ? 1u : 0u, 1);
+                LogAppendStr(E, " pt1="); LogAppendHex(E, pt[1], 2);
+                LogAppendStr(E, " csum="); LogAppendHex(E, pt[POINT_CHECKSUM_LEN], 2);
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
-            continue;
+            if (!csumOk) {
+                E->CsumErrors++;
+                badRun++;
+                if (badRun >= 30u) {
+                    badRun = 0;
+                    if (!NvtGetFwInfo(E)) {
+                        TLOG("NT36532 FW dead (csum fail), reflashing\n");
+                        SeReinit(E, E->SclkDiv);
+                        NvtBootAndFlash(E);
+                    } else {
+                        NvtSetPage(E, NVT_EVENT_BUF_ADDR);
+                    }
+                }
+                continue;
+            }
         }
         badRun = 0;
 
@@ -1698,7 +1778,15 @@ static VOID TouchThread(PVOID Ctx) {
                 rpt[7] = (UCHAR)(scanTime & 0xFFu);
                 rpt[8] = (UCHAR)((scanTime >> 8) & 0xFFu);
                 rpt[9] = (k == 0u) ? (UCHAR)evCnt : 0u;
+                if (k == 0u && loggedEvents < 5u) {
+                    LogAppendStr(E, "T1 push begin\r\n");
+                    LogFlushToFile(E);
+                }
                 TouchPushHidReport(E, rpt, HID_TOUCH_REPORT_LEN);
+                if (k == 0u && loggedEvents < 5u) {
+                    LogAppendStr(E, "T1 push done\r\n");
+                    LogFlushToFile(E);
+                }
             }
             if (loggedEvents < 5u) {
                 loggedEvents++;
@@ -1835,6 +1923,18 @@ static VOID TouchThread(PVOID Ctx) {
 #endif
             LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         }
+        if (diagIter) {
+            LogAppendStr(E, "T1 iter="); LogAppendHex(E, loopIter, 4);
+            LogAppendStr(E, " end down="); LogAppendHex(E, anyDown ? 1u : 0u, 1);
+            LogAppendStr(E, " ev="); LogAppendHex(E, evCnt, 2);
+            LogAppendStr(E, " hid="); LogAppendHex(E, (ULONG)E->HidEntered, 4);
+            LogAppendStr(E, "/"); LogAppendHex(E, (ULONG)E->HidFinished, 4);
+            LogAppendStr(E, " last="); LogAppendHex(E, (ULONG)E->HidLastCode, 8);
+            LogAppendStr(E, " pend="); LogAppendHex(E, E->PendingIrpCount, 2);
+            LogAppendStr(E, " max="); LogAppendHex(E, (ULONG)E->HidPendingMax, 2);
+            LogAppendStr(E, "\r\n");
+            LogFlushToFile(E);
+        }
     }
 
     E->Running = 0;
@@ -1944,7 +2044,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.5 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.6 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
@@ -2129,7 +2229,7 @@ static NTSTATUS TouchCreateClose(PDEVICE_OBJECT DevObj, PIRP Irp) {
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
+static NTSTATUS TouchInternalIoctlInner(PDEVICE_OBJECT DevObj, PIRP Irp) {
     PTOUCH_DEV_EXT E = GetMiniExt(DevObj);
     PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
     ULONG code   = sp->Parameters.DeviceIoControl.IoControlCode;
@@ -2271,6 +2371,12 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
         IoSetCancelRoutine(Irp, TouchCancelReadIrp);
         E->PendingIrps[slot] = Irp;
         E->PendingIrpCount++;
+        {
+            LONG mx = __atomic_load_n(&E->HidPendingMax, __ATOMIC_RELAXED);
+            if ((LONG)E->PendingIrpCount > mx) {
+                __atomic_store_n(&E->HidPendingMax, (LONG)E->PendingIrpCount, __ATOMIC_RELAXED);
+            }
+        }
         KeReleaseSpinLockFromDpcLevel(&E->Lock);
         IoReleaseCancelSpinLock(cancelIrql);
         return STATUS_PENDING;
@@ -2326,6 +2432,21 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     Irp->IoStatus.Status = st;
     Irp->IoStatus.Information = info;
     IofCompleteRequest(Irp, IO_NO_INCREMENT);
+    return st;
+}
+
+static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
+    PTOUCH_DEV_EXT E = GetMiniExt(DevObj);
+    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
+    ULONG code = sp->Parameters.DeviceIoControl.IoControlCode;
+    ULONG outLen = sp->Parameters.DeviceIoControl.OutputBufferLength;
+    NTSTATUS st;
+
+    __atomic_add_fetch(&E->HidEntered, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&E->HidLastCode, (LONG)code, __ATOMIC_RELAXED);
+    __atomic_store_n(&E->HidLastOutLen, (LONG)outLen, __ATOMIC_RELAXED);
+    st = TouchInternalIoctlInner(DevObj, Irp);
+    __atomic_add_fetch(&E->HidFinished, 1, __ATOMIC_RELAXED);
     return st;
 }
 
