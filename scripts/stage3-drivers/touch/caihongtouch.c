@@ -2626,7 +2626,8 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     if (minor == IRP_MN_STOP_DEVICE ||
         minor == IRP_MN_REMOVE_DEVICE ||
         minor == IRP_MN_SURPRISE_REMOVAL) {
-        IoSetCompletionRoutine(Irp, PnpPassDownDone, E, TRUE, TRUE, TRUE);
+        /* vendored wdm_arm64.h sets SL_INVOKE_ON_SUCCESS|ERROR|CANCEL itself */
+        IoSetCompletionRoutine(Irp, PnpPassDownDone, E);
     }
     /* v1.4.0.9: record the FDO being passed to and the synchronous return so
        a crash after pass-down still shows which target accepted the IRP.
