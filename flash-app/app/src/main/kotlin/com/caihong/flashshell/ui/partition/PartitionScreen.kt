@@ -4,13 +4,23 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +45,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -60,6 +68,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -86,11 +96,14 @@ import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
 import com.caihong.flashshell.ui.designsystem.atlasPartitionColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
+import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.shell.GlassReadoutRow
 import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -120,6 +133,7 @@ private fun PartitionListScreen(
     var selectedId by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     val backup = rememberPartitionBackupController()
+    val view = LocalView.current
     val effectiveSelectedId = selectedId.takeIf { id ->
         reading?.alignedRows?.any { it.id == id } == true
     } ?: reading?.alignedRows?.firstOrNull()?.id.orEmpty()
@@ -141,7 +155,7 @@ private fun PartitionListScreen(
         ) {
             if (reading == null) {
                 item(key = "wide-partition-loading") {
-                    PartitionLoading(colors.content, Modifier.fillMaxWidth())
+                    PartitionLoading(Modifier.fillMaxWidth())
                 }
             } else {
                 item(key = "wide-partition-workspace") {
@@ -150,7 +164,13 @@ private fun PartitionListScreen(
                         query = query,
                         onQueryChange = { query = it },
                         selectedId = effectiveSelectedId,
-                        onSelect = { selectedId = it },
+                        // 选中切换给触觉（批 4）：仅真实变更时震动一次。
+                        onSelect = {
+                            if (it != selectedId) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                selectedId = it
+                            }
+                        },
                         onRefresh = { refreshKey++ },
                         backup = backup,
                     )
@@ -182,6 +202,8 @@ private fun PartitionWorkspace(
         filterGroups(reading.groups, query)
     }
     val workspaceHeight = 620.dp
+    val reducedMotion = rememberReducedMotion()
+    val detailSlide = with(LocalDensity.current) { 6.dp.roundToPx() }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -206,13 +228,34 @@ private fun PartitionWorkspace(
                 // 右卡的操作按钮在 18dp 内容边距之上结束；左卡同步留出同高边距，底边齐平。
                 modifier = Modifier.weight(0.48f).fillMaxHeight().padding(bottom = 18.dp),
             )
-            PartitionDetailCard(
-                reading = reading,
-                partitionId = selectedId,
-                backup = backup,
-                fillHeight = true,
+            // 详情切换过渡（批 4）：contentKey=选中 id，仅真实换选时 180ms 淡入+6dp
+            // 微滑；备份态等内部重组不触发。减弱动效退化为纯淡入。
+            AnimatedContent(
+                targetState = selectedId,
+                transitionSpec = {
+                    val enter = if (reducedMotion) {
+                        fadeIn(tween(160))
+                    } else {
+                        fadeIn(tween(180)) + slideInVertically(tween(180)) { detailSlide }
+                    }
+                    val exit = if (reducedMotion) {
+                        fadeOut(tween(120))
+                    } else {
+                        fadeOut(tween(120)) + slideOutVertically(tween(120)) { -detailSlide / 2 }
+                    }
+                    enter togetherWith exit
+                },
+                label = "partitionDetailSwap",
                 modifier = Modifier.weight(0.52f).fillMaxHeight(),
-            )
+            ) { id ->
+                PartitionDetailCard(
+                    reading = reading,
+                    partitionId = id,
+                    backup = backup,
+                    fillHeight = true,
+                    modifier = Modifier.fillMaxHeight(),
+                )
+            }
         }
     }
 }
@@ -566,14 +609,24 @@ private fun PartitionListRow(
         row.aliases,
         row.typeCode,
     )
+    // 按压反馈（批 4）：indication=null 去掉 Material 水波纹，改用底色微染。
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     Row(
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(
-                if (selected) AtlasColors.Info.copy(alpha = 0.13f)
-                else Color.Transparent,
+                when {
+                    selected -> AtlasColors.Info.copy(alpha = 0.13f)
+                    pressed -> colors.content.copy(alpha = 0.06f)
+                    else -> Color.Transparent
+                },
             )
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -666,7 +719,7 @@ private fun PartitionDetailCard(
     val row = reading.alignedRows.firstOrNull { it.id == partitionId }
     if (row == null) {
         GlasmioCard(modifier) {
-            PartitionEmpty(colors.content, Modifier.fillMaxSize())
+            PartitionEmpty(Modifier.fillMaxSize())
         }
         return
     }
@@ -885,8 +938,8 @@ private fun PartitionDetailScreen(partitionId: String) {
         subtitle = subtitle,
     ) {
         when {
-            reading == null -> item { PartitionLoading(LocalGlassColors.current.content) }
-            row == null -> item { PartitionEmpty(LocalGlassColors.current.content) }
+            reading == null -> item { PartitionLoading() }
+            row == null -> item { PartitionEmpty() }
             else -> item {
                 PartitionDetailCard(
                     reading = reading,
@@ -918,6 +971,7 @@ private data class PendingBackup(val alias: String, val expectedBytes: Long)
 private fun rememberPartitionBackupController(): PartitionBackupController {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
     var state by remember { mutableStateOf<PartitionBackupState>(PartitionBackupState.Idle) }
     var pending by remember { mutableStateOf<PendingBackup?>(null) }
     val picker = rememberLauncherForActivityResult(
@@ -934,8 +988,12 @@ private fun rememberPartitionBackupController(): PartitionBackupController {
                     backupToUserDestination(context, uri, target)
                 }
                 state = if (result is RootResult.Ok) {
+                    // 备份结果触觉（批 4）：成功 CONFIRM（API 30+，minSdk 31 无需守卫）、
+                    // 失败 LongPress。
+                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                     PartitionBackupState.Done(target.alias)
                 } else {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     PartitionBackupState.Failed(target.alias)
                 }
             }
@@ -1052,7 +1110,7 @@ private fun PartitionCompactCatalog(
         },
     ) {
         if (reading == null) {
-            item { PartitionLoading(LocalGlassColors.current.content) }
+            item { PartitionLoading() }
         } else {
             item {
                 PartitionRailPanel(
@@ -1194,40 +1252,22 @@ private fun filterGroups(
 }
 
 @Composable
-private fun PartitionLoading(contentColor: Color, modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier.fillMaxWidth().padding(32.dp),
-    ) {
-        CircularProgressIndicator(color = AtlasColors.Android, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = stringResource(R.string.partition_loading),
-            style = GlasmioTheme.typography.bodyLarge,
-            color = contentColor.copy(alpha = 0.60f),
-        )
-    }
+// 加载/空态换上游 GlasmioContentUnavailableView（批 4）：loading 自带进度指示器。
+private fun PartitionLoading(modifier: Modifier = Modifier) {
+    GlasmioContentUnavailableView(
+        configuration = GlasmioContentUnavailableConfiguration.loading(
+            stringResource(R.string.partition_loading),
+        ),
+        modifier = modifier,
+    )
 }
 
 @Composable
-private fun PartitionEmpty(contentColor: Color, modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier.fillMaxWidth().padding(24.dp),
-    ) {
-        Icon(
-            Icons.Default.Storage,
-            contentDescription = null,
-            tint = contentColor.copy(alpha = 0.54f),
-            modifier = Modifier.size(32.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.partition_none_selected),
-            style = GlasmioTheme.typography.bodyMedium,
-            color = contentColor.copy(alpha = 0.64f),
-        )
-    }
+private fun PartitionEmpty(modifier: Modifier = Modifier) {
+    GlasmioContentUnavailableView(
+        configuration = GlasmioContentUnavailableConfiguration.empty(
+            stringResource(R.string.partition_none_selected),
+        ),
+        modifier = modifier,
+    )
 }

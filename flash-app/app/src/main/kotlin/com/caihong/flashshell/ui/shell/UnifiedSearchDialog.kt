@@ -12,18 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,19 +26,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.ui.Screen
-import com.caihong.flashshell.ui.designsystem.AtlasColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -63,7 +55,7 @@ fun UnifiedSearchDialog(
     onResult: (UnifiedSearchResult) -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(TextFieldValue("")) }
     var partitions by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(Unit) {
         partitions = withContext(Dispatchers.IO) {
@@ -133,7 +125,7 @@ fun UnifiedSearchDialog(
             Screen.Settings,
         ),
     )
-    val needle = query.trim().lowercase()
+    val needle = query.text.trim().lowercase()
     val results = if (needle.isEmpty()) {
         entries
     } else {
@@ -171,53 +163,18 @@ fun UnifiedSearchDialog(
                     .background(colors.groupedBackground)
                     .padding(16.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(colors.content.copy(alpha = 0.065f))
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Default.Search,
-                        contentDescription = null,
-                        tint = colors.secondaryContent,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(Modifier.width(9.dp))
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = GlasmioTheme.typography.bodyLarge.copy(color = colors.content),
-                        cursorBrush = SolidColor(AtlasColors.Info),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.search_unified_hint),
-                                        style = GlasmioTheme.typography.bodyLarge,
-                                        color = colors.secondaryContent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                inner()
-                            }
-                        },
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = null,
-                            tint = colors.secondaryContent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
+                // 搜索行换上游 GlasmioSearchBar（批 4）：常开玻璃场+关闭钮，
+                // 结果随输入实时过滤，onSearch 无需动作。
+                GlasmioSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    active = true,
+                    onActiveChange = {},
+                    onClose = onDismiss,
+                    placeholder = stringResource(R.string.search_unified_hint),
+                    closeContentDescription = stringResource(R.string.search_close),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(10.dp))
                 if (results.isEmpty()) {
                     Text(

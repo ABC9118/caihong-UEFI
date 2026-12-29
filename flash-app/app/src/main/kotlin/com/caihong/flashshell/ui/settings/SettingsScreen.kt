@@ -15,9 +15,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +34,8 @@ import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -227,15 +227,17 @@ private fun AboutGroup() {
         }
     }
     if (showLicense) {
-        AlertDialog(
+        // 许可对话框换上游 GlasmioAlertDialog（批 4，去 Material 残留）。
+        GlasmioAlertDialog(
             onDismissRequest = { showLicense = false },
-            title = { Text(stringResource(R.string.about_license)) },
-            text = { Text(stringResource(R.string.license_text)) },
-            confirmButton = {
-                TextButton(onClick = { showLicense = false }) {
-                    Text(stringResource(R.string.done))
-                }
-            },
+            title = stringResource(R.string.about_license),
+            message = stringResource(R.string.license_text),
+            buttons = listOf(
+                GlasmioAlertButtonSpec(
+                    label = stringResource(R.string.done),
+                    onClick = { showLicense = false },
+                ),
+            ),
         )
     }
 }

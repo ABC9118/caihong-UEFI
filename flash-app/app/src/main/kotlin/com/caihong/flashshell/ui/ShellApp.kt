@@ -1,6 +1,7 @@
 package com.caihong.flashshell.ui
 
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibility
@@ -55,6 +56,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
+import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.files.FilesScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
@@ -103,6 +105,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.GlasmioTooltip
 
 /**
  * 平板壳（v0.2 批 BC 形态：nav3 场景模型+上游 GlasmioNavigationBar 顶/底两落位+侧栏切换贯通）。
@@ -208,6 +211,7 @@ fun ShellApp() {
     var manageScope by rememberSaveable { mutableIntStateOf(0) }
     val manageScopeMenuAnchor = rememberGlasmioMenuAnchorState()
     var manageScopeMenuExpanded by remember { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
 
     fun navigate(route: String) {
         if (activeStack.last() != route) activeStack.add(route)
@@ -268,15 +272,19 @@ fun ShellApp() {
             modifier = Modifier.size(18.dp),
         )
     }
+    // 主题切换加悬停/长按提示（批 4）：GlasmioTooltip 走独立 Popup 窗口，不被玻璃栏裁剪。
+    val themeToggleLabel = stringResource(
+        if (darkTheme) R.string.theme_switch_to_light else R.string.theme_switch_to_dark,
+    )
     val themeToggleAction = GlasmioHeaderAction(
         key = "appearance.toggle",
         visualKey = if (darkTheme) "sun.max" else "moon",
-        contentDescription = stringResource(
-            if (darkTheme) R.string.theme_switch_to_light else R.string.theme_switch_to_dark,
-        ),
+        contentDescription = themeToggleLabel,
         onClick = { updateDarkTheme(!darkTheme) },
     ) {
-        SfIcon(if (darkTheme) "sun.max" else "moon", null)
+        GlasmioTooltip(text = themeToggleLabel) {
+            SfIcon(if (darkTheme) "sun.max" else "moon", null)
+        }
     }
     // 管理范围回退动作（仅非 TopTabs 布局）：顶栏布局下范围切换已改挂在胶囊右侧的
     // GlasmioSegmentedControl；底栏/侧栏布局没有顶栏胶囊，退回头部菜单（上游
@@ -418,8 +426,13 @@ fun ShellApp() {
                                         // 上下文展开）；偏移按胶囊自然宽度计算，tab bar 保持居中不动。
                                         AnimatedVisibility(
                                             visible = selectedRoot == Screen.Manage.name,
-                                            enter = fadeIn(tween(160)) +
-                                                slideInHorizontally(tween(240)) { -it },
+                                            // 减弱动效（批 4）：去掉横滑，仅淡入。
+                                            enter = if (reducedMotion) {
+                                                fadeIn(tween(160))
+                                            } else {
+                                                fadeIn(tween(160)) +
+                                                    slideInHorizontally(tween(240)) { -it }
+                                            },
                                             exit = fadeOut(tween(120)),
                                             modifier = Modifier
                                                 .align(Alignment.CenterStart)
@@ -439,7 +452,14 @@ fun ShellApp() {
                                                     1 to stringResource(R.string.manage_scope_windows),
                                                 ),
                                                 selected = manageScope,
-                                                onSelected = { manageScope = it },
+                                                onSelected = {
+                                                    if (it != manageScope) {
+                                                        view.performHapticFeedback(
+                                                            HapticFeedbackConstants.VIRTUAL_KEY,
+                                                        )
+                                                    }
+                                                    manageScope = it
+                                                },
                                             )
                                         }
                                     }
@@ -527,13 +547,25 @@ fun ShellApp() {
                         ) { menuBackdrop, close ->
                             GlasmioMenuItem(
                                 title = stringResource(R.string.manage_group_android),
-                                onClick = { manageScope = 0; close() },
+                                onClick = {
+                                    if (manageScope != 0) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                    }
+                                    manageScope = 0
+                                    close()
+                                },
                                 checked = manageScope == 0,
                                 backdrop = menuBackdrop,
                             )
                             GlasmioMenuItem(
                                 title = stringResource(R.string.manage_group_windows),
-                                onClick = { manageScope = 1; close() },
+                                onClick = {
+                                    if (manageScope != 1) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                    }
+                                    manageScope = 1
+                                    close()
+                                },
                                 checked = manageScope == 1,
                                 backdrop = menuBackdrop,
                             )

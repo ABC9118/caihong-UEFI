@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.home
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +65,7 @@ import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.atlasPartitionColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
+import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -233,7 +236,8 @@ private fun AndroidSystemCard(
     }
     val fraction by animateFloatAsState(
         targetValue = availableFraction,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 220f),
+        // 临界阻尼（批 4）：容量表读数收敛不回弹。
+        animationSpec = spring(dampingRatio = 1f, stiffness = 220f),
         label = "androidStorageAvailability",
     )
     val availableText = availableBytes?.let(PartitionMath::formatGiB) ?: "—"
@@ -638,6 +642,7 @@ private fun CapacityGauge(
 @Composable
 private fun PartitionAtlasCard(reading: HomeReading) {
     val colors = LocalGlassColors.current
+    val view = LocalView.current
     val segments = remember(reading.partitionSegments) {
         reading.partitionSegments.filter { it.role != null }
     }
@@ -714,14 +719,20 @@ private fun PartitionAtlasCard(reading: HomeReading) {
             PartitionBand(
                 segments = segments,
                 selectedKey = selectedKey,
-                onSelect = { selectedKey = it },
+                onSelect = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    selectedKey = it
+                },
             )
             Spacer(Modifier.height(14.dp))
             RoleLegend(
                 roles = roles,
                 selectedRole = selectedRole,
                 onSelect = { role ->
-                    segments.firstOrNull { it.role == role }?.key?.let { selectedKey = it }
+                    segments.firstOrNull { it.role == role }?.key?.let {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        selectedKey = it
+                    }
                 },
             )
         }
@@ -735,6 +746,7 @@ private fun PartitionBand(
     onSelect: (String) -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val reducedMotion = rememberReducedMotion()
     val fractions = remember(segments) {
         HomeBandMath.displayFractions(segments.map { it.bytes })
     }
@@ -745,7 +757,12 @@ private fun PartitionBand(
     )
     val inactiveTop by animateDpAsState(
         targetValue = if (selectedKey == null) 0.dp else 6.dp,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        // 临界阻尼+减弱动效直落（批 4）：选中段「升起」不再过冲。
+        animationSpec = if (reducedMotion) {
+            tween(durationMillis = 1)
+        } else {
+            spring(dampingRatio = 1f, stiffness = 360f)
+        },
         label = "bandInactiveTop",
     )
     val descriptionBuilder = StringBuilder()

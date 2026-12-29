@@ -80,6 +80,7 @@
     <string name="partition_subtitle">Live disk layout and readable partition details</string>
     <string name="search_hint">Search partitions</string>
     <string name="search_unified_hint">Search pages, settings and partitions</string>
+    <string name="search_close">Close search</string>
     <string name="search_no_results">No matches</string>
     <string name="search_cancel">Cancel</string>
     <string name="partition_empty_title">No partition matches</string>

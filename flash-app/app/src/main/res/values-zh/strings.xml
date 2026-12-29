@@ -80,6 +80,7 @@
     <string name="partition_subtitle">实时整盘布局与可读分区详情</string>
     <string name="search_hint">搜索分区</string>
     <string name="search_unified_hint">搜索页面、设置与分区</string>
+    <string name="search_close">关闭搜索</string>
     <string name="search_no_results">没有匹配项</string>
     <string name="search_cancel">取消</string>
     <string name="partition_empty_title">无匹配分区</string>

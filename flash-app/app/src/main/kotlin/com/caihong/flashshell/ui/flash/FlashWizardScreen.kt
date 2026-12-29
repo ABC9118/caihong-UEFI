@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.flash
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
@@ -74,6 +76,7 @@ fun FlashWizardScreen(
     var ntfsConfirmed by rememberSaveable { mutableStateOf(false) }
     var confirmVisible by rememberSaveable { mutableStateOf(false) }
     val colors = LocalGlassColors.current
+    val view = LocalView.current
 
     LaunchedEffect(step) {
         if (step == WizardStep.Intro) {
@@ -277,9 +280,17 @@ fun FlashWizardScreen(
                 onBack = { FlashWizardSteps.previous(step)?.let { step = it } },
                 onAdvance = {
                     when (step) {
-                        WizardStep.Manifest -> confirmVisible = true
+                        // 步骤提交触觉（批 4）：普通推进 VirtualKey；Manifest 开确认
+                        // 对话框=提交时刻，ContextClick。
+                        WizardStep.Manifest -> {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            confirmVisible = true
+                        }
                         WizardStep.Verify -> Unit
-                        else -> FlashWizardSteps.next(step)?.let { step = it }
+                        else -> FlashWizardSteps.next(step)?.let {
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            step = it
+                        }
                     }
                 },
                 onFinish = onFinish,
@@ -309,6 +320,7 @@ fun FlashWizardScreen(
                 GlasmioAlertButtonSpec(
                     label = stringResource(R.string.start_flash),
                     onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         confirmVisible = false
                         step = WizardStep.Download
                     },
