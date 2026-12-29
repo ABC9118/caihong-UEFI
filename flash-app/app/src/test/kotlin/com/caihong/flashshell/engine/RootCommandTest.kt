@@ -1,6 +1,7 @@
 package com.caihong.flashshell.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
@@ -18,8 +19,20 @@ class RootCommandTest {
             RootCommand.BackupByName("boot_a"),
             RootCommand.ReadProcPartitions,
             RootCommand.GetpropOem,
+            RootCommand.ReadVolumeUsage("esp"),
         ).forEach {
             assertEquals("su", it.argv.first())
+        }
+    }
+
+    @Test
+    fun readVolumeUsage_isQuotedMountPointAndRejectsInjection() {
+        assertEquals(
+            listOf("su", "-c", "df -B1 '/data/local/tmp/caihong-mounts/esp'"),
+            RootCommand.ReadVolumeUsage("esp").argv,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.ReadVolumeUsage("esp; id")
         }
     }
 

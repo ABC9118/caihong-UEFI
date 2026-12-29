@@ -3,12 +3,15 @@ package com.caihong.flashshell.ui
 import android.content.Context
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,7 +99,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 
 /**
@@ -273,9 +278,9 @@ fun ShellApp() {
     ) {
         SfIcon(if (darkTheme) "sun.max" else "moon", null)
     }
-    // 顶栏管理范围子菜单动作：图标走上游 SfIcon 符号链（slider.* → Tune 向量兜底），
-    // menuAnchor 让 GlasmioMenu 以该按钮几何为锚展开（上游 GlasmioNavigationBackMenu
-    // 同范式）。
+    // 管理范围回退动作（仅非 TopTabs 布局）：顶栏布局下范围切换已改挂在胶囊右侧的
+    // GlasmioSegmentedControl；底栏/侧栏布局没有顶栏胶囊，退回头部菜单（上游
+    // GlasmioHeaderAction menuAnchor + GlasmioMenu，GlasmioNavigationBackMenu 同范式）。
     val manageScopeAction = GlasmioHeaderAction(
         key = "manage.scope",
         visualKey = "slider.horizontal.3",
@@ -376,7 +381,11 @@ fun ShellApp() {
                                         GlasmioHeaderGroup(
                                             "primary",
                                             buildList {
-                                                if (isManageRoot) add(manageScopeAction)
+                                                if (isManageRoot &&
+                                                    navigationLayout != GlasmioNavigationLayout.TopTabs
+                                                ) {
+                                                    add(manageScopeAction)
+                                                }
                                                 add(themeToggleAction)
                                             },
                                         ),
@@ -387,7 +396,11 @@ fun ShellApp() {
                             // 接统一搜索面板（页面/设置项/by-name 分区），不保留无动作按钮。
                             topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
                                 { availableWidth ->
-                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                    val capped = availableWidth.coerceAtMost(760.dp)
+                                    BoxWithConstraints(
+                                        Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.TopCenter,
+                                    ) {
                                         GlasmioTabBar(
                                             items = tabItems,
                                             selectedKey = selectedRoot,
@@ -398,10 +411,37 @@ fun ShellApp() {
                                             searchLabel = stringResource(R.string.nav_search),
                                             onSidebarToggle = { adaptiveNavigation.toggleSidebar() },
                                             sidebarToggleLabel = stringResource(R.string.nav_sidebar_toggle),
-                                            modifier = Modifier.widthIn(
-                                                max = availableWidth.coerceAtMost(760.dp),
-                                            ),
+                                            modifier = Modifier.widthIn(max = capped),
                                         )
+                                        // 管理范围切换（用户裁定 2026-12-29）：选中管理 tab 后
+                                        // 在顶栏胶囊右缘展开上游 GlasmioSegmentedControl（苹果式
+                                        // 上下文展开）；偏移按胶囊自然宽度计算，tab bar 保持居中不动。
+                                        AnimatedVisibility(
+                                            visible = selectedRoot == Screen.Manage.name,
+                                            enter = fadeIn(tween(160)) +
+                                                slideInHorizontally(tween(240)) { -it },
+                                            exit = fadeOut(tween(120)),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .padding(
+                                                    start = (maxWidth + minOf(
+                                                        GlasmioTabBarDefaults.preferredWidth(
+                                                            tabItems,
+                                                            showsSidebar = true,
+                                                        ),
+                                                        capped,
+                                                    )) / 2 + 12.dp,
+                                                ),
+                                        ) {
+                                            GlasmioSegmentedControl(
+                                                items = listOf(
+                                                    0 to stringResource(R.string.manage_scope_android),
+                                                    1 to stringResource(R.string.manage_scope_windows),
+                                                ),
+                                                selected = manageScope,
+                                                onSelected = { manageScope = it },
+                                            )
+                                        }
                                     }
                                 }
                             } else null,
@@ -472,10 +512,13 @@ fun ShellApp() {
                                 onResult = ::openSearchResult,
                             )
                         }
-                        // 管理范围子菜单：锚在顶栏 manage.scope 动作上（menuAnchorState
-                        // 用触发器布局定位）；离开管理 tab 时随 selectedRoot 守卫收起。
+                        // 管理范围回退菜单（非 TopTabs 布局）：锚在头部 manage.scope 动作上
+                        // （menuAnchorState 用触发器布局定位）；顶栏布局下范围切换在胶囊右侧，
+                        // 此菜单不展开。
                         GlasmioMenu(
-                            expanded = manageScopeMenuExpanded && selectedRoot == Screen.Manage.name,
+                            expanded = manageScopeMenuExpanded &&
+                                selectedRoot == Screen.Manage.name &&
+                                navigationLayout != GlasmioNavigationLayout.TopTabs,
                             onExpandedChange = { manageScopeMenuExpanded = it },
                             itemCount = 2,
                             menuAnchorState = manageScopeMenuAnchor,

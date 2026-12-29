@@ -220,6 +220,8 @@
     <string name="tab_ops">操作</string>
     <string name="manage_group_android">安卓操作</string>
     <string name="manage_group_windows">Windows 操作</string>
+    <string name="manage_scope_android">安卓</string>
+    <string name="manage_scope_windows">Windows</string>
     <string name="manage_available">当前可用</string>
     <string name="manage_reference">只读与尚未开放</string>
     <string name="manage_group_checks">设备检查</string>

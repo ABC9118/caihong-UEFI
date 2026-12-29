@@ -220,6 +220,8 @@
     <string name="tab_ops">Actions</string>
     <string name="manage_group_android">Android ops</string>
     <string name="manage_group_windows">Windows ops</string>
+    <string name="manage_scope_android">Android</string>
+    <string name="manage_scope_windows">Windows</string>
     <string name="manage_available">Available now</string>
     <string name="manage_reference">Read-only &amp; upcoming</string>
     <string name="manage_group_checks">Device checks</string>

@@ -12,16 +12,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.caihong.flashshell.data.BuildPropSource
+import com.caihong.flashshell.data.MountableVolumeKind
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.PartitionByName
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.data.PartRole
+import com.caihong.flashshell.data.VolumeUsage
 import com.caihong.flashshell.engine.ProbeState
 import com.caihong.flashshell.engine.RootCommand
 import com.caihong.flashshell.engine.RootExec
 import com.caihong.flashshell.engine.RootResult
+import com.caihong.flashshell.ui.files.FilesystemUsageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -34,7 +37,9 @@ import kotlinx.coroutines.withContext
  * · /data=StatFs live（零权限）；Android 版本=Build.VERSION.RELEASE；
  * · GPT 数字=fixture 几何+live proc/sysfs/root-proc 尺寸按分区序号对齐替换（名称/类型码沿用
  *   fixture 如实标注——live 通道无类型信息）；
- * · ESP/Windows「已用」保持 null，直到真实文件系统只读读取器接入；绝不拿分区大小冒充；
+ * · ESP/Windows「已用」由 FilesystemUsageRepository 异步补齐（复用文件页只读挂载
+ *   会话 + df -B1）；基线组装为 null，挂载/读取失败保持 null，UI 如实「暂不可读」，
+ *   绝不拿分区大小冒充；
  * · 构成条=HomeMath.roleDonutSegments 角色维度（小分区/super/userdata/ESP/Windows/
  *   Linux/macOS/其他）；当前只确认“发现对应分区”，不凭分区存在声称系统已安装。
  * · root 状态=ProbeState.rootOk（RootGate 探针共享态）。
@@ -75,11 +80,24 @@ data class HomeReading(
 @Composable
 fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
     val context = LocalContext.current
-    var reading by remember(refreshKey) { mutableStateOf<HomeReading?>(null) }
-    LaunchedEffect(refreshKey) {
-        reading = withContext(Dispatchers.IO) { assembleHomeReading(context) }
+    var base by remember(refreshKey) { mutableStateOf<HomeReading?>(null) }
+    var usage by remember(refreshKey) {
+        mutableStateOf(emptyMap<MountableVolumeKind, VolumeUsage>())
     }
-    return reading
+    LaunchedEffect(refreshKey) {
+        base = withContext(Dispatchers.IO) { assembleHomeReading(context) }
+    }
+    // 容量读数与主读数分离：ntfs-3g 首挂可能数秒，不阻塞首页基础信息落地。
+    LaunchedEffect(refreshKey) {
+        usage = withContext(Dispatchers.IO) { FilesystemUsageRepository.readEspAndWindowsUsage() }
+    }
+    val loaded = base
+    return remember(loaded, usage) {
+        loaded?.copy(
+            espUsedBytes = usage[MountableVolumeKind.Esp]?.usedBytes,
+            windowsUsedBytes = usage[MountableVolumeKind.Windows]?.usedBytes,
+        )
+    }
 }
 
 private fun assembleHomeReading(context: Context): HomeReading {

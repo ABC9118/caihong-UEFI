@@ -29,6 +29,9 @@ sealed interface VolumeMountState {
     data class Failed(val message: String) : VolumeMountState
 }
 
+/** 已挂载卷的真实已用/总量（字节），来自 df -B1；UI 绝不拿分区大小冒充。 */
+data class VolumeUsage(val usedBytes: Long, val totalBytes: Long)
+
 data class FileEntry(
     val name: String,
     val path: String,
@@ -96,6 +99,33 @@ object FileBrowserMath {
                 kind = mountableVolumeKind(alias, fsType),
             )
         }.distinctBy { it.alias }.toList()
+
+    /**
+     * df -B1 输出解析：取末列与挂载点一致的数据行（列序 fs、size、used、avail、
+     * use%、mount）。行缺失、列不齐或数值不合理时返回 null，调用方按「暂不可读」
+     * 如实回落，不伪造容量。
+     */
+    fun parseDfBytes(text: String, mountPath: String): VolumeUsage? {
+        val line = text.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { candidate ->
+                val tokens = candidate.split(dfWhitespace)
+                tokens.size >= 6 &&
+                    tokens.last() == mountPath &&
+                    tokens[1].isDigitString() &&
+                    tokens[2].isDigitString()
+            }
+            ?: return null
+        val tokens = line.split(dfWhitespace)
+        val total = tokens[1].toLongOrNull() ?: return null
+        val used = tokens[2].toLongOrNull() ?: return null
+        if (total <= 0L || used < 0L || used > total) return null
+        return VolumeUsage(usedBytes = used, totalBytes = total)
+    }
+
+    private val dfWhitespace = Regex("\\s+")
+
+    private fun String.isDigitString(): Boolean = isNotEmpty() && all { it in '0'..'9' }
 
     fun parseDirectoryListing(text: String): List<FileEntry> =
         text.lineSequence().mapNotNull { raw ->

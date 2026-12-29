@@ -63,6 +63,15 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
+    /** 已挂载卷的真实容量：df -B1 读挂载点；路径由挂载点派生，不接受调用方传入。 */
+    data class ReadVolumeUsage(val alias: String) : RootCommand(
+        listOf("su", "-c", "df -B1 ${shQuote(volumeMountPoint(alias))}"),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+        }
+    }
+
     /** 清理进程重启前遗留的应用内挂载点。 */
     object CleanupStaleVolumeMounts : RootCommand(
         listOf(

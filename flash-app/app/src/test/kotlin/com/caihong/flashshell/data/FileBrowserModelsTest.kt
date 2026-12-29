@@ -44,6 +44,41 @@ class FileBrowserModelsTest {
     }
 
     @Test
+    fun parseDfBytes_reads_used_total_from_mounted_row() {
+        val usage = FileBrowserMath.parseDfBytes(
+            """
+            Filesystem 1B-blocks Used Available Use% Mounted on
+            /dev/block/loop0 1073741824 536870912 536870912 50% /data/local/tmp/caihong-mounts/esp
+            """.trimIndent(),
+            "/data/local/tmp/caihong-mounts/esp",
+        )
+        assertEquals(VolumeUsage(536870912L, 1073741824L), usage)
+    }
+
+    @Test
+    fun parseDfBytes_rejects_missing_row_zero_and_out_of_range() {
+        val mount = "/data/local/tmp/caihong-mounts/windows"
+        assertNull(
+            FileBrowserMath.parseDfBytes(
+                "Filesystem 1B-blocks Used Available Use% Mounted on",
+                mount,
+            ),
+        )
+        assertNull(
+            FileBrowserMath.parseDfBytes(
+                "/dev/block/sda1 0 5 3 100% $mount",
+                mount,
+            ),
+        )
+        assertNull(
+            FileBrowserMath.parseDfBytes(
+                "/dev/block/sda1 100 200 50 200% $mount",
+                mount,
+            ),
+        )
+    }
+
+    @Test
     fun parseDirectoryListing_sorts_directories_first_and_classifies_files() {
         val entries = FileBrowserMath.parseDirectoryListing(
             """
