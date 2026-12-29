@@ -44,33 +44,44 @@ function Invoke-Capture {
         [int]$TimeoutMs = 30000
     )
 
-    $id = [Guid]::NewGuid().ToString('N')
-    $outFile = Join-Path $TempDir ("ch-touch-{0}.out" -f $id)
-    $errFile = Join-Path $TempDir ("ch-touch-{0}.err" -f $id)
+    $stdout = ''
+    $stderr = ''
     $rc = 127
+    $p = $null
     try {
-        $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru `
-            -NoNewWindow -RedirectStandardOutput $outFile `
-            -RedirectStandardError $errFile -ErrorAction Stop
+        # WinPE PowerShell can leave Start-Process -PassThru ExitCode null even
+        # after WaitForExit. Drive the .NET Process object directly so callers
+        # can safely use numeric exit codes for destructive-path decisions.
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Exe
+        $psi.Arguments = $Arguments
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $p = New-Object System.Diagnostics.Process
+        $p.StartInfo = $psi
+        if (-not $p.Start()) { throw "process did not start: $Exe" }
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        $errTask = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit($TimeoutMs)) {
             try { $p.Kill() } catch {}
+            try { [void]$p.WaitForExit(5000) } catch {}
             $rc = 124
         } else {
-            $rc = $p.ExitCode
+            $p.Refresh()
+            $rc = [int]$p.ExitCode
         }
+        try { $stdout = $outTask.GetAwaiter().GetResult() } catch {}
+        try { $stderr = $errTask.GetAwaiter().GetResult() } catch {}
     } catch {
         $rc = 127
-        [System.IO.File]::WriteAllText($errFile, $_.ToString())
+        $stderr = $_.ToString()
     }
 
     $parts = @()
-    if (Test-Path -LiteralPath $outFile) {
-        $parts += @(Get-Content -LiteralPath $outFile -ErrorAction SilentlyContinue)
-    }
-    if (Test-Path -LiteralPath $errFile) {
-        $parts += @(Get-Content -LiteralPath $errFile -ErrorAction SilentlyContinue)
-    }
-    Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue
+    if ($stdout) { $parts += @($stdout) }
+    if ($stderr) { $parts += @($stderr) }
     return [pscustomobject]@{
         ExitCode = $rc
         Output = (($parts | ForEach-Object { "$_" }) -join "`r`n").Trim()
@@ -95,6 +106,7 @@ try {
 
 $Started = Get-Date
 Add-Log ("=== caihongtouch ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
+Add-Log 'harness revision: numeric exit capture v2'
 Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
 
 # Preserve any probe log produced by a driver already baked into this WIM

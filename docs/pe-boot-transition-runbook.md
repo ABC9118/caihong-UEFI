@@ -174,6 +174,9 @@ Boot Index；只比较文件总数或卷 1 可能得出错误结论。
    加载的是 ESP 新包。结果写入同目录 `run.txt`，包括四件套 SHA-256 和全部
    命令输出。不得在设备仍活跃时执行 `sc stop` 或 `/force` 卸载；v1.4.0.2
    真机 0xCE 正是从这条不安全路径暴露。
+   `Invoke-Capture` 必须直接使用 .NET `Process` 的整数 `ExitCode`；WinPE
+   PowerShell 的 `Start-Process -PassThru` 可能在进程结束后仍返回空值，不能
+   用于“停用成功才继续”的安全判定。
 4. 隐藏 watcher 持续观察 `X:\Windows\caihongtouch.log`。内容每次变化时，先写
    `driver-log.tmp`，再改名为新的 `driver-log-NNN.txt`，因此硬挂或进入 900E
    时仍能从 ESP 取到最后若干份已刷盘快照。`watch-status.txt` 给出最新序号和
