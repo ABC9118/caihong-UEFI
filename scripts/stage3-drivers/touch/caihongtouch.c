@@ -568,16 +568,25 @@ static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits) {
     KeReleaseSpinLock(&E->Lock, oldIrql);
 }
 
-/* v1.4.0.10: boot-relative timestamp (seconds.millis in hex) so driver
-   markers can be correlated with setupapi.dev.log sections. Spinlock-safe
-   at any IRQL <= DISPATCH; callers that flush must be at PASSIVE.
-   KeQuerySystemTime is a WDK macro (not an ntoskrnl export), so use the
-   exported KeQueryInterruptTime - same 100ns boot-relative scale. */
+/* v1.4.0.10: monotonic timestamp (seconds.millis in hex) so driver markers
+   can be ordered against each other and against setupapi event gaps.
+   Spinlock-safe at any IRQL <= DISPATCH; callers that flush must be at
+   PASSIVE. KeQuerySystemTime/KeQueryInterruptTime are ARM64 intrinsics
+   (not in ntoskrnl.lib), so derive time from the exported QPC. */
+static LARGE_INTEGER g_TouchQpcFreq; /* zero until first LogAppendTime call */
 static VOID LogAppendTime(PTOUCH_DEV_EXT E) {
-    ULONGLONG t100ns = 0;
-    KeQueryInterruptTime(&t100ns);
-    ULONG secs = (ULONG)(t100ns / 10000000ULL);
-    ULONG milli = (ULONG)((t100ns / 10000ULL) % 1000ULL);
+    LARGE_INTEGER now = KeQueryPerformanceCounter(NULL);
+    ULONGLONG freq = (ULONGLONG)g_TouchQpcFreq.QuadPart;
+    if (freq == 0ULL) {
+        LARGE_INTEGER f;
+        KeQueryPerformanceCounter(&f);
+        freq = (ULONGLONG)f.QuadPart;
+        if (freq == 0ULL) freq = 19200000ULL;
+        g_TouchQpcFreq.QuadPart = (LONGLONG)freq;
+    }
+    ULONGLONG ticks = (ULONGLONG)now.QuadPart;
+    ULONG secs = (ULONG)(ticks / freq);
+    ULONG milli = (ULONG)((ticks % freq) * 1000ULL / freq);
     LogAppendStr(E, "t=");
     LogAppendHex(E, secs, 4);
     LogAppendStr(E, ".");
