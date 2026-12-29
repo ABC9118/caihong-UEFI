@@ -123,11 +123,28 @@ try {
         4096,
         [System.IO.FileOptions]::WriteThrough)
     $script:RunStream.Flush($true)
-} catch {}
+# v1.4.0.10: the 2026-12-29 boot left run.txt stale while Copy-Item to the
+# same dir succeeded, so capture why the WriteThrough open failed and fall
+# back to a plain open (Flush($true) still pushes to the device).
+} catch {
+    try {
+        [System.IO.File]::WriteAllText((Join-Path $Root 'run-open-error.txt'), (Get-Date).ToString('o') + ' ' + $_.ToString())
+    } catch {}
+    try {
+        $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+        $script:RunStream = [System.IO.File]::Open(
+            $RunLog,
+            [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write,
+            $share,
+            4096)
+        $script:RunStream.Flush($true)
+    } catch {}
+}
 
 $Started = Get-Date
 Add-Log ("=== caihongtouch ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
-Add-Log 'harness revision: persistent driver logging v3 + setupapi capture'
+Add-Log 'harness revision: persistent driver logging v4 + setupapi capture/mirror'
 Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
 foreach ($oldLog in @($DirectLog, (Join-Path $Root 'watch-status.txt'))) {
     try { Remove-Item -LiteralPath $oldLog -Force -ErrorAction SilentlyContinue } catch {}
@@ -145,6 +162,9 @@ if (Test-Path -LiteralPath $DriverLog) {
         Add-Log ("could not snapshot pre-existing driver log: {0}" -f $_.Exception.Message)
     }
 }
+
+Add-Log ("mshidkmdf.sys present in PE: {0}" -f (Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\drivers\mshidkmdf.sys')))
+Report-Capture 'sc query mshidkmdf' (Invoke-Capture 'sc.exe' 'query mshidkmdf')
 
 $missing = @($Inf, $Sys, $Cat, $Cer) | Where-Object { -not (Test-Path -LiteralPath $_) }
 if ($missing.Count -gt 0) {
@@ -189,6 +209,14 @@ foreach ($old in $oldInfs) {
     Add-Log ("purging DriverStore package {0}" -f $old.Name)
     Report-Capture ("delete-driver " + $old.Name) (Invoke-Capture 'pnputil.exe' ('/delete-driver "{0}" /uninstall' -f $old.Name) 45000)
 }
+
+# v1.4.0.10: the old WIM-baked INF wrote UpperFilters=mshidkmdf into the
+# device hardware key; package removal does not reliably roll AddReg values
+# back, so clear them explicitly before installing the filter-free package.
+$EnumKey = 'HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\NVT36532\0'
+Report-Capture 'reg del UpperFilters' (Invoke-Capture 'reg.exe' ('delete "{0}" /v UpperFilters /f' -f $EnumKey))
+Report-Capture 'reg del MultiportDevice' (Invoke-Capture 'reg.exe' ('delete "{0}" /v MultiportDevice /f' -f $EnumKey))
+
 Add-Log 'stage: remove stale service and system driver copy'
 Report-Capture 'sc delete old' (Invoke-Capture 'sc.exe' 'delete caihongtouch')
 $OldSystemDriver = Join-Path $env:SystemRoot 'System32\drivers\caihongtouch.sys'
@@ -214,9 +242,23 @@ if (Test-Path -LiteralPath $SetupApiLog) {
     Add-Log 'no setupapi.dev.log yet (pre-enable)'
 }
 
-Add-Log 'stage: install v1.4.0.9 package'
+Add-Log 'stage: install v1.4.0.10 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
+
+# v1.4.0.10: /add-driver /install reconfigures and starts the device, so the
+# install+start (and any immediate removal) lands in setupapi right here.
+# Snapshot before the enable-device steps can add more noise.
+Start-Sleep -Seconds 2
+Report-Capture 'ACPI NVT36532 state after install' (Invoke-Capture 'pnputil.exe' ('/enum-devices /instanceid "{0}"' -f $InstanceId))
+if (Test-Path -LiteralPath $SetupApiLog) {
+    try {
+        Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi-after-install.log') -Force
+        Add-Log 'copied setupapi.dev.log (after-install) to package dir'
+    } catch {
+        Add-Log ("could not copy setupapi.dev.log after-install: {0}" -f $_.Exception.Message)
+    }
+}
 
 # Give the driver a native NT path on the ESP. Its PASSIVE-level log flushes
 # survive a bugcheck, unlike X:\Windows\caihongtouch.log on the PE ramdisk.
@@ -252,6 +294,9 @@ Start-Sleep -Seconds 2
 Report-Capture 'pnputil scan-devices 2' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
 Report-Capture 'pnputil enum HIDClass' (Invoke-Capture 'pnputil.exe' '/enum-devices /class HIDClass' 30000)
 
+# v1.4.0.10: give PnP a few seconds to record any removal/rollback section
+# before snapshotting, then snapshot again at the very end as a settle copy.
+Start-Sleep -Seconds 5
 if (Test-Path -LiteralPath $SetupApiLog) {
     try {
         Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi.dev.log') -Force

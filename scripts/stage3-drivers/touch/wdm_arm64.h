@@ -365,6 +365,7 @@ NTKERNELAPI LONG     KeSetEvent(PKEVENT Event, LONG Increment, BOOLEAN Wait);
 NTKERNELAPI VOID     KeClearEvent(PKEVENT Event);
 NTKERNELAPI NTSTATUS KeWaitForSingleObject(PVOID Object, ULONG WaitReason, CCHAR WaitMode, BOOLEAN Alertable, PLARGE_INTEGER Timeout);
 NTKERNELAPI LARGE_INTEGER KeQueryPerformanceCounter(PLARGE_INTEGER PerformanceFrequency);
+NTKERNELAPI VOID     KeQuerySystemTime(PLARGE_INTEGER SystemTime);
 NTKERNELAPI NTSTATUS PoRegisterPowerSettingCallback(PDEVICE_OBJECT DeviceObject, LPCGUID SettingGuid, PPOWER_SETTING_CALLBACK Callback, PVOID Context, PVOID *Handle);
 NTKERNELAPI NTSTATUS PoUnregisterPowerSettingCallback(PVOID Handle);
 

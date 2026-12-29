@@ -6,7 +6,7 @@ Class=HIDClass
 ClassGuid={745a17a0-74d3-11d0-b6fe-00a0c90f57da}
 Provider=%ProviderString%
 CatalogFile=caihongtouch.cat
-DriverVer=12/29/2026,1.4.0.9
+DriverVer=12/29/2026,1.4.0.10
 
 [DestinationDirs]
 CaiHongTouch.Files = 12
@@ -39,15 +39,12 @@ StartType     = 3
 ErrorControl  = 1
 ServiceBinary = %12%\caihongtouch.sys
 
-; HID minidriver stack binding (reference: nt36532e_win nt36xxx.inf L52 pattern,
-; MIT). Without mshidkmdf above the function driver nothing issues the
-; minidriver IOCTLs (IOCTL_HID_READ_REPORT etc.) - T1 reports have no consumer.
-[CaiHongTouch_Install.NT.HW]
-AddReg = CaiHongTouch_Filter.NT.HW.AddReg
-
-[CaiHongTouch_Filter.NT.HW.AddReg]
-HKR,,"UpperFilters",0x00010000,"mshidkmdf"
-HKR,,"MultiportDevice",0x00010001,0
+; v1.4.0.10: dropped UpperFilters=mshidkmdf + MultiportDevice. Those belong to
+; the KMDF HID-miniport model (nt36532e_win is WDF-based). This is a WDM
+; HidRegisterMinidriver: hidclass.sys itself issues the descriptor IOCTLs and
+; keeps the READ_REPORT pipeline warm, so no filter is required. A failing or
+; mismatched mshidkmdf filter above HIDCLASS is the prime suspect for the
+; unexplained post-START REMOVE observed on 2026-12-29 live runs.
 [Strings]
 ProviderString   = "caihong-woa"
 ManufacturerName = "caihong (OPD2513)"

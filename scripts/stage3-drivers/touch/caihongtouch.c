@@ -104,6 +104,15 @@
  *     traffic between START and REMOVE becomes visible, logs the FDO pointer
  *     and synchronous return status of every PnP pass-down, and logs the
  *     asynchronous final status of stop-family pass-downs. No behavior change.
+ *   - v1.4.0.10 = removal-trigger hunt. v1.4.0.9 proved the full HIDCLASS
+ *     handshake (descriptor, attributes, report descriptor, two pending
+ *     READ_REPORTs) then an unexplained REMOVE whose pass-down completed with
+ *     SUCCESS - the hang lands after our last flush. This build timestamps
+ *     every key marker (KeQuerySystemTime, boot-relative), logs read-IRP
+ *     cancellation and report-push completion (rate-limited) so the pend=00
+ *     gap is explained, and the live INF drops UpperFilters=mshidkmdf: a WDM
+ *     HidRegisterMinidriver does not need the KMDF miniport filter, and a
+ *     failing/foreign filter above HIDCLASS is the prime REMOVE suspect.
  */
 
 #include "wdm_arm64.h"
@@ -557,6 +566,21 @@ static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits) {
     }
     E->LogBuf[E->LogLen] = 0;
     KeReleaseSpinLock(&E->Lock, oldIrql);
+}
+
+/* v1.4.0.10: boot-relative timestamp (seconds.millis in hex) so driver
+   markers can be correlated with setupapi.dev.log sections. Spinlock-safe
+   at any IRQL <= DISPATCH; callers that flush must be at PASSIVE. */
+static VOID LogAppendTime(PTOUCH_DEV_EXT E) {
+    LARGE_INTEGER li;
+    KeQuerySystemTime(&li);
+    ULONGLONG t100ns = (ULONGLONG)li.QuadPart;
+    ULONG secs = (ULONG)(t100ns / 10000000ULL);
+    ULONG milli = (ULONG)((t100ns / 10000ULL) % 1000ULL);
+    LogAppendStr(E, "t=");
+    LogAppendHex(E, secs, 4);
+    LogAppendStr(E, ".");
+    LogAppendHex(E, milli, 3);
 }
 
 static VOID TouchRegLoadLogPath(PTOUCH_DEV_EXT E) {
@@ -1345,6 +1369,12 @@ static VOID TouchCancelReadIrp(PDEVICE_OBJECT DevObj, PIRP Irp) {
     }
     KeReleaseSpinLock(&E->Lock, oldIrql);
 
+    /* v1.4.0.10: buffered marker only - the cancel routine runs at DISPATCH
+       and must not flush; the next PASSIVE flush emits this line, which tells
+       us whether HIDCLASS cancelled the ping-pong reads before a REMOVE. */
+    LogAppendTime(E);
+    LogAppendStr(E, found ? " CANCEL read fired found=1\r\n" : " CANCEL read lost slot\r\n");
+
     Irp->IoStatus.Status = STATUS_CANCELLED;
     Irp->IoStatus.Information = 0;
     IofCompleteRequest(Irp, IO_NO_INCREMENT);
@@ -1390,16 +1420,29 @@ static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_
 
     if (irpToComplete != NULL) {
         PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(irpToComplete);
+        NTSTATUS cst = STATUS_BUFFER_TOO_SMALL;
+        ULONG cinfo = 0;
+        BOOLEAN doLog = (E->ReportsSent < 8u); /* rate-limit: first 8 pushes */
         if (irpToComplete->UserBuffer != NULL && sp->Parameters.DeviceIoControl.OutputBufferLength >= HID_TOUCH_REPORT_LEN) {
             memcpy(irpToComplete->UserBuffer, rpt, HID_TOUCH_REPORT_LEN);
             irpToComplete->IoStatus.Status = STATUS_SUCCESS;
             irpToComplete->IoStatus.Information = HID_TOUCH_REPORT_LEN;
             E->ReportsSent++;
+            cst = STATUS_SUCCESS;
+            cinfo = HID_TOUCH_REPORT_LEN;
         } else {
             irpToComplete->IoStatus.Status = STATUS_BUFFER_TOO_SMALL;
             irpToComplete->IoStatus.Information = 0;
         }
         IofCompleteRequest(irpToComplete, IO_NO_INCREMENT);
+        if (doLog) {
+            /* Caller is the T1 thread (PASSIVE): flush so report flow is
+               visible even if the system hangs right after. */
+            LogAppendTime(E);
+            LogAppendStr(E, " push complete st=0x"); LogAppendHex(E, (ULONG)cst, 8);
+            LogAppendStr(E, " info="); LogAppendHex(E, cinfo, 2);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
         TouchPendingIrpsCompleted(E, 1u);
     }
 }
@@ -1472,7 +1515,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.9 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.10 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -2105,7 +2148,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.9 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.10 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
@@ -2324,7 +2367,8 @@ static NTSTATUS PnpPassDownDone(PDEVICE_OBJECT DevObj, PIRP Irp, PVOID Ctx) {
     /* Do not touch the stack location here: inside a completion routine the
        current location belongs to the caller. IoStatus.Status is final once
        the completion chain has run, so it is safe to read. */
-    LogAppendStr(E, "PNP passdown complete st=0x"); LogAppendHex(E, (ULONG)Irp->IoStatus.Status, 8);
+    LogAppendTime(E);
+    LogAppendStr(E, " PNP passdown complete st=0x"); LogAppendHex(E, (ULONG)Irp->IoStatus.Status, 8);
     LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     return STATUS_SUCCESS;
 }
@@ -2570,13 +2614,15 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     /* v1.4.0.9: HIDCLASS/mshidkmdf traffic was previously invisible; the
        crash window sits between START and an unexplained REMOVE, so log
        every internal IOCTL entry and dispatch return. */
-    LogAppendStr(E, "IOCTL 0x"); LogAppendHex(E, code, 8);
+    LogAppendTime(E);
+    LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
     LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
     LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
     LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     NTSTATUS st = TouchInternalIoctlInner(DevObj, Irp);
     if (st != STATUS_PENDING) {
-        LogAppendStr(E, "IOCTL 0x"); LogAppendHex(E, code, 8);
+        LogAppendTime(E);
+        LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
         LogAppendStr(E, " ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
         LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     }
@@ -2589,7 +2635,8 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
     UCHAR minor = sp->MinorFunction;
 
-    LogAppendStr(E, "PNP enter minor=0x"); LogAppendHex(E, minor, 2);
+    LogAppendTime(E);
+    LogAppendStr(E, " PNP enter minor=0x"); LogAppendHex(E, minor, 2);
     LogAppendStr(E, " rem="); LogAppendHex(E, (ULONG)E->Removing, 1);
     LogAppendStr(E, " stop="); LogAppendHex(E, (ULONG)E->StopFlag, 1);
     LogAppendStr(E, "\r\n"); LogFlushToFile(E);
@@ -2607,7 +2654,8 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
         if (NT_SUCCESS(st)) {
             st = TouchStartHw(E);
         }
-        LogAppendStr(E, "PNP start complete st=0x"); LogAppendHex(E, (ULONG)st, 8);
+        LogAppendTime(E);
+        LogAppendStr(E, " PNP start complete st=0x"); LogAppendHex(E, (ULONG)st, 8);
         LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         Irp->IoStatus.Status = st;
         IofCompleteRequest(Irp, IO_NO_INCREMENT);
@@ -2617,9 +2665,11 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     if (minor == IRP_MN_STOP_DEVICE ||
         minor == IRP_MN_REMOVE_DEVICE ||
         minor == IRP_MN_SURPRISE_REMOVAL) {
-        LogAppendStr(E, "PNP stop dispatch\r\n"); LogFlushToFile(E);
+        LogAppendTime(E);
+        LogAppendStr(E, " PNP stop dispatch\r\n"); LogFlushToFile(E);
         TouchStopHw(E, (minor == IRP_MN_STOP_DEVICE) ? FALSE : TRUE);
-        LogAppendStr(E, "PNP stop return\r\n"); LogFlushToFile(E);
+        LogAppendTime(E);
+        LogAppendStr(E, " PNP stop return\r\n"); LogFlushToFile(E);
     }
 
     IoCopyCurrentIrpStackLocationToNext(Irp);
@@ -2633,13 +2683,15 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
        a crash after pass-down still shows which target accepted the IRP.
        nd is logged hi/lo because LogAppendHex only formats ULONG. */
     ULONG_PTR ndv = (ULONG_PTR)nextDev;
-    LogAppendStr(E, "PNP pass down nd=");
+    LogAppendTime(E);
+    LogAppendStr(E, " PNP pass down nd=");
     LogAppendHex(E, (ULONG)(ndv >> 32), 8);
     LogAppendHex(E, (ULONG)(ndv & 0xFFFFFFFFu), 8);
     LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     NTSTATUS st = IofCallDriver(nextDev, Irp);
     if (st != STATUS_PENDING) {
-        LogAppendStr(E, "PNP pass down ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
+        LogAppendTime(E);
+        LogAppendStr(E, " PNP pass down ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
         LogAppendStr(E, "\r\n"); LogFlushToFile(E);
     }
     return st;
