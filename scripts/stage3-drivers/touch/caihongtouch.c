@@ -65,6 +65,12 @@
  *     HID read through final completion, serialize cancel ownership with the
  *     I/O cancel lock, reject new reads while stopped/removed, and reset
  *     StopFlag/Removing on START so STOP -> START is restartable.
+ *   - v1.4.0.4 = WinPE 0x1E diagnostics: the live harness supplies an ESP
+ *     LogPath registry value so each PASSIVE-level stage is flushed directly
+ *     to persistent storage (RAM-disk logs vanish with the bugcheck). Log
+ *     append/snapshot paths are serialized, and T1 firmware bring-up flushes
+ *     explicit markers before/after thread launch, reset, chip-id, parser,
+ *     CRC-bank programming, each partition, auto-copy and reset/fwinfo.
  */
 
 #include "wdm_arm64.h"
@@ -181,6 +187,7 @@
 
 #define MAX_PENDING_IRPS          16u
 #define REPORT_QUEUE_CAP          64u
+#define TOUCH_LOG_CAP             8192u
 
 #define TLOG(...) DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "CAIHONGTOUCH: " __VA_ARGS__)
 
@@ -386,6 +393,7 @@ typedef struct _TOUCH_DEV_EXT {
     PVOID          PowerCbReg;
     KEVENT         WakeEvent;
     PVOID          ThreadObj;
+    KEVENT         LogLock;
 
     ULONG          SclkDiv;
     UCHAR          ChipId[6];
@@ -417,7 +425,10 @@ typedef struct _TOUCH_DEV_EXT {
 
     NTSTATUS       LogCreateSt;
     NTSTATUS       LogWriteSt;
-    CHAR           LogBuf[2048];
+    BOOLEAN        LogPathReady;
+    WCHAR          LogPath[260];
+    CHAR           LogBuf[TOUCH_LOG_CAP];
+    CHAR           LogSnapshot[TOUCH_LOG_CAP];
     ULONG          LogLen;
 } TOUCH_DEV_EXT, *PTOUCH_DEV_EXT;
 
@@ -487,22 +498,63 @@ static PDEVICE_OBJECT GetNextDev(PDEVICE_OBJECT DevObj) {
     return hidExt->NextDeviceObject;
 }
 
-/* ---- Simple ring-to-file boot log (written at PASSIVE_LEVEL to \SystemRoot\caihongtouch.log) ---- */
+/* ---- Boot log (PASSIVE_LEVEL; ESP path supplied by the live harness) ---- */
 static VOID LogAppendStr(PTOUCH_DEV_EXT E, PCSTR s) {
+    KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
     while (*s && E->LogLen + 1 < sizeof(E->LogBuf)) {
         E->LogBuf[E->LogLen++] = *s++;
     }
     E->LogBuf[E->LogLen] = 0;
+    KeReleaseSpinLock(&E->Lock, oldIrql);
 }
 
 static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits) {
     static const CHAR hex[] = "0123456789ABCDEF";
+    KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
     for (LONG i = (LONG)digits - 1; i >= 0; i--) {
         if (E->LogLen + 1 < sizeof(E->LogBuf)) {
             E->LogBuf[E->LogLen++] = hex[(v >> (i * 4)) & 0xFu];
         }
     }
     E->LogBuf[E->LogLen] = 0;
+    KeReleaseSpinLock(&E->Lock, oldIrql);
+}
+
+static VOID TouchRegLoadLogPath(PTOUCH_DEV_EXT E) {
+    UNICODE_STRING keyPath;
+    UNICODE_STRING valueName;
+    OBJECT_ATTRIBUTES oa;
+    HANDLE hk = NULL;
+    union {
+        ULONG Align;
+        UCHAR Bytes[640];
+    } q;
+    ULONG got = 0;
+
+    RtlInitUnicodeString(&valueName, L"LogPath");
+    RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\caihongtouch");
+    InitObjAttr(&oa, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE);
+    if (!NT_SUCCESS(ZwOpenKey(&hk, KEY_READ, &oa)) || hk == NULL) return;
+
+    memset(&q, 0, sizeof(q));
+    NTSTATUS qs = ZwQueryValueKey(hk, &valueName, 2u /* KeyValuePartialInformation */,
+                                  &q, sizeof(q.Bytes), &got);
+    ZwClose(hk);
+    if (!NT_SUCCESS(qs) || got < 12u) return;
+
+    ULONG type = RdLe32(q.Bytes + 4u);
+    ULONG bytes = RdLe32(q.Bytes + 8u);
+    ULONG wchars = bytes / 2u;
+    if (type != 1u /* REG_SZ */ || bytes < 4u || (bytes & 1u) != 0u ||
+        got < 12u + bytes || wchars > sizeof(E->LogPath) / sizeof(E->LogPath[0])) {
+        return;
+    }
+    memcpy(E->LogPath, q.Bytes + 12u, bytes);
+    if (E->LogPath[wchars - 1u] != 0u) {
+        memset(E->LogPath, 0, sizeof(E->LogPath));
+        return;
+    }
+    E->LogPathReady = TRUE;
 }
 
 static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
@@ -511,19 +563,29 @@ static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
     IO_STATUS_BLOCK iosb;
     HANDLE h = NULL;
     NTSTATUS st;
+    ULONG len;
+    KIRQL oldIrql;
 
-    RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongtouch.log");
+    KeWaitForSingleObject(&E->LogLock, Executive, KernelMode, FALSE, NULL);
+    oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+    len = E->LogLen;
+    if (len > sizeof(E->LogSnapshot)) len = sizeof(E->LogSnapshot);
+    memcpy(E->LogSnapshot, E->LogBuf, len);
+    KeReleaseSpinLock(&E->Lock, oldIrql);
+
+    RtlInitUnicodeString(&path, E->LogPathReady ? E->LogPath : L"\\SystemRoot\\caihongtouch.log");
     InitObjAttr(&oa, &path, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE);
     st = ZwCreateFile(&h, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL,
-                      FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF,
+                      FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN_IF,
                       FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
     E->LogCreateSt = st;
     if (NT_SUCCESS(st) && h != NULL) {
-        NTSTATUS ws = ZwWriteFile(h, NULL, NULL, NULL, &iosb, E->LogBuf, E->LogLen, NULL, NULL);
+        NTSTATUS ws = ZwWriteFile(h, NULL, NULL, NULL, &iosb, E->LogSnapshot, len, NULL, NULL);
         E->LogWriteSt = ws;
         (VOID)ZwFlushBuffersFile(h, &iosb);   /* make the step marker survive a hard crash (900E dump) */
         ZwClose(h);
     }
+    KeSetEvent(&E->LogLock, IO_NO_INCREMENT, FALSE);
 }
 
 static VOID DelayMs(ULONG ms) {
@@ -1014,7 +1076,16 @@ static BOOLEAN NvtDownloadFirmware(PTOUCH_DEV_EXT E) {
     if (casc2nd) infoNum++;
 
     ULONG partCount = 2u + infoNum + ovlyNum;
-    if (partCount > 32u) return FALSE;
+    LogAppendStr(E, "T1 fw parse end=0x"); LogAppendHex(E, headerEnd, 4);
+    LogAppendStr(E, " casc="); LogAppendHex(E, casc2nd, 1);
+    LogAppendStr(E, " info="); LogAppendHex(E, infoNum, 2);
+    LogAppendStr(E, " ovly="); LogAppendHex(E, ovlyNum, 2);
+    LogAppendStr(E, " parts="); LogAppendHex(E, partCount, 2);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    if (partCount > 32u) {
+        LogAppendStr(E, "T1 fw parse FAIL partCount\r\n"); LogFlushToFile(E);
+        return FALSE;
+    }
 
     BOOLEAN foundBinHdr = FALSE;
     for (ULONG i = 0; i < partCount; i++) {
@@ -1037,13 +1108,21 @@ static BOOLEAN NvtDownloadFirmware(PTOUCH_DEV_EXT E) {
             parts[i].BinAddr  = RdLe32(g_NvtFwBlob + p + 8u);
             parts[i].Crc      = RdLe32(g_NvtFwBlob + p + 12u);
         }
-        if (parts[i].BinAddr + parts[i].Size >= NVT_FW_BLOB_SIZE) return FALSE;
+        if (parts[i].BinAddr + parts[i].Size >= NVT_FW_BLOB_SIZE) {
+            LogAppendStr(E, "T1 fw parse FAIL part="); LogAppendHex(E, i, 2);
+            LogAppendStr(E, " bin=0x"); LogAppendHex(E, parts[i].BinAddr, 8);
+            LogAppendStr(E, " size=0x"); LogAppendHex(E, parts[i].Size, 8);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            return FALSE;
+        }
     }
 
     for (ULONG retry = 0; retry < 3u; retry++) {
         BOOLEAN ok = TRUE;
         UCHAR cmd[8];
 
+        LogAppendStr(E, "T1 dl retry="); LogAppendHex(E, retry, 1);
+        LogAppendStr(E, " bootreset\r\n"); LogFlushToFile(E);
         NvtBootloaderReset(E);
         NvtSetBldCrcBank(E, NVT_ILM_DES_ADDR, parts[0].SramAddr,
                          NVT_ILM_LENGTH_ADDR, parts[0].Size,
@@ -1051,24 +1130,36 @@ static BOOLEAN NvtDownloadFirmware(PTOUCH_DEV_EXT E) {
         NvtSetBldCrcBank(E, NVT_DLM_DES_ADDR, parts[1].SramAddr,
                          NVT_DLM_LENGTH_ADDR, parts[1].Size,
                          NVT_G_DLM_CHECKSUM_ADDR, parts[1].Crc);
+        LogAppendStr(E, "T1 dl crc-bank done\r\n"); LogFlushToFile(E);
 
         if (casc2nd) {
             /* CHECK_TX_AUTO_COPY_EN: write 0x56 to 0x1FC925 */
             NvtWriteAddr(E, NVT_TX_AUTO_COPY_EN, 0x56u);
+            LogAppendStr(E, "T1 dl autocopy armed\r\n"); LogFlushToFile(E);
         }
 
         for (ULONG i = 0; i < partCount; i++) {
             if (parts[i].Size == 0u) continue;
+            LogAppendStr(E, "T1 dl part="); LogAppendHex(E, i, 2);
+            LogAppendStr(E, " bin=0x"); LogAppendHex(E, parts[i].BinAddr, 6);
+            LogAppendStr(E, " sram=0x"); LogAppendHex(E, parts[i].SramAddr, 6);
+            LogAppendStr(E, " size=0x"); LogAppendHex(E, parts[i].Size, 6);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             if (!NvtWriteSram(E, parts[i].SramAddr, parts[i].BinAddr, parts[i].Size + 1u)) {
+                LogAppendStr(E, "T1 dl part FAIL index="); LogAppendHex(E, i, 2);
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
                 ok = FALSE;
                 break;
             }
         }
         if (!ok) continue;
+        LogAppendStr(E, "T1 dl sram writes done\r\n"); LogFlushToFile(E);
 
         if (casc2nd && !NvtWaitAutoCopy(E)) {
+            LogAppendStr(E, "T1 dl autocopy timeout\r\n"); LogFlushToFile(E);
             continue;
         }
+        LogAppendStr(E, "T1 dl autocopy done\r\n"); LogFlushToFile(E);
 
         /* nvt_fw_crc_enable() */
         NvtSetPage(E, NVT_EVENT_BUF_ADDR);
@@ -1083,9 +1174,18 @@ static BOOLEAN NvtDownloadFirmware(PTOUCH_DEV_EXT E) {
         /* nvt_boot_ready() */
         NvtWriteAddr(E, NVT_BOOT_RDY_ADDR, 0x01u);
         DelayMs(5);
+        LogAppendStr(E, "T1 dl boot-ready sent\r\n"); LogFlushToFile(E);
 
-        if (!NvtCheckResetState(E, 0xA0u)) continue;
-        if (!NvtGetFwInfo(E)) continue;
+        if (!NvtCheckResetState(E, 0xA0u)) {
+            LogAppendStr(E, "T1 dl reset-state timeout\r\n"); LogFlushToFile(E);
+            continue;
+        }
+        LogAppendStr(E, "T1 dl reset-state ok\r\n"); LogFlushToFile(E);
+        if (!NvtGetFwInfo(E)) {
+            LogAppendStr(E, "T1 dl fwinfo timeout\r\n"); LogFlushToFile(E);
+            continue;
+        }
+        LogAppendStr(E, "T1 dl fwinfo ok\r\n"); LogFlushToFile(E);
 #if TOUCH_T1_DOZE
         /* Post-download tail (sheng nvt_start_scanning shape; the reference
            port carries a partial tail without completion polls). 0xBF
@@ -1119,11 +1219,13 @@ static BOOLEAN NvtDownloadFirmware(PTOUCH_DEV_EXT E) {
 
 static BOOLEAN NvtBootAndFlash(PTOUCH_DEV_EXT E) {
     /* Hardware reset pulse on GPIO 161 (RESX) + eng reset (exact Linux sequence) */
+    LogAppendStr(E, "T1 boot reset begin\r\n"); LogFlushToFile(E);
     NvtSetResetPin(E, FALSE);
     DelayMs(2);
     NvtEngReset(E);
     NvtSetResetPin(E, TRUE);
     DelayMs(15);
+    LogAppendStr(E, "T1 boot reset done\r\n"); LogFlushToFile(E);
 
     if (!NvtCheckChipId(E)) {
         /* Fallback to slower SCLK (6.4 MHz) if 9.6 MHz failed */
@@ -1135,19 +1237,24 @@ static BOOLEAN NvtBootAndFlash(PTOUCH_DEV_EXT E) {
             NvtSetResetPin(E, TRUE);
             DelayMs(15);
             if (!NvtCheckChipId(E)) {
+                LogAppendStr(E, "T1 boot chipid FAIL slow\r\n"); LogFlushToFile(E);
                 E->FlashFailCount++;
                 return FALSE;
             }
         } else {
+            LogAppendStr(E, "T1 boot chipid FAIL\r\n"); LogFlushToFile(E);
             E->FlashFailCount++;
             return FALSE;
         }
     }
+    LogAppendStr(E, "T1 boot chipid ok\r\n"); LogFlushToFile(E);
 
     if (!NvtDownloadFirmware(E)) {
+        LogAppendStr(E, "T1 download FAIL\r\n"); LogFlushToFile(E);
         E->FlashFailCount++;
         return FALSE;
     }
+    LogAppendStr(E, "T1 download OK\r\n"); LogFlushToFile(E);
     E->FlashOkCount++;
     return TRUE;
 }
@@ -1315,9 +1422,11 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.3 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.4 start\r\n");
+    LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
+    LogAppendStr(E, "T1 SeReinit begin\r\n"); LogFlushToFile(E);
     if (!SeReinit(E, 2u)) {
         LogAppendStr(E, "SeReinit failed!\r\n");
         LogFlushToFile(E);
@@ -1325,6 +1434,7 @@ static VOID TouchThread(PVOID Ctx) {
         PsTerminateSystemThread(STATUS_SUCCESS);
         return;
     }
+    LogAppendStr(E, "T1 SeReinit ok\r\n"); LogFlushToFile(E);
 
     if (NvtBootAndFlash(E)) {
         TLOG("NT36532 ready: id=%02X %02X %02X %02X %02X %02X casc=%u fw=0x%02X/~0x%02X\n",
@@ -1822,7 +1932,10 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeReleaseSpinLock(&E->Lock, oldIrql);
     KeClearEvent(&E->PendingIrpsDrained);
 
-    LogAppendStr(E, "T1 build v1.4.0.3 live-package enabled\r\n");
+    TouchRegLoadLogPath(E);
+    LogAppendStr(E, "T1 build v1.4.0.4 live-package enabled log=");
+    LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
+    LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
     TouchRegStr(L"Phase", L"t0-enter");
     LogAppendStr(E, "T0 enter (TLMM bitbang; no GCC/SE/SMMU access)\r\n");
@@ -1890,6 +2003,8 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
         LogFlushToFile(E);
 #if TOUCH_T1_LAUNCH
         if (idOk) {
+            LogAppendStr(E, "T1 thread launch begin\r\n");
+            LogFlushToFile(E);
             NTSTATUS lst = TouchLaunchThread(E);
             TouchRegStr(L"Phase", L"t1-thread");
             LogAppendStr(E, "T1 thread launch=0x"); LogAppendHex(E, (ULONG)lst, 8);
@@ -1908,8 +2023,11 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
        tracks AC/DC for the patch-9 charge commands. Registration failure is
        logged but does not fail START_DEVICE (polling loop still works). */
     {
+        LogAppendStr(E, "T1 pw-reg display begin\r\n"); LogFlushToFile(E);
         NTSTATUS pst = PoRegisterPowerSettingCallback(E->Self, &GUID_CONSOLE_DISPLAY_STATE, TouchPowerSettingCb, E, &E->PowerCbReg);
         LogAppendStr(E, "T1 pw-reg display=0x"); LogAppendHex(E, (ULONG)pst, 8); LogAppendStr(E, "\r\n");
+        LogFlushToFile(E);
+        LogAppendStr(E, "T1 pw-reg acdc begin\r\n"); LogFlushToFile(E);
         pst = PoRegisterPowerSettingCallback(E->Self, &GUID_ACDC_POWER_SOURCE, TouchPowerSettingCb, E, &E->PowerCbReg2);
         LogAppendStr(E, "T1 pw-reg acdc=0x"); LogAppendHex(E, (ULONG)pst, 8); LogAppendStr(E, "\r\n");
         LogFlushToFile(E);
@@ -1984,6 +2102,7 @@ static NTSTATUS TouchAddDevice(PDRIVER_OBJECT DrvObj, PDEVICE_OBJECT FunctionalD
     E->Self = FunctionalDevObj;
     KeInitializeSpinLock(&E->Lock);
     KeInitializeEvent(&E->WakeEvent, NotificationEvent, FALSE);
+    KeInitializeEvent(&E->LogLock, SynchronizationEvent, TRUE);
     KeInitializeEvent(&E->PendingIrpsDrained, NotificationEvent, TRUE);
     TLOG("AddDevice FDO=%p\n", FunctionalDevObj);
     return STATUS_SUCCESS;

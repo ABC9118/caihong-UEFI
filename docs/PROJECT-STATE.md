@@ -1,6 +1,6 @@
 # caihong WOA · 进度与交接备忘（PROJECT-STATE）
 
-> **最新状态（2026-12-28，0xCE 已消失，live harness v2 待复测）**：v1.4.0.3 首次真机已能正常进入 PE 桌面且无 0xCE，但触摸无效；`run.txt` 证明新驱动尚未安装：WinPE PowerShell 的 `Start-Process -PassThru` 返回空 `ExitCode`，脚本把空值当非 0，在 `pnputil /disable-device` 成功后主动 ABORT，桌面仍由 WIM 内 T0 探针提供。harness v2 改用 .NET `Process` + 异步读写流，获得可靠整数退出码并在主机验证；已把仅 `pe-touch-live.ps1` 更新到 ESP（SHA-256 `661e8f29…10b9e`），保留同一签名 v1.4.0.3 驱动包（sys `0e73b3a9…fce4`），等待再次启动 UEFI 验证新驱动安装、T1 固件下载与触摸。WIM/BCD/main 未改。
+> **最新状态（2026-12-29，v1.4.0.4 0x1E 诊断批）**：harness v2 已绕过 WinPE 空 `ExitCode` 误判并实际安装/启用 v1.4.0.3，但用户复测在进入 PE 前蓝屏 `KMODE_EXCEPTION_NOT_HANDLED (0x1E)`，`What failed: caihongtouch.sys`。旧 watcher 在 `enable-device` 后才启动，RAM 日志又随 bugcheck 丢失，ESP 只有上一轮截断的 `run.txt`，无法区分线程创建、电源回调、IRP 生命周期与固件下载。v1.4.0.4 在 enable 前武装 10 ms RAM watcher，并让驱动按注册表 `LogPath` 直接、逐阶段强刷 ESP `driver-live.txt`；harness `run.txt` 改为 write-through + `Flush(true)`。下一轮以最后落盘阶段定位 0x1E，再针对该路径修复；WIM/BCD/main 不动。
 
 > **用途**：防止对话上下文丢失导致重复摸索。助手在**每次准备做工作汇报之前，必须先更新本文件**（追加，不静默重写历史决策）。
 > **维护者**：QwenWork 助手 + 用户。本文件属于 `caihong-woa` 主仓库，随库同步到 GitHub。
@@ -161,6 +161,9 @@
 - **上游 DSC 键控组件块（2026-12-23 自 MEMORY 指针化回灌；全文 `docs/stage1c-cross-repo-audit.md` F15/F16 与 `docs/stage2-prep.md` iter3.13）**：链上 DSC 按 INF 路径键控强制连库（如 `SiliciumPkg/Sec/Sec.inf { NULL|LzmaCustomDecompressLib }`）；板级复制/换路径模块后键失配 → 库静默丢失（run#38 症状：Sec 解压 `Decompress GetInfo Failed - Invalid Parameter`）；修复 = 在自己 DSC 复制同形键控块；对上游文件的修复一律用构建时 cp 覆盖子模块文件。
 
 ## 7. 变更日志
+
+- **2026-12-29（最新）**
+  161. **caihongtouch v1.4.0.4 WinPE 0x1E 持久日志诊断批**：①**真机现象**：harness v2 实际安装/启用 v1.4.0.3 后，用户复测在进入 PE 前出现 `KMODE_EXCEPTION_NOT_HANDLED (0x1E)`，`What failed: caihongtouch.sys`。ESP `run.txt` 只有上一轮被截断的 disable 段，无新 `watch-status.txt`/`driver-log-NNN.txt`；旧 watcher 在 `enable-device` 之后才启动，且唯一驱动日志在 RAM 盘，无法保留故障现场。②**日志链路**：live 脚本在 enable 前写服务键 `LogPath=\??\<ESP>\caihong\touch-live\driver-live.txt`；驱动 `TouchRegLoadLogPath` 查询 `KeyValuePartialInformation`，每次 PASSIVE 阶段 flush 直接将累计日志覆盖写到该 FAT 文件并 `ZwFlushBuffersFile`，查询失败才回退 `X:\Windows\caihongtouch.log`。日志追加改用设备 spinlock，flush 用同步事件串行化，并用独立快照缓冲避免写盘与追加竞态。③**阶段标记**：T1 线程入口、`SeReinit` begin/ok、reset begin/done、chip-id ok/FAIL、固件 parser end/casc/info/ovly/parts、每 retry、CRC bank、auto-copy armed/done/timeout、每个非空分区的 bin/sram/size、SRAM writes done、boot-ready、reset-state、fwinfo 均在动作边界强刷；`TouchStartHw` 打印 `v1.4.0.4 ... log=esp|ram`。④**harness/watcher**：`run.txt` 用 `FileOptions.WriteThrough` 持久流并每行 `Flush(true)`；watcher 在 enable 前启动，间隔 200→10 ms，状态/快照同样 write-through + `Flush(true)`，保留 `driver-log-NNN.txt` 第二通道；每次运行先清旧 `driver-live.txt`、旧编号快照和旧 status。⑤**静态审查**：真实 `FW_NT36532_HUAXING.img +0x50` 解析为 blob 249,984 B、headerEnd 0x200、cascade=1、info=14、parts=16；part 14/15 的 `BinAddr 0/0x100, Size 0xFF, SRAM 0x114190/0x114290` 是 cascade 首/次 header 区，与参考 `ntfwupdate.c` 的 `find_bin_header -> end-0x10` 逻辑同构，当前无越界证据。⑥**边界与下一步**：只升隔离分支，不改 WIM/BCD/main；CI `build-drivers` 成功后只替换 ESP `\caihong\touch-live\` 六件套。下一轮以 `driver-live.txt` 最后一行定位 0x1E：若止于 `thread launch begin`/`SeReinit begin` 则查线程创建与锁/event；若到 `T1 dl part=N` 则按该分区 SRAM 写路径修；不再用换镜像替代故障定位。
 
 - **2026-12-19**：
   - 推送主仓库文档领先：`71c82f1`（stage1c/stage2 只读方案 + 上游源审计）、`9466d0c`（docs 引用改 evidence/ 布局，CI #6 绿）。

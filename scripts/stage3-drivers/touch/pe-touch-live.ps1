@@ -14,14 +14,27 @@ $Sys = Join-Path $Root 'caihongtouch.sys'
 $Cat = Join-Path $Root 'caihongtouch.cat'
 $Cer = Join-Path $Root 'caihongtouch-test.cer'
 $DriverLog = Join-Path $env:SystemRoot 'caihongtouch.log'
+$DirectLog = Join-Path $Root 'driver-live.txt'
 $TempDir = Join-Path $env:SystemRoot 'Temp'
 $InstanceId = 'ACPI\NVT36532\0'
+$script:RunStream = $null
 
 function Add-Log([string]$Message) {
     Write-Host $Message
     try {
-        [System.IO.File]::AppendAllText(
-            $RunLog, $Message + "`r`n", [System.Text.Encoding]::ASCII)
+        if ($null -eq $script:RunStream) {
+            $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+            $script:RunStream = [System.IO.File]::Open(
+                $RunLog,
+                [System.IO.FileMode]::Append,
+                [System.IO.FileAccess]::Write,
+                $share,
+                4096,
+                [System.IO.FileOptions]::WriteThrough)
+        }
+        $bytes = [System.Text.Encoding]::ASCII.GetBytes($Message + "`r`n")
+        $script:RunStream.Write($bytes, 0, $bytes.Length)
+        $script:RunStream.Flush($true)
     } catch {}
 }
 
@@ -101,13 +114,26 @@ if (-not (Test-Path -LiteralPath $TempDir)) {
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 }
 try {
-    [System.IO.File]::WriteAllText($RunLog, '', [System.Text.Encoding]::ASCII)
+    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    $script:RunStream = [System.IO.File]::Open(
+        $RunLog,
+        [System.IO.FileMode]::Create,
+        [System.IO.FileAccess]::Write,
+        $share,
+        4096,
+        [System.IO.FileOptions]::WriteThrough)
+    $script:RunStream.Flush($true)
 } catch {}
 
 $Started = Get-Date
 Add-Log ("=== caihongtouch ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
-Add-Log 'harness revision: numeric exit capture v2'
+Add-Log 'harness revision: persistent driver logging v3'
 Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
+foreach ($oldLog in @($DirectLog, (Join-Path $Root 'watch-status.txt'))) {
+    try { Remove-Item -LiteralPath $oldLog -Force -ErrorAction SilentlyContinue } catch {}
+}
+Get-ChildItem -LiteralPath $Root -Filter 'driver-log-*.txt' -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 
 # Preserve any probe log produced by a driver already baked into this WIM
 # before the live package replaces it.
@@ -173,9 +199,33 @@ Start-Sleep -Milliseconds 500
 
 # Install and explicitly restart the ACPI node. Restart is what turns a
 # freshly imported package into a DriverEntry run in the current PE session.
-Add-Log 'stage: install v1.4.0.3 package'
+Add-Log 'stage: install v1.4.0.4 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
+
+# Give the driver a native NT path on the ESP. Its PASSIVE-level log flushes
+# survive a bugcheck, unlike X:\Windows\caihongtouch.log on the PE ramdisk.
+$NativeRoot = $Root.TrimEnd('\')
+$NtLogPath = '\??\' + $NativeRoot + '\driver-live.txt'
+Report-Capture 'reg service key' (Invoke-Capture 'reg.exe' 'add "HKLM\SYSTEM\CurrentControlSet\Services\caihongtouch" /f')
+Report-Capture 'reg LogPath' (Invoke-Capture 'reg.exe' ('add "HKLM\SYSTEM\CurrentControlSet\Services\caihongtouch" /v LogPath /t REG_SZ /d "{0}" /f' -f $NtLogPath))
+
+# Arm the RAM-log watcher before enable-device. The previous order started it
+# only after the driver had already crashed, so 0x1E left no snapshot at all.
+if (Test-Path -LiteralPath $Watch) {
+    try {
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
+            -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Root "{1}"' -f $Watch, $Root) `
+            -WindowStyle Hidden -ErrorAction Stop
+        Start-Sleep -Milliseconds 400
+        Add-Log 'watcher armed before enable-device'
+    } catch {
+        Add-Log ("watcher start failed: {0}" -f $_.Exception.Message)
+    }
+} else {
+    Add-Log 'watcher script missing; persistent ESP logging remains active'
+}
+
 Add-Log ("stage: enable {0} with the new driver" -f $InstanceId)
 $Enabled = Invoke-Capture 'pnputil.exe' ('/enable-device /instanceid "{0}"' -f $InstanceId) 30000
 Report-Capture 'pnputil enable-device' $Enabled
@@ -198,20 +248,6 @@ if (Test-Path -LiteralPath $DriverLog) {
     } catch {}
 } else {
     Add-Log 'no X:\Windows\caihongtouch.log yet'
-}
-
-# Keep independent snapshots while the device window is active. A hard crash
-# can lose the RAM copy, so each changed log is first written to a temp file
-# and then renamed to a new numbered file on FAT.
-if (Test-Path -LiteralPath $Watch) {
-    try {
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') `
-            -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Root "{1}"' -f $Watch, $Root) `
-            -WindowStyle Hidden -ErrorAction Stop
-        Add-Log 'driver-log watcher started'
-    } catch {
-        Add-Log ("watcher start failed: {0}" -f $_.Exception.Message)
-    }
 }
 
 Add-Log ("=== live package pass complete in {0:N1}s ===" -f ((Get-Date) - $Started).TotalSeconds)
