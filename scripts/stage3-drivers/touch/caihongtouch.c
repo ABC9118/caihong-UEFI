@@ -141,6 +141,18 @@
  *     silently - no badRun, no recovery traffic - while keeping the 0x77 WDT
  *     path, the badRun->fwinfo->reflash backstop for genuine corruption, and
  *     the v1.4.0.12 throttle/multi-log/FWmax instrumentation.
+ *   - v1.4.0.14 = arming tick + frame forensics. The v1.4.0.13 boot proved
+ *     the recovery storm was NOT the blocker: with fill frames silently
+ *     consumed and zero recovery traffic, the fw still emitted no contact
+ *     frame all session (only FF/FD/FE fills, csum=00/FE). The only working
+ *     build (v1.4.0.11) fired fwinfo+setpage every ~30 consecutive bad
+ *     frames via badRun, and valid 0A frames appeared within ~0.5 s - so the
+ *     HUAXING fw appears to need those periodic host transactions to keep
+ *     reporting. This build reproduces that cadence from a dedicated fill
+ *     counter (never badRun, never a storm), reflashing only after 3
+ *     consecutive fwinfo failures (cap 3/session), and dumps the first few
+ *     FF/FD/FE/valid frames byte-for-byte so the next boot answers what the
+ *     fill frames actually carry even if the tick theory is wrong.
  */
 
 #include "wdm_arm64.h"
@@ -485,6 +497,11 @@ typedef struct _TOUCH_DEV_EXT {
     USHORT         PushY[TOUCH_MAX_FINGERS];
     ULONG          PushFrame[TOUCH_MAX_FINGERS];
     ULONG          MultiLogCount;  /* rate-limited multi-contact frame log */
+    ULONG          FillRun;        /* v1.4.0.14 consecutive idle-fill frames */
+    ULONG          ArmTickFail;    /* v1.4.0.14 consecutive fwinfo tick failures */
+    ULONG          ArmTickReflash; /* v1.4.0.14 tick-triggered reflashes (cap 3) */
+    ULONG          ArmTicks;       /* v1.4.0.14 logged ticks (rate limit 8) */
+    ULONG          DumpCnt[4];     /* v1.4.0.14 frame forensics: FF/FD/FE/valid */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1586,7 +1603,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.13 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.14 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1855,6 +1872,50 @@ static VOID TouchThread(PVOID Ctx) {
                     E->Wdt77Run = 0;
                     E->WdtFdFeRun = 0;
                     badRun = 0;
+                    /* v1.4.0.14 arming tick. The 2026-12-29 dead boots proved
+                       the HUAXING fw never emits a contact frame unless the
+                       host keeps issuing polite transactions: v1.4.0.11 (the
+                       only working build) fired fwinfo+setpage every ~30
+                       consecutive bad-checksum frames (~120 ms at the 4 ms
+                       poll) via the badRun path, and valid 0A frames appeared
+                       within ~0.5 s; v1.4.0.12/13 removed those transactions
+                       (storm / none) and the fw stayed silent all session.
+                       Reproduce the v1.4.0.11 cadence from the fill counter
+                       instead of badRun, so fill frames never feed the
+                       corruption path again. fwinfo failing 3x in a row =
+                       genuinely dead fw -> reflash, capped at 3 per session. */
+                    E->FillRun++;
+                    if ((E->FillRun % 30u) == 0u) {
+                        BOOLEAN tickOk = NvtGetFwInfo(E);
+                        (VOID)NvtSetPage(E, NVT_EVENT_BUF_ADDR);
+                        if (tickOk) {
+                            E->ArmTickFail = 0;
+                            if (E->ArmTicks < 8u) {
+                                E->ArmTicks++;
+                                LogAppendStr(E, "T1 arm tick run="); LogAppendHex(E, E->FillRun, 4); LogAppendStr(E, " ok\r\n"); LogFlushToFile(E);
+                            }
+                        } else {
+                            E->ArmTickFail++;
+                            LogAppendStr(E, "T1 arm tick run="); LogAppendHex(E, E->FillRun, 4); LogAppendStr(E, " fwinfo FAIL x"); LogAppendHex(E, E->ArmTickFail, 2); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                            if (E->ArmTickFail >= 3u && E->ArmTickReflash < 3u) {
+                                E->ArmTickFail = 0;
+                                E->ArmTickReflash++;
+                                TLOG("NT36532 arm-tick fwinfo dead x3, reflashing\n");
+                                SeReinit(E, E->SclkDiv);
+                                NvtBootAndFlash(E);
+                            }
+                        }
+                    }
+                    /* v1.4.0.14 frame forensics: dump the first two frames of
+                       each fill type so the next boot shows what FD/FE really
+                       carry (coordinates? status? garbage?). */
+                    ULONG dt = (pt[1] == 0xFFu) ? 0u : (pt[1] == 0xFDu) ? 1u : 2u;
+                    if (E->DumpCnt[dt] < 2u) {
+                        E->DumpCnt[dt]++;
+                        LogAppendStr(E, "T1 fill "); LogAppendHex(E, pt[1], 2); LogAppendStr(E, " dump:");
+                        for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
+                        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    }
                     continue;
                 }
                 E->CsumErrors++;
@@ -1873,6 +1934,17 @@ static VOID TouchThread(PVOID Ctx) {
             }
         }
         badRun = 0;
+        E->FillRun = 0; /* v1.4.0.14: a valid frame restarts the idle cadence */
+        /* v1.4.0.14 frame forensics: dump the first four valid frames in
+           full, so coordinate layout questions never need another boot. */
+        if (E->DumpCnt[3] < 4u) {
+            E->DumpCnt[3]++;
+            LogAppendStr(E, "T1 VALID "); LogAppendHex(E, pt[1], 2);
+            LogAppendStr(E, " csum="); LogAppendHex(E, pt[POINT_CHECKSUM_LEN], 2);
+            LogAppendStr(E, " dump:");
+            for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
 
         /* Parse up to 10 contacts (NVT_SUPER_RESOLUTION_N = 10 -> X:0..30000, Y:0..21200).
          * enrich (P3 arbitration; Lenovo patch-9 doc: 'skip id=30 status
@@ -2291,7 +2363,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.13 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.14 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
