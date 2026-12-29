@@ -50,7 +50,7 @@ Novatek NT36532（in-cell，物理总线 SPI0/QUP1-SE4 @0x00A90000）→ **TLMM 
 
 ## 已知缺口（按序）
 
-1. T0' 运输层已于 2026-12-28 真机通过（CI run 52307218076 / v1.4.0.1：`bb t9` + 非全 FF raw id + `T0 chipid ok=1`，且新 ESP live 指纹命中）；v1.4.0.2 的 live 更新阶段被空 `DriverUnload` 触发的 0xCE 截断；v1.4.0.3 已消除 0xCE，但实际安装后在 enable 阶段触发 0x1E。v1.4.0.4 的持久日志把故障缩到 `T1 thread launch=0xC0000024`；v1.4.0.5 修正 `*PsThreadType` 对象类型并补齐线程退出等待，待 CI/真机确认能否越过线程入口并进入 `SeReinit`/固件下载阶段。
+1. T0' 运输层已于 2026-12-28 真机通过（CI run 52307218076 / v1.4.0.1：`bb t9` + 非全 FF raw id + `T0 chipid ok=1`，且新 ESP live 指纹命中）；v1.4.0.2 的 live 更新阶段被空 `DriverUnload` 触发的 0xCE 截断；v1.4.0.3 已消除 0xCE，但实际安装后在 enable 阶段触发 0x1E。v1.4.0.4 的持久日志把故障缩到 `T1 thread launch=0xC0000024`；v1.4.0.5 修正 `*PsThreadType` 对象类型并补齐线程退出等待，CI run `52440105535` 成功且 ESP 六件套已对账部署，待真机确认能否越过线程入口并进入 `SeReinit`/固件下载阶段。
 2. pen（`touchpanel_pen`/event8，OnePlus Pencil）与屏键（`touchpanel_kpd`）——**v1.4.0.0 富化批 staged**：笔=被动解析器（`TOUCH_T1_PEN`，pt[66..79] 双源假设形）+ stylus 收集层 id5（压感/倾斜/InRange/Tip/Barrel/Eraser 全形）；屏键=keypad 收集层 id4（`TOUCH_RICH_REPORT`）+ 队列/IOCTL 变长联动，**屏键帧 id 形状 = T1 捕获项**（Linux event7=kpd 节点存在但帧格式无本地证据，不伪造解析器——描述符+构造就位，捕获后一行接线）。
 3. 充电抗扰主机命令（Lenovo 补丁 9：`EVENT_MAP_HOST_CMD 0x50←0x53/0x51` + `DATA_PROTOCOL (id=30)` 非坐标帧过滤）——**已门控移植入 staging（批 2，`TOUCH_T1_NOISE` 默认 0）**；寄存器 `0x1FB605`/命令语义 T1 通后复测。批 3 闭合启动发送与 `OnAc` 状态自洽（回调不投递初始状态）。
 4. Trusted Touch（goodix 节点 qts/pVM 架构，novatek 主 IC 无 qts 属性）休眠中——远期。
