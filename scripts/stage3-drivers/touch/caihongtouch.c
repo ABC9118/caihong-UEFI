@@ -97,6 +97,13 @@
  *     flushed checkpoints around each TouchStopHw operation, pending-IRP
  *     cancellation, thread return and MMIO unmap so the next 0x1E identifies
  *     the exact teardown call and whether STOP/REMOVE overlap.
+ *   - v1.4.0.9 = post-START visibility. v1.4.0.8 logs ended at "PNP pass down"
+ *     for a REMOVE that arrived with no preceding QUERY_REMOVE, immediately
+ *     after a successful START. This build logs every internal HID minidriver
+ *     IOCTL (code, buffer lengths, dispatch return) so HIDCLASS/mshidkmdf
+ *     traffic between START and REMOVE becomes visible, logs the FDO pointer
+ *     and synchronous return status of every PnP pass-down, and logs the
+ *     asynchronous final status of stop-family pass-downs. No behavior change.
  */
 
 #include "wdm_arm64.h"
@@ -1465,7 +1472,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.7 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.9 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -2098,7 +2105,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.8 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.9 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
@@ -2305,6 +2312,21 @@ static NTSTATUS SyncCompletion(PDEVICE_OBJECT DevObj, PIRP Irp, PVOID Ctx) {
     (VOID)Irp;
     KeSetEvent((PKEVENT)Ctx, IO_NO_INCREMENT, FALSE);
     return STATUS_MORE_PROCESSING_REQUIRED;
+}
+
+/* v1.4.0.9: passive observer on stop-family PnP pass-downs. The lower stack
+   completes the IRP; this only records the final status so a crash that lands
+   after completion still leaves a breadcrumb. Returns STATUS_SUCCESS so the
+   IRP continues its normal completion to the caller (HIDCLASS). */
+static NTSTATUS PnpPassDownDone(PDEVICE_OBJECT DevObj, PIRP Irp, PVOID Ctx) {
+    (VOID)Ctx;
+    PTOUCH_DEV_EXT E = GetMiniExt(DevObj);
+    /* Do not touch the stack location here: inside a completion routine the
+       current location belongs to the caller. IoStatus.Status is final once
+       the completion chain has run, so it is safe to read. */
+    LogAppendStr(E, "PNP passdown complete st=0x"); LogAppendHex(E, (ULONG)Irp->IoStatus.Status, 8);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS TouchAddDevice(PDRIVER_OBJECT DrvObj, PDEVICE_OBJECT FunctionalDevObj) {
@@ -2540,11 +2562,25 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
     ULONG code = sp->Parameters.DeviceIoControl.IoControlCode;
     ULONG outLen = sp->Parameters.DeviceIoControl.OutputBufferLength;
+    ULONG inLen = sp->Parameters.DeviceIoControl.InputBufferLength;
 
     __atomic_add_fetch(&E->HidEntered, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&E->HidLastCode, (LONG)code, __ATOMIC_RELAXED);
     __atomic_store_n(&E->HidLastOutLen, (LONG)outLen, __ATOMIC_RELAXED);
-    return TouchInternalIoctlInner(DevObj, Irp);
+    /* v1.4.0.9: HIDCLASS/mshidkmdf traffic was previously invisible; the
+       crash window sits between START and an unexplained REMOVE, so log
+       every internal IOCTL entry and dispatch return. */
+    LogAppendStr(E, "IOCTL 0x"); LogAppendHex(E, code, 8);
+    LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
+    LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    NTSTATUS st = TouchInternalIoctlInner(DevObj, Irp);
+    if (st != STATUS_PENDING) {
+        LogAppendStr(E, "IOCTL 0x"); LogAppendHex(E, code, 8);
+        LogAppendStr(E, " ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    }
+    return st;
 }
 
 static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
@@ -2587,8 +2623,25 @@ static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {
     }
 
     IoCopyCurrentIrpStackLocationToNext(Irp);
-    LogAppendStr(E, "PNP pass down\r\n"); LogFlushToFile(E);
-    return IofCallDriver(nextDev, Irp);
+    if (minor == IRP_MN_STOP_DEVICE ||
+        minor == IRP_MN_REMOVE_DEVICE ||
+        minor == IRP_MN_SURPRISE_REMOVAL) {
+        IoSetCompletionRoutine(Irp, PnpPassDownDone, E, TRUE, TRUE, TRUE);
+    }
+    /* v1.4.0.9: record the FDO being passed to and the synchronous return so
+       a crash after pass-down still shows which target accepted the IRP.
+       nd is logged hi/lo because LogAppendHex only formats ULONG. */
+    ULONG_PTR ndv = (ULONG_PTR)nextDev;
+    LogAppendStr(E, "PNP pass down nd=");
+    LogAppendHex(E, (ULONG)(ndv >> 32), 8);
+    LogAppendHex(E, (ULONG)(ndv & 0xFFFFFFFFu), 8);
+    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    NTSTATUS st = IofCallDriver(nextDev, Irp);
+    if (st != STATUS_PENDING) {
+        LogAppendStr(E, "PNP pass down ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    }
+    return st;
 }
 
 static NTSTATUS TouchPower(PDEVICE_OBJECT DevObj, PIRP Irp) {

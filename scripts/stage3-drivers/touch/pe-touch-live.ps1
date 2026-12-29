@@ -127,7 +127,7 @@ try {
 
 $Started = Get-Date
 Add-Log ("=== caihongtouch ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
-Add-Log 'harness revision: persistent driver logging v3'
+Add-Log 'harness revision: persistent driver logging v3 + setupapi capture'
 Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
 foreach ($oldLog in @($DirectLog, (Join-Path $Root 'watch-status.txt'))) {
     try { Remove-Item -LiteralPath $oldLog -Force -ErrorAction SilentlyContinue } catch {}
@@ -199,7 +199,22 @@ Start-Sleep -Milliseconds 500
 
 # Install and explicitly restart the ACPI node. Restart is what turns a
 # freshly imported package into a DriverEntry run in the current PE session.
-Add-Log 'stage: install v1.4.0.8 package'
+# v1.4.0.9: snapshot setupapi.dev.log BEFORE enable-device so the install
+# evidence survives a crash at START/REMOVE time. A second copy after the
+# device settles captures any removal reasons recorded after startup.
+$SetupApiLog = Join-Path $env:SystemRoot 'INF\setupapi.dev.log'
+if (Test-Path -LiteralPath $SetupApiLog) {
+    try {
+        Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi-pre-enable.log') -Force
+        Add-Log 'copied setupapi.dev.log (pre-enable) to package dir'
+    } catch {
+        Add-Log ("could not copy setupapi.dev.log pre-enable: {0}" -f $_.Exception.Message)
+    }
+} else {
+    Add-Log 'no setupapi.dev.log yet (pre-enable)'
+}
+
+Add-Log 'stage: install v1.4.0.9 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
 
@@ -235,6 +250,16 @@ if ($Enabled.ExitCode -ne 0) {
 Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
 Start-Sleep -Seconds 2
 Report-Capture 'pnputil scan-devices 2' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
+Report-Capture 'pnputil enum HIDClass' (Invoke-Capture 'pnputil.exe' '/enum-devices /class HIDClass' 30000)
+
+if (Test-Path -LiteralPath $SetupApiLog) {
+    try {
+        Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi.dev.log') -Force
+        Add-Log 'copied setupapi.dev.log (post-enable) to package dir'
+    } catch {
+        Add-Log ("could not copy setupapi.dev.log post-enable: {0}" -f $_.Exception.Message)
+    }
+}
 
 Report-Capture 'sc qc' (Invoke-Capture 'sc.exe' 'qc caihongtouch')
 Report-Capture 'sc query' (Invoke-Capture 'sc.exe' 'query caihongtouch')
