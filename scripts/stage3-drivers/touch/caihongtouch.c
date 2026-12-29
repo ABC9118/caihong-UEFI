@@ -71,6 +71,12 @@
  *     append/snapshot paths are serialized, and T1 firmware bring-up flushes
  *     explicit markers before/after thread launch, reset, chip-id, parser,
  *     CRC-bank programming, each partition, auto-copy and reset/fwinfo.
+ *   - v1.4.0.5 = thread lifecycle fix after live log showed
+ *     ObReferenceObjectByHandle returned STATUS_OBJECT_TYPE_MISMATCH
+ *     (0xC0000024). PsThreadType is POBJECT_TYPE *, so the object type is
+ *     *PsThreadType; pass it correctly and keep a ThreadDone event so both
+ *     normal teardown and the post-create reference-failure path wait for the
+ *     worker before unmapping MMIO.
  */
 
 #include "wdm_arm64.h"
@@ -392,6 +398,7 @@ typedef struct _TOUCH_DEV_EXT {
     BOOLEAN        TimerResSet;
     PVOID          PowerCbReg;
     KEVENT         WakeEvent;
+    KEVENT         ThreadDone;
     PVOID          ThreadObj;
     KEVENT         LogLock;
 
@@ -1422,7 +1429,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.4 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.5 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1431,6 +1438,7 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, "SeReinit failed!\r\n");
         LogFlushToFile(E);
         E->Running = 0;
+        KeSetEvent(&E->ThreadDone, IO_NO_INCREMENT, FALSE);
         PsTerminateSystemThread(STATUS_SUCCESS);
         return;
     }
@@ -1830,6 +1838,7 @@ static VOID TouchThread(PVOID Ctx) {
     }
 
     E->Running = 0;
+    KeSetEvent(&E->ThreadDone, IO_NO_INCREMENT, FALSE);
     PsTerminateSystemThread(STATUS_SUCCESS);
 }
 
@@ -1889,25 +1898,27 @@ static NTSTATUS TouchLaunchThread(PTOUCH_DEV_EXT E) {
     NTSTATUS st;
 
     InitObjAttr(&oa, NULL, OBJ_KERNEL_HANDLE);
+    KeClearEvent(&E->ThreadDone);
     E->Running = 1;
     st = PsCreateSystemThread(&hThread, THREAD_ALL_ACCESS, &oa, NULL, NULL,
                               (PKSTART_ROUTINE)TouchThread, E);
     if (!NT_SUCCESS(st)) {
         E->Running = 0;
+        KeSetEvent(&E->ThreadDone, IO_NO_INCREMENT, FALSE);
         return st;
     }
     /* Keep the dispatcher-object pointer (not the handle) for the
        KeWaitForSingleObject / ObfDereferenceObject pair in TouchStopHw. */
-    st = ObReferenceObjectByHandle(hThread, THREAD_ALL_ACCESS, PsThreadType,
+    st = ObReferenceObjectByHandle(hThread, THREAD_ALL_ACCESS, *PsThreadType,
                                    KernelMode, &E->ThreadObj, NULL);
     ZwClose(hThread);
     if (!NT_SUCCESS(st)) {
-        /* PW-1: the thread is already running (PsCreateSystemThread succeeded)
-           but we hold no dispatcher-object pointer, so TouchStopHw cannot wait
-           for it. Arm StopFlag so the thread self-terminates at its next loop
-           check (<= one SPI op + 4ms poll) instead of racing the IO-space unmap
-           at device removal. */
+        /* The worker already exists even though no thread object was captured.
+           Stop it and wait for its final event before returning to the caller,
+           so MMIO teardown cannot race an active thread. */
         E->StopFlag = 1;
+        KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
+        KeWaitForSingleObject(&E->ThreadDone, Executive, KernelMode, FALSE, NULL);
         E->ThreadObj = NULL;
         E->Running = 0;
         return st;
@@ -1933,7 +1944,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.4 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.5 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
@@ -2061,6 +2072,7 @@ static VOID TouchStopHw(PTOUCH_DEV_EXT E, BOOLEAN finalRemove) {
     }
     E->StopFlag = 1;
     KeSetEvent(&E->WakeEvent, IO_NO_INCREMENT, FALSE);
+    KeWaitForSingleObject(&E->ThreadDone, Executive, KernelMode, FALSE, NULL);
     if (E->ThreadObj != NULL) {
         KeWaitForSingleObject(E->ThreadObj, Executive, KernelMode, FALSE, NULL);
         ObfDereferenceObject(E->ThreadObj);
@@ -2102,6 +2114,7 @@ static NTSTATUS TouchAddDevice(PDRIVER_OBJECT DrvObj, PDEVICE_OBJECT FunctionalD
     E->Self = FunctionalDevObj;
     KeInitializeSpinLock(&E->Lock);
     KeInitializeEvent(&E->WakeEvent, NotificationEvent, FALSE);
+    KeInitializeEvent(&E->ThreadDone, NotificationEvent, TRUE);
     KeInitializeEvent(&E->LogLock, SynchronizationEvent, TRUE);
     KeInitializeEvent(&E->PendingIrpsDrained, NotificationEvent, TRUE);
     TLOG("AddDevice FDO=%p\n", FunctionalDevObj);

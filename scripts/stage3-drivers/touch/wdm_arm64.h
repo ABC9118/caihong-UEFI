@@ -369,11 +369,12 @@ NTKERNELAPI NTSTATUS PoRegisterPowerSettingCallback(PDEVICE_OBJECT DeviceObject,
 NTKERNELAPI NTSTATUS PoUnregisterPowerSettingCallback(PVOID Handle);
 
 NTKERNELAPI ULONG    ExSetTimerResolution(ULONG DesiredTime, BOOLEAN SetResolution);
+typedef struct _OBJECT_TYPE *POBJECT_TYPE;
 NTKERNELAPI NTSTATUS PsCreateSystemThread(HANDLE *ThreadHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, PVOID ClientId, PKSTART_ROUTINE StartRoutine, PVOID StartContext);
-/* Opaque ntoskrnl data symbol (the POBJECT_TYPE instance), freestanding form. */
-extern PVOID PsThreadType;
+/* ntoskrnl exports a pointer to the thread object-type instance. */
+extern POBJECT_TYPE *PsThreadType;
 NTKERNELAPI NTSTATUS PsTerminateSystemThread(NTSTATUS ExitStatus);
-NTKERNELAPI NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, ULONG DesiredAccess, PVOID ObjectType, CCHAR AccessMode, PVOID *Object, PVOID HandleInformation);
+NTKERNELAPI NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, ULONG DesiredAccess, POBJECT_TYPE ObjectType, CCHAR AccessMode, PVOID *Object, PVOID HandleInformation);
 NTKERNELAPI VOID     ObfDereferenceObject(PVOID Object);
 NTKERNELAPI NTSTATUS ZwClose(HANDLE Handle);
 NTKERNELAPI NTSTATUS ZwCreateFile(HANDLE *FileHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess, ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength);
