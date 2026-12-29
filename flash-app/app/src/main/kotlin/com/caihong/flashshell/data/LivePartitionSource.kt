@@ -10,7 +10,7 @@ import java.io.File
  *
  * ① [/proc/partitions]——优先世界可读；部分 ROM 的 app SELinux 域拒绝直接读取时，
  *   经已授权 RootGate 走只读 `su -c cat /proc/partitions` 后备；
- * ② by-name 枚举——/dev/block/by-name 目录读取，无 root 可能失败→优雅降级标注；
+ * ② by-name 枚举——/dev/block/by-name 每个符号链接逐项保留，作为分区页主数据源；
  * ③ 全盘 GPT 详情（类型码/名称/起止扇区）——需 root，对 /sys/class/block 枚举出的每张
  *   物理盘执行 `sgdisk --print`。本机校准为 sda..sdf 六张表，共 142 个物理分区。
  *
@@ -20,8 +20,8 @@ object LivePartitionSource {
 
     data class ProcRow(val name: String, val sizeBytes: Long)
 
-    /** 分区数据源：直接 proc → sysfs → root proc → fixture 回落。 */
-    enum class PartitionSource { Proc, Sysfs, RootProc, RootGpt, Fixture }
+    /** 分区数据源：by-name 目录逐节点 → GPT 诊断 → fixture 回落。 */
+    enum class PartitionSource { ByName, Proc, Sysfs, RootProc, RootGpt, Fixture }
 
     /** live 读失败诊断（fail 上屏用，如实计数不编造）。 */
     data class LiveDiagnostic(
@@ -31,6 +31,7 @@ object LivePartitionSource {
         val blockDevices: Int = 0,
         val gptTables: Int = 0,
         val gptPartitions: Int = 0,
+        val byNameNodes: Int = 0,
     )
 
     /**
@@ -43,9 +44,6 @@ object LivePartitionSource {
 
     /** 物理整盘名（不含 sda1 这类分区）；同时覆盖常见 eMMC/NVMe 命名。 */
     val PHYSICAL_DISK_NAME_RE = Regex("^(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)$")
-
-    /** by-name 指向的物理分区，captures 1=整盘、2=可选 p 前缀、3=分区号。 */
-    private val PARTITION_TARGET_RE = Regex("^(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)(p?)(\\d+)$")
 
     /** 纯函数：/proc/partitions 解析（major minor #blocks name；#blocks×1024=字节）。 */
     fun parseProcPartitions(text: String): List<ProcRow> {
@@ -126,45 +124,92 @@ object LivePartitionSource {
         blockDevices = physicalDiskNames().size,
         gptTables = tables.size,
         gptPartitions = tables.sumOf { it.entries.size },
+        byNameNodes = byName?.values?.sumOf { it.size } ?: 0,
     )
 
-    /** by-name 直接目录枚举 → 每张物理分区节点的全部别名。 */
-    fun byNameMap(): Map<String, List<String>>? {
+    data class ByNameEntry(
+        val alias: String,
+        val target: String,
+        val sizeBytes: Long,
+    )
+
+    /**
+     * /dev/block/by-name 目录中的完整节点清单。这里不按物理 target 去重：用户看到的是
+     * 目录里真实存在的 144 条 by-name 节点，别名与底层分区必须一一保留。
+     */
+    fun readByNameEntries(): List<ByNameEntry> {
         val direct = runCatching {
-            File("/dev/block/by-name").listFiles()
-                ?.filter { it.isDirectory.not() }
+            val directory = File("/dev/block/by-name")
+            directory.listFiles()
                 ?.mapNotNull { node ->
                     val target = runCatching { node.canonicalFile.name }.getOrNull()
-                    if (target != null && PARTITION_TARGET_RE.matches(target)) {
-                        target to node.name
-                    } else {
+                    if (target.isNullOrBlank() || !BLOCK_TARGET_RE.matches(target)) {
                         null
+                    } else {
+                        ByNameEntry(
+                            alias = node.name,
+                            target = target,
+                            sizeBytes = sysfsSizeBytes(target),
+                        )
                     }
                 }
-                ?.groupBy({ it.first }, { it.second })
-                ?.mapValues { (_, names) -> names.sorted() }
+                ?.sortedWith(BY_NAME_ORDER)
         }.getOrNull()
         if (!direct.isNullOrEmpty()) return direct
 
         return when (val result = RootExec.run(RootCommand.ListBlockByName)) {
-            is RootResult.Ok -> parseByNameListing(result.stdout).takeIf { it.isNotEmpty() }
-            else -> null
+            is RootResult.Ok -> parseByNameEntries(result.stdout)
+            else -> emptyList()
+        }
+    }
+
+    /** 纯函数：逐条解析 `ls -l /dev/block/by-name`，绝不按 target 合并别名。 */
+    fun parseByNameEntries(text: String): List<ByNameEntry> =
+        text.lineSequence().mapNotNull { rawLine ->
+            val line = rawLine.trim()
+            val marker = line.lastIndexOf(" -> ")
+            if (marker <= 0) return@mapNotNull null
+            val left = line.substring(0, marker).trim().split(Regex("\\s+"))
+            val alias = left.lastOrNull()?.takeIf { BY_NAME_ALIAS_RE.matches(it) }
+                ?: return@mapNotNull null
+            val targetPath = line.substring(marker + " -> ".length).trim()
+            val target = targetPath.substringBefore(' ').trimEnd('/').substringAfterLast('/')
+            if (!BLOCK_TARGET_RE.matches(target)) return@mapNotNull null
+            ByNameEntry(alias, target, sysfsSizeBytes(target))
+        }.toList().sortedWith(BY_NAME_ORDER)
+
+    /** by-name 直接目录枚举 → 每张物理分区节点的全部别名（诊断兼容口径）。 */
+    fun byNameMap(): Map<String, List<String>>? =
+        readByNameEntries().takeIf { it.isNotEmpty() }
+            ?.groupBy({ it.target }, { it.alias })
+            ?.mapValues { (_, names) -> names.sorted() }
+
+    private fun sysfsSizeBytes(target: String): Long = runCatching {
+        File("/sys/class/block/$target/size").readText().trim().toLong() * 512L
+    }.getOrDefault(0L)
+
+    private val BLOCK_TARGET_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
+    private val BY_NAME_ALIAS_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
+    private val BY_NAME_ORDER = compareBy<ByNameEntry>(
+        { naturalTargetKey(it.target) },
+        { it.alias },
+    )
+
+    private fun naturalTargetKey(target: String): String {
+        val match = Regex("^(.*?)(\\d+)$").matchEntire(target)
+        return if (match == null) {
+            target.padEnd(32, '0')
+        } else {
+            match.groupValues[1].padEnd(24, '0') +
+                match.groupValues[2].padStart(8, '0')
         }
     }
 
     /** 纯函数：解析 `ls -l /dev/block/by-name`；返回 target(sde13) → aliases。 */
-    fun parseByNameListing(text: String): Map<String, List<String>> {
-        val link = Regex("^\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(\\S+)\\s+->\\s+/dev/block/([^\\s/]+)\\s*$")
-        return text.lineSequence().mapNotNull { line ->
-            link.matchEntire(line.trim())?.let { match ->
-                val alias = match.groupValues[1]
-                val target = match.groupValues[2]
-                if (PARTITION_TARGET_RE.matches(target)) target to alias else null
-            }
-        }.toList()
-            .groupBy({ it.first }, { it.second })
+    fun parseByNameListing(text: String): Map<String, List<String>> =
+        parseByNameEntries(text)
+            .groupBy({ it.target }, { it.alias })
             .mapValues { (_, names) -> names.sorted() }
-    }
 
     data class GptEntry(
         val index: Int,

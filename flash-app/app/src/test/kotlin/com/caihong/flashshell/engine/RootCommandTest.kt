@@ -15,6 +15,7 @@ class RootCommandTest {
             RootCommand.SgdiskPrint,
             RootCommand.SgdiskPrintDisk("/dev/block/sde"),
             RootCommand.ListBlockByName,
+            RootCommand.BackupByName("boot_a"),
             RootCommand.ReadProcPartitions,
             RootCommand.GetpropOem,
         ).forEach {
@@ -33,8 +34,14 @@ class RootCommandTest {
 
     @Test
     fun sgdiskPrint_readonly_flag_present() {
-        assertEquals(true, RootCommand.SgdiskPrint.argv.contains("--print"))
-        assertEquals(true, RootCommand.SgdiskPrintDisk("/dev/block/sdf").argv.contains("--print"))
+        assertEquals(
+            listOf("su", "-c", "sgdisk --print /dev/block/sda"),
+            RootCommand.SgdiskPrint.argv,
+        )
+        assertEquals(
+            listOf("su", "-c", "sgdisk --print /dev/block/sdf"),
+            RootCommand.SgdiskPrintDisk("/dev/block/sdf").argv,
+        )
     }
 
     @Test
@@ -50,6 +57,22 @@ class RootCommandTest {
         assertEquals(
             listOf("su", "-c", "ls -l /dev/block/by-name"),
             RootCommand.ListBlockByName.argv,
+        )
+    }
+
+    @Test
+    fun backupByName_isSingleCommandStringAndRejectsInjection() {
+        assertEquals(
+            listOf("su", "-c", "dd if=/dev/block/by-name/userdata bs=4M"),
+            RootCommand.BackupByName("userdata").argv,
+        )
+        assertEquals(
+            true,
+            runCatching { RootCommand.BackupByName("userdata; reboot") }.isFailure,
+        )
+        assertEquals(
+            true,
+            runCatching { RootCommand.BackupByName("../sda1") }.isFailure,
         )
     }
 

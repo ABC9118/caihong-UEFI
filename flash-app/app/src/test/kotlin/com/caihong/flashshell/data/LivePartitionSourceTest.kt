@@ -87,7 +87,32 @@ class LivePartitionSourceTest {
         val map = LivePartitionSource.parseByNameListing(sample)
         assertEquals(listOf("abl_a"), map["sde10"])
         assertEquals(listOf("boot_a"), map["sde13"])
-        assertFalse(map.containsKey("sde"))
+        // 全盘节点也是 by-name 目录项；分区页必须逐条显示，不能把它过滤掉。
+        assertEquals(listOf("sde"), map["sde"])
+    }
+
+    @Test
+    fun byName_parser_keepsEveryAliasWithoutCollapsingTargets() {
+        val sample = """
+            lrwxrwxrwx 1 root root 15 1970-01-06 10:20 slot_a -> /dev/block/sde13
+            lrwxrwxrwx 1 root root 15 1970-01-06 10:20 slot_b -> ../../sde13
+            lrwxrwxrwx 1 root root 15 1970-01-06 10:20 super -> /dev/block/sda13
+        """.trimIndent()
+        val entries = LivePartitionSource.parseByNameEntries(sample)
+        assertEquals(3, entries.size)
+        assertEquals(listOf("slot_a", "slot_b"), entries.filter { it.target == "sde13" }.map { it.alias })
+    }
+
+    @Test
+    fun byName_parser_returns_all_144_directory_entries() {
+        val sample = (1..144).joinToString("\n") { index ->
+            val disk = 'a' + ((index - 1) / 24)
+            val number = ((index - 1) % 24) + 1
+            "lrwxrwxrwx 1 root root 15 1970-01-06 10:20 node_$index -> /dev/block/sd$disk$number"
+        }
+        val entries = LivePartitionSource.parseByNameEntries(sample)
+        assertEquals(144, entries.size)
+        assertEquals(144, entries.map { it.alias }.distinct().size)
     }
 
     @Test

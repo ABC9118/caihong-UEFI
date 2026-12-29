@@ -92,6 +92,8 @@
     <string name="partition_live_fallback">Live 读失败，显示 fixture（尺寸实测口径）。</string>
     <string name="partition_live_failed">现场读取失败</string>
     <string name="partition_live_sizes">名称、类型、尺寸与扇区来自实时 GPT</string>
+    <string name="partition_source_byname">BY-NAME</string>
+    <string name="partition_byname_sizes">名称与大小来自 /dev/block/by-name 和 sysfs</string>
     <string name="partition_retry">重试现场读取</string>
     <string name="partition_diag">通道 %1$s · proc 读 %2$d 行 · sysfs 读 %3$d 行 · by-name %4$s</string>
     <string name="byname_degraded">by-name 枚举需 root（管理模式探针）。</string>
@@ -99,14 +101,16 @@
     <!-- partition page (batch BC) + common back action -->
     <string name="nav_back">返回</string>
     <string name="partition_overview">概览</string>
-    <string name="partition_rail_title">主盘 sda 分区轨</string>
+    <string name="partition_rail_title">by-name 分区</string>
     <string name="partition_rail_meta">%1$s · %2$d 个分区</string>
+    <string name="partition_byname_meta">%1$d 个分区 · %2$s</string>
     <string name="partition_selector">分区列表</string>
     <string name="partition_loading">正在读取分区表…</string>
     <string name="partition_size_caption">分区大小</string>
     <string name="partition_gpt_basis">GPT 口径</string>
     <string name="partition_gpt_root">逐物理盘 root sgdisk --print</string>
     <string name="partition_gpt_fixture">fixture 几何（如实标注）</string>
+    <string name="partition_byname_geometry">/dev/block/by-name 实时节点</string>
     <string name="partition_gpt_geometry">GPT 扇区几何</string>
     <string name="partition_detail_index">索引</string>
     <string name="partition_detail_role">角色</string>
@@ -116,7 +120,10 @@
     <string name="partition_geometry_source">几何来源</string>
     <string name="partition_flash_image">刷入镜像</string>
     <string name="partition_backup_image">备份镜像</string>
-    <string name="partition_backup_soon">备份镜像 · 即将开放</string>
+    <string name="partition_backup_running">正在备份…</string>
+    <string name="partition_backup_done">备份完成</string>
+    <string name="partition_backup_failed">备份失败 · 重试</string>
+    <string name="partition_byname_path">by-name 路径</string>
 
     <!-- flash wizard -->
     <string name="flash_title">部署</string>

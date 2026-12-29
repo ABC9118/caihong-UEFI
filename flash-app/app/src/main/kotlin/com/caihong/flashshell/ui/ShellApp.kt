@@ -249,7 +249,6 @@ fun ShellApp() {
                 Screen.Partition.name -> PartitionScreen(
                     entryKey,
                     onNavigate = ::navigate,
-                    onStartFlash = { openFlashWizard() },
                 )
                 Screen.Flash.name -> if (entryKey.contains('#')) {
                     // Flash#wizard=刷写向导 detail（部署落地页 Windows 卡/分区页刷入镜像

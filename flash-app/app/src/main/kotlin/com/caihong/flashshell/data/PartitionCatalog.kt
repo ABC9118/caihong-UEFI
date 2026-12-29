@@ -131,7 +131,11 @@ object PartitionCatalog {
     fun meaning(name: String, aliases: List<String>, typeCode: String): PartitionMeaning {
         val candidate = (listOf(name) + aliases).map(::canonical).distinct()
         val entry = candidate.firstNotNullOfOrNull(::lookup)
-            ?: e(PartitionKind.Other, "未收录的 GPT 分区，保留原始名称供核对")
+            ?: if (typeCode.isBlank()) {
+                e(PartitionKind.Other, "通过 /dev/block/by-name 暴露的设备分区，具体用途尚未收录")
+            } else {
+                e(PartitionKind.Other, "未收录的 GPT 分区，保留原始名称供核对")
+            }
         return PartitionMeaning(
             kind = entry.kind,
             typeLabel = if (entry.kind == PartitionKind.Other) {
@@ -160,6 +164,7 @@ object PartitionCatalog {
     }
 
     private fun fallbackTypeLabel(code: String): String = when (code.uppercase()) {
+        "" -> "by-name 分区"
         "EF00" -> "EFI 系统分区（ESP）"
         "0700" -> "Microsoft 基本数据分区"
         "A03A" -> "Android 用户数据分区"

@@ -1,5 +1,9 @@
 package com.caihong.flashshell.ui.partition
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,9 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -36,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +57,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +71,9 @@ import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionGroups
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.data.PartitionRow
+import com.caihong.flashshell.engine.RootCommand
+import com.caihong.flashshell.engine.RootExec
+import com.caihong.flashshell.engine.RootResult
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasPageHeader
@@ -76,29 +88,35 @@ import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.max
 
 @Composable
-fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit, onStartFlash: () -> Unit) {
+fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit) {
     val partitionId = PartitionGroups.partitionIdOf(entryKey)
     if (partitionId != null) {
-        PartitionDetailScreen(partitionId, onStartFlash)
+        PartitionDetailScreen(partitionId)
     } else {
-        PartitionListScreen(onNavigate, onStartFlash)
+        PartitionListScreen(onNavigate)
     }
 }
 
 @Composable
 private fun PartitionListScreen(
     onNavigate: (String) -> Unit,
-    onStartFlash: () -> Unit,
 ) {
     var refreshKey by remember { mutableIntStateOf(0) }
     val reading = rememberPartitionReading(refreshKey)
     val colors = LocalGlassColors.current
     val wide = LocalConfiguration.current.screenWidthDp >= 900
-    var selectedId by rememberSaveable { mutableStateOf("sda15") }
+    var selectedId by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
+    val backup = rememberPartitionBackupController()
+    val effectiveSelectedId = selectedId.takeIf { id ->
+        reading?.alignedRows?.any { it.id == id } == true
+    } ?: reading?.alignedRows?.firstOrNull()?.id.orEmpty()
 
     if (wide) {
         AtlasPage(
@@ -125,10 +143,10 @@ private fun PartitionListScreen(
                         reading = reading,
                         query = query,
                         onQueryChange = { query = it },
-                        selectedId = selectedId,
+                        selectedId = effectiveSelectedId,
                         onSelect = { selectedId = it },
                         onRefresh = { refreshKey++ },
-                        onStartFlash = onStartFlash,
+                        backup = backup,
                     )
                 }
             }
@@ -152,16 +170,12 @@ private fun PartitionWorkspace(
     selectedId: String,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
-    onStartFlash: () -> Unit,
+    backup: PartitionBackupController,
 ) {
     val filtered = remember(reading.groups, query) {
         filterGroups(reading.groups, query)
     }
-    val estimatedListHeight = (
-        112 +
-            filtered.size * 34 +
-            filtered.sumOf { it.rows.size } * 86
-        ).dp
+    val workspaceHeight = 620.dp
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -174,7 +188,7 @@ private fun PartitionWorkspace(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(maxOf(520.dp, estimatedListHeight)),
+                .height(workspaceHeight),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             PartitionPicker(
@@ -183,12 +197,13 @@ private fun PartitionWorkspace(
                 onQueryChange = onQueryChange,
                 selectedId = selectedId,
                 onSelect = onSelect,
-                modifier = Modifier.weight(0.48f).fillMaxHeight(),
+                // 右卡的操作按钮在 18dp 内容边距之上结束；左卡同步留出同高边距，底边齐平。
+                modifier = Modifier.weight(0.48f).fillMaxHeight().padding(bottom = 18.dp),
             )
             PartitionDetailCard(
                 reading = reading,
                 partitionId = selectedId,
-                onStartFlash = onStartFlash,
+                backup = backup,
                 fillHeight = true,
                 modifier = Modifier.weight(0.52f).fillMaxHeight(),
             )
@@ -204,9 +219,11 @@ private fun PartitionRailPanel(
 ) {
     val colors = LocalGlassColors.current
     val live = reading.channel != LivePartitionSource.PartitionSource.Fixture
+    val byName = reading.channel == LivePartitionSource.PartitionSource.ByName
     val statusColor = if (live) AtlasColors.Success else AtlasColors.Warning
     val statusLabel = if (live) {
-        stringResource(R.string.label_live)
+        if (byName) stringResource(R.string.partition_source_byname)
+        else stringResource(R.string.label_live)
     } else {
         stringResource(R.string.partition_live_failed)
     }
@@ -228,11 +245,19 @@ private fun PartitionRailPanel(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = stringResource(
-                            R.string.partition_rail_meta,
-                            PartitionMath.formatGiB(reading.disks.sumOf { it.totalBytes }),
-                            reading.alignedRows.size,
-                        ),
+                        text = if (byName) {
+                            stringResource(
+                                R.string.partition_byname_meta,
+                                reading.alignedRows.size,
+                                PartitionMath.formatGiB(reading.diskTotalBytes),
+                            )
+                        } else {
+                            stringResource(
+                                R.string.partition_rail_meta,
+                                PartitionMath.formatGiB(reading.disks.sumOf { it.totalBytes }),
+                                reading.alignedRows.size,
+                            )
+                        },
                         style = GlasmioTheme.typography.bodySmall,
                         color = colors.secondaryContent,
                     )
@@ -285,7 +310,8 @@ private fun PartitionRailPanel(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = if (live) {
-                        stringResource(R.string.partition_live_sizes)
+                        if (byName) stringResource(R.string.partition_byname_sizes)
+                        else stringResource(R.string.partition_live_sizes)
                     } else {
                         stringResource(R.string.partition_live_fallback)
                     },
@@ -393,25 +419,30 @@ private fun PartitionPicker(
             if (filtered.isEmpty()) {
                 PartitionNoMatches(
                     onClear = { onQueryChange("") },
-                    modifier = Modifier.fillMaxWidth().height(190.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(top = 6.dp),
                 ) {
                     for (group in filtered) {
-                        Text(
-                            text = HomeMath.label(group.group),
-                            style = GlasmioTheme.typography.labelMedium,
-                            color = colors.secondaryContent,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(
-                                start = 6.dp,
-                                top = 10.dp,
-                                bottom = 4.dp,
-                            ),
-                        )
-                        for (row in group.rows) {
+                        item(key = "header-${group.group}") {
+                            Text(
+                                text = HomeMath.label(group.group),
+                                style = GlasmioTheme.typography.labelMedium,
+                                color = colors.secondaryContent,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(
+                                    start = 6.dp,
+                                    top = 10.dp,
+                                    bottom = 4.dp,
+                                ),
+                            )
+                        }
+                        items(group.rows, key = { it.id }) { row ->
                             PartitionListRow(
                                 row = row,
                                 selected = row.id == selectedId,
@@ -518,7 +549,7 @@ private fun PartitionListRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = "${row.id} · ${row.name}",
+                text = row.name,
                 style = GlasmioTheme.typography.bodyMedium,
                 color = colors.content,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -526,25 +557,20 @@ private fun PartitionListRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "$typeLabel · ${row.typeCode}",
+                text = if (row.typeCode.isBlank()) {
+                    "$typeLabel · ${row.disk}#${row.partitionNumber}"
+                } else {
+                    "$typeLabel · ${row.typeCode}"
+                },
                 style = GlasmioTheme.typography.labelMedium,
                 color = colors.secondaryContent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            row.note?.let { note ->
-                Text(
-                    text = note,
-                    style = GlasmioTheme.typography.labelSmall,
-                    color = colors.secondaryContent.copy(alpha = 0.82f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            text = PartitionMath.formatSize(row.sizeBytes),
+            text = if (row.sizeBytes > 0L) PartitionMath.formatSize(row.sizeBytes) else "—",
             style = GlasmioTheme.typography.bodySmall.copy(
                 fontFamily = FontFamily.Monospace,
                 fontFeatureSettings = "tnum",
@@ -595,7 +621,7 @@ private fun PartitionNoMatches(
 private fun PartitionDetailCard(
     reading: PartitionReading,
     partitionId: String,
-    onStartFlash: () -> Unit,
+    backup: PartitionBackupController,
     fillHeight: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -610,133 +636,168 @@ private fun PartitionDetailCard(
     val diskReading = reading.disks.firstOrNull { it.diskName == row.disk }
     val gpt = diskReading?.gpt?.entries?.firstOrNull { it.index == row.partitionNumber }
     val role = HomeMath.partRole(row.byName, row.name, row.typeCode)
-    val fraction = HomeMath.fraction(row.sizeBytes, diskReading?.totalBytes ?: reading.diskTotalBytes)
     val roleLabel = atlasRoleLabel(role)
     val meaning = com.caihong.flashshell.data.PartitionCatalog.meaning(
         row.name,
         row.aliases,
         row.typeCode,
     )
+    val byName = reading.channel == LivePartitionSource.PartitionSource.ByName
+    val detailScroll = rememberScrollState()
+    val backupAlias = row.byName ?: row.name
+    val backupLabel = when (val state = backup.state) {
+        is PartitionBackupState.Running ->
+            if (state.alias == backupAlias) stringResource(R.string.partition_backup_running)
+            else stringResource(R.string.partition_backup_image)
+        is PartitionBackupState.Done ->
+            if (state.alias == backupAlias) stringResource(R.string.partition_backup_done)
+            else stringResource(R.string.partition_backup_image)
+        is PartitionBackupState.Failed ->
+            if (state.alias == backupAlias) stringResource(R.string.partition_backup_failed)
+            else stringResource(R.string.partition_backup_image)
+        PartitionBackupState.Idle -> stringResource(R.string.partition_backup_image)
+    }
 
     GlasmioCard(modifier) {
         Column(
             modifier = (if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                 .padding(18.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.width(6.dp)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(atlasRoleColor(role)),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = row.name,
-                        style = GlasmioTheme.typography.titleLarge,
-                        color = colors.content,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Column(
+                modifier = Modifier.fillMaxWidth().then(
+                    if (fillHeight) {
+                        Modifier.weight(1f).verticalScroll(detailScroll)
+                    } else {
+                        Modifier
+                    },
+                ),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.width(6.dp)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(atlasRoleColor(role)),
                     )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = row.name,
+                            style = GlasmioTheme.typography.titleLarge,
+                            color = colors.content,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = meaning.typeLabel,
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                        )
+                    }
                     Text(
-                        text = "${meaning.typeLabel} · ${row.typeCode}",
-                        style = GlasmioTheme.typography.bodySmall,
+                        text = "#${row.partitionNumber}",
+                        style = GlasmioTheme.typography.titleMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
                         color = colors.secondaryContent,
-                        maxLines = 1,
                     )
                 }
-                Text(
-                    text = "#${row.partitionNumber}",
-                    style = GlasmioTheme.typography.titleMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    color = colors.secondaryContent,
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = PartitionMath.formatSize(row.sizeBytes),
-                    style = GlasmioTheme.typography.headlineLarge.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.content,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(R.string.partition_size_caption),
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = colors.secondaryContent,
-                )
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
-                Spacer(Modifier.height(8.dp))
-                GlassReadoutRow(
-                    "物理位置",
-                    "${row.disk} · 分区 #${row.partitionNumber}",
-                    colors,
-                )
-                GlassReadoutRow(
-                    "GPT 名称",
-                    row.name,
-                    colors,
-                )
-                GlassReadoutRow(
-                    "by-name 别名",
-                    row.aliases.joinToString().ifBlank { row.byName ?: "—" },
-                    colors,
-                )
-                GlassReadoutRow(
-                    "分区类型",
-                    "${meaning.typeLabel}（${row.typeCode}）",
-                    colors,
-                )
-                GlassReadoutRow(
-                    "用途",
-                    meaning.description,
-                    colors,
-                )
-                GlassReadoutRow(
-                    stringResource(R.string.partition_detail_fraction),
-                    "${(fraction * 100f).toInt()}%",
-                    colors,
-                )
-                GlassReadoutRow(
-                    stringResource(R.string.partition_detail_role),
-                    roleLabel,
-                    colors,
-                )
-                GlassReadoutRow(
-                    "精确大小",
-                    "${row.sizeBytes} B",
-                    colors,
-                )
-                GlassReadoutRow(
-                    stringResource(R.string.partition_detail_sectors),
-                    gpt?.let { "${it.startSector} - ${it.endSector}" } ?: "—",
-                    colors,
-                )
-                GlassReadoutRow(
-                    stringResource(R.string.partition_detail_sector_count),
-                    gpt?.let { (it.endSector - it.startSector + 1L).toString() } ?: "—",
-                    colors,
-                )
-                GlassReadoutRow(
-                    "起始字节偏移",
-                    gpt?.let { "${it.startSector * (diskReading?.sectorBytes ?: 4096L)} B" } ?: "—",
-                    colors,
-                )
-                GlassReadoutRow(
-                    stringResource(R.string.partition_geometry_source),
-                    if (gpt != null) stringResource(R.string.partition_gpt_root)
-                    else stringResource(R.string.partition_gpt_fixture),
-                    colors,
-                )
+                Spacer(Modifier.height(14.dp))
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (row.sizeBytes > 0L) {
+                            PartitionMath.formatSize(row.sizeBytes)
+                        } else {
+                            "—"
+                        },
+                        style = GlasmioTheme.typography.headlineLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.content,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.partition_size_caption),
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = colors.secondaryContent,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
+                    Spacer(Modifier.height(8.dp))
+                    GlassReadoutRow(
+                        "物理位置",
+                        "${row.disk} · 分区 #${row.partitionNumber}",
+                        colors,
+                    )
+                    if (byName) {
+                        GlassReadoutRow(
+                            stringResource(R.string.partition_byname_path),
+                            "/dev/block/by-name/$backupAlias",
+                            colors,
+                        )
+                    }
+                    GlassReadoutRow(
+                        if (byName) "分区名称" else "GPT 名称",
+                        row.name,
+                        colors,
+                    )
+                    GlassReadoutRow(
+                        "by-name 别名",
+                        row.aliases.joinToString().ifBlank { backupAlias },
+                        colors,
+                    )
+                    GlassReadoutRow(
+                        "分区类型",
+                        meaning.typeLabel,
+                        colors,
+                    )
+                    GlassReadoutRow(
+                        "用途",
+                        meaning.description,
+                        colors,
+                    )
+                    GlassReadoutRow(
+                        stringResource(R.string.partition_detail_role),
+                        roleLabel,
+                        colors,
+                    )
+                    GlassReadoutRow(
+                        "精确大小",
+                        if (row.sizeBytes > 0L) "${row.sizeBytes} B" else "—",
+                        colors,
+                    )
+                    if (!byName) {
+                        GlassReadoutRow(
+                            stringResource(R.string.partition_detail_sectors),
+                            gpt?.let { "${it.startSector} - ${it.endSector}" } ?: "—",
+                            colors,
+                        )
+                        GlassReadoutRow(
+                            stringResource(R.string.partition_detail_sector_count),
+                            gpt?.let { (it.endSector - it.startSector + 1L).toString() } ?: "—",
+                            colors,
+                        )
+                        GlassReadoutRow(
+                            "起始字节偏移",
+                            gpt?.let {
+                                "${it.startSector * (diskReading?.sectorBytes ?: 4096L)} B"
+                            } ?: "—",
+                            colors,
+                        )
+                    }
+                    GlassReadoutRow(
+                        stringResource(R.string.partition_geometry_source),
+                        when {
+                            byName -> stringResource(R.string.partition_byname_geometry)
+                            gpt != null -> stringResource(R.string.partition_gpt_root)
+                            else -> stringResource(R.string.partition_gpt_fixture)
+                        },
+                        colors,
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(
@@ -744,18 +805,19 @@ private fun PartitionDetailCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GlasmioButton(
-                    onClick = onStartFlash,
-                    emphasis = GlassEmphasis.Prominent,
+                    onClick = {},
+                    enabled = false,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.partition_flash_image))
                 }
                 GlasmioButton(
-                    onClick = {},
-                    enabled = false,
+                    onClick = { backup.start(row) },
+                    enabled = backup.state !is PartitionBackupState.Running,
+                    emphasis = GlassEmphasis.Prominent,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.partition_backup_soon))
+                    Text(backupLabel)
                 }
             }
         }
@@ -763,13 +825,15 @@ private fun PartitionDetailCard(
 }
 
 @Composable
-private fun PartitionDetailScreen(partitionId: String, onStartFlash: () -> Unit) {
+private fun PartitionDetailScreen(partitionId: String) {
     val reading = rememberPartitionReading(0)
     val row = reading?.alignedRows?.firstOrNull { it.id == partitionId }
+    val backup = rememberPartitionBackupController()
     val role = row?.let { HomeMath.partRole(it.byName, it.name, it.typeCode) }
     val roleLabel = atlasRoleLabel(role)
     val subtitle = if (row != null) {
-        "${row.id} · $roleLabel · ${PartitionMath.formatSize(row.sizeBytes)}"
+        val size = if (row.sizeBytes > 0L) PartitionMath.formatSize(row.sizeBytes) else "—"
+        "${row.id} · $roleLabel · $size"
     } else {
         null
     }
@@ -784,13 +848,67 @@ private fun PartitionDetailScreen(partitionId: String, onStartFlash: () -> Unit)
                 PartitionDetailCard(
                     reading = reading,
                     partitionId = partitionId,
-                    onStartFlash = onStartFlash,
+                    backup = backup,
                     fillHeight = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
     }
+}
+
+private sealed interface PartitionBackupState {
+    data object Idle : PartitionBackupState
+    data class Running(val alias: String) : PartitionBackupState
+    data class Done(val alias: String) : PartitionBackupState
+    data class Failed(val alias: String) : PartitionBackupState
+}
+
+private data class PartitionBackupController(
+    val state: PartitionBackupState,
+    val start: (PartitionRow) -> Unit,
+)
+
+@Composable
+private fun rememberPartitionBackupController(): PartitionBackupController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<PartitionBackupState>(PartitionBackupState.Idle) }
+    var pendingAlias by remember { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val alias = pendingAlias
+        pendingAlias = null
+        if (uri != null && alias != null) {
+            state = PartitionBackupState.Running(alias)
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    backupPartition(context, uri, alias)
+                }
+                if (result is RootResult.Ok) {
+                    state = PartitionBackupState.Done(alias)
+                } else {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                    state = PartitionBackupState.Failed(alias)
+                }
+            }
+        }
+    }
+    return PartitionBackupController(state) { row ->
+        val alias = row.byName ?: row.name
+        pendingAlias = alias
+        launcher.launch("$alias.img")
+    }
+}
+
+private fun backupPartition(context: Context, uri: Uri, alias: String): RootResult {
+    val output = runCatching { context.contentResolver.openOutputStream(uri, "w") }
+        .getOrNull()
+        ?: return RootResult.Failed("cannot open backup destination")
+    return runCatching {
+        output.use { RootExec.backup(RootCommand.BackupByName(alias), it) }
+    }.getOrElse { RootResult.Failed(it.message ?: "backup failed") }
 }
 
 @Composable

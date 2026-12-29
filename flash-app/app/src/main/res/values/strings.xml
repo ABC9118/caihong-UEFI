@@ -92,6 +92,8 @@
     <string name="partition_live_fallback">Live read failed; showing fixture (measured sizes).</string>
     <string name="partition_live_failed">Live read failed</string>
     <string name="partition_live_sizes">Names, types, sizes and geometry are read live from GPT</string>
+    <string name="partition_source_byname">BY-NAME</string>
+    <string name="partition_byname_sizes">Names and sizes come from /dev/block/by-name and sysfs</string>
     <string name="partition_retry">Retry live read</string>
     <string name="partition_diag">channel %1$s · proc rows %2$d · sysfs rows %3$d · by-name %4$s</string>
     <string name="byname_degraded">by-name enumeration needs root (Manage probes).</string>
@@ -99,14 +101,16 @@
     <!-- partition page (batch BC) + common back action -->
     <string name="nav_back">Back</string>
     <string name="partition_overview">Overview</string>
-    <string name="partition_rail_title">Primary sda partition rail</string>
+    <string name="partition_rail_title">by-name partitions</string>
     <string name="partition_rail_meta">%1$s · %2$d partitions</string>
+    <string name="partition_byname_meta">%1$d partitions · %2$s</string>
     <string name="partition_selector">Partitions</string>
     <string name="partition_loading">Reading partition table…</string>
     <string name="partition_size_caption">Partition size</string>
     <string name="partition_gpt_basis">GPT basis</string>
     <string name="partition_gpt_root">root sgdisk --print per physical disk</string>
     <string name="partition_gpt_fixture">fixture geometry (labeled)</string>
+    <string name="partition_byname_geometry">Live /dev/block/by-name nodes</string>
     <string name="partition_gpt_geometry">GPT sector geometry</string>
     <string name="partition_detail_index">Index</string>
     <string name="partition_detail_role">Role</string>
@@ -116,7 +120,10 @@
     <string name="partition_geometry_source">Geometry source</string>
     <string name="partition_flash_image">Flash image</string>
     <string name="partition_backup_image">Backup image</string>
-    <string name="partition_backup_soon">Backup · Coming soon</string>
+    <string name="partition_backup_running">Backing up…</string>
+    <string name="partition_backup_done">Backup complete</string>
+    <string name="partition_backup_failed">Backup failed · Retry</string>
+    <string name="partition_byname_path">by-name path</string>
 
     <!-- flash wizard -->
     <string name="flash_title">Deploy</string>
