@@ -122,6 +122,14 @@
  *     dropped by the range check. This build validates against the firmware
  *     space, logs firmware high-water marks, and transforms coordinates per
  *     the TouchMapMode registry bits (1 swap, 2 invert X, 4 invert Y).
+ *   - v1.4.0.12 = responsiveness fix. The 2026-12-29 touch-working log showed
+ *     two defects: (1) ten ESD-reflash cycles triggered by 11 consecutive
+ *     0xFD frames (id31/evt5) in ordinary release traffic - deterministic fw
+ *     output misread as ESD, each reflash blinding touch for seconds; (2) held
+ *     fingers re-pushed every 4 ms frame (~250 reports/s/finger), saturating
+ *     the HID read pipeline. This build removes the 0xFD/0xFE reflash path,
+ *     throttles held-finger reports to movement-or-20ms, logs multi-contact
+ *     frames (rate-limited), and doubles the log buffer.
  */
 
 #include "wdm_arm64.h"
@@ -246,7 +254,7 @@
 
 #define MAX_PENDING_IRPS          16u
 #define REPORT_QUEUE_CAP          64u
-#define TOUCH_LOG_CAP             32768u
+#define TOUCH_LOG_CAP             65536u
 
 #define TLOG(...) DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "CAIHONGTOUCH: " __VA_ARGS__)
 
@@ -462,6 +470,10 @@ typedef struct _TOUCH_DEV_EXT {
     USHORT         FwMaxX;         /* firmware-space high-water marks */
     USHORT         FwMaxY;
     ULONG          FwMaxLogCount;
+    USHORT         PushX[TOUCH_MAX_FINGERS];   /* v1.4.0.12 held-finger throttle */
+    USHORT         PushY[TOUCH_MAX_FINGERS];
+    ULONG          PushFrame[TOUCH_MAX_FINGERS];
+    ULONG          MultiLogCount;  /* rate-limited multi-contact frame log */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1563,7 +1575,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.11 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.12 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1796,22 +1808,16 @@ static VOID TouchThread(PVOID Ctx) {
             badRun = 0;
             continue;
         }
-        if (pt[1] == 0xFDu || pt[1] == 0xFEu) {
-            E->WdtFdFeRun++;
-            if (E->WdtFdFeRun > 10u) {
-                if (pt[1] == 0xFEu) {
-#if TOUCH_T1_NOISE
-                    (VOID)NvtWriteAddr(E, NVT_ACI_ERROR_ADDR, 0xA5u); /* ACI error clear before 0xFE recovery (patch 9) */
-#endif
-                }
-                TLOG("NT36532 ESD signature 0x%02X x%u, reflashing\n", pt[1], E->WdtFdFeRun);
-                LogAppendStr(E, "T1 esd 0x"); LogAppendHex(E, pt[1], 2); LogAppendStr(E, " x"); LogAppendHex(E, E->WdtFdFeRun, 2); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
-                NvtBootAndFlash(E);
-                E->WdtFdFeRun = 0;
-            }
-            badRun = 0;
-            continue;
-        }
+        /* v1.4.0.12: REMOVED the 0xFD/0xFE "ESD signature" reflash path.
+           The 2026-12-29 live log showed 10 reflash cycles, each triggered by
+           11 consecutive identical 0xFD frames (id31/evt5) in ordinary
+           release/idle traffic - deterministic firmware output, not random
+           ESD garbage. Every reflash blinded touch for seconds, which is the
+           "sometimes dead, then very late" complaint. Genuine corruption is
+           still caught by the checksum-recovery path below and the 0x77 WDT
+           signature; valid 0xFD/0xFE frames now fall through to the parser,
+           where their id31 blocks are skipped and held fingers release
+           normally via the diff. */
         E->Wdt77Run = 0;
         E->WdtFdFeRun = 0;
 
@@ -1926,6 +1932,17 @@ static VOID TouchThread(PVOID Ctx) {
         if (!frameSkip)
         for (ULONG s = 0; s < TOUCH_MAX_FINGERS; s++) {
             if (nowDown[s]) {
+                /* v1.4.0.12: held fingers re-report only on movement or every
+                   5th frame (~20 ms at the 4 ms poll). The old every-frame
+                   push ran ~250 reports/s per finger and saturated the HID
+                   read pipeline (2026-12-29 log tail: 6 ms READ_REPORT
+                   churn). Releases below always push. */
+                BOOLEAN moved = (nowX[s] != E->PushX[s]) || (nowY[s] != E->PushY[s]);
+                BOOLEAN refresh = (loopIter - E->PushFrame[s]) >= 5u;
+                if (!moved && !refresh) continue;
+                E->PushX[s] = nowX[s];
+                E->PushY[s] = nowY[s];
+                E->PushFrame[s] = loopIter;
                 ev[evCnt].tip = 1u;
                 ev[evCnt].id  = (UCHAR)s;
                 ev[evCnt].x   = nowX[s];
@@ -1938,6 +1955,24 @@ static VOID TouchThread(PVOID Ctx) {
                 ev[evCnt].y   = prevY[s];
                 evCnt++;
             }
+        }
+
+        /* v1.4.0.12: multi-contact proof - rate-limited dump of frames that
+           carry 2+ events, so multi-touch behavior is verifiable from the
+           ESP log without flooding it. */
+        if (evCnt >= 2u && E->MultiLogCount < 16u) {
+            E->MultiLogCount++;
+            LogAppendTime(E);
+            LogAppendStr(E, " multi evCnt="); LogAppendHex(E, evCnt, 1);
+            for (ULONG k = 0; k < evCnt && k < TOUCH_MAX_FINGERS; k++) {
+                LogAppendStr(E, " [");
+                LogAppendHex(E, ev[k].tip, 1);
+                LogAppendHex(E, ev[k].id, 1);
+                LogAppendHex(E, ev[k].x, 4);
+                LogAppendHex(E, ev[k].y, 4);
+                LogAppendStr(E, "]");
+            }
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         }
 
         if (evCnt > 0u) {
@@ -1956,17 +1991,17 @@ static VOID TouchThread(PVOID Ctx) {
                 rpt[7] = (UCHAR)(scanTime & 0xFFu);
                 rpt[8] = (UCHAR)((scanTime >> 8) & 0xFFu);
                 rpt[9] = (k == 0u) ? (UCHAR)evCnt : 0u;
-                if (k == 0u && loggedEvents < 5u) {
+                if (k == 0u && loggedEvents < 16u) {
                     LogAppendStr(E, "T1 push begin\r\n");
                     LogFlushToFile(E);
                 }
                 TouchPushHidReport(E, rpt, HID_TOUCH_REPORT_LEN);
-                if (k == 0u && loggedEvents < 5u) {
+                if (k == 0u && loggedEvents < 16u) {
                     LogAppendStr(E, "T1 push done\r\n");
                     LogFlushToFile(E);
                 }
             }
-            if (loggedEvents < 5u) {
+            if (loggedEvents < 16u) {
                 loggedEvents++;
                 LogAppendStr(E, "EV tip="); LogAppendHex(E, ev[0].tip, 1);
                 LogAppendStr(E, " x=0x"); LogAppendHex(E, ev[0].x, 4);
@@ -2229,7 +2264,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.11 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.12 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");

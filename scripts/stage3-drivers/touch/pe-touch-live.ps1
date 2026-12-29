@@ -17,36 +17,34 @@ $DriverLog = Join-Path $env:SystemRoot 'caihongtouch.log'
 $DirectLog = Join-Path $Root 'driver-live.txt'
 $TempDir = Join-Path $env:SystemRoot 'Temp'
 $InstanceId = 'ACPI\NVT36532\0'
-$script:RunStream = $null
 
 function Add-Log([string]$Message) {
     Write-Host $Message
     try {
-        if ($null -eq $script:RunStream) {
-            $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
-            $script:RunStream = [System.IO.File]::Open(
-                $RunLog,
-                [System.IO.FileMode]::Append,
-                [System.IO.FileAccess]::Write,
-                $share,
-                4096,
-                [System.IO.FileOptions]::WriteThrough)
-        }
-        $bytes = [System.Text.Encoding]::ASCII.GetBytes($Message + "`r`n")
-        $script:RunStream.Write($bytes, 0, $bytes.Length)
-        $script:RunStream.Flush($true)
-    } catch {}
+        # v1.4.0.12: WinPE PowerShell cannot resolve ANY [System.IO.File]::Open
+        # overload (run-open-error.txt: "no overload with 5/6 arguments"), so
+        # every run.txt write since this PE image existed silently failed.
+        # AppendAllText works (run-open-error.txt itself is written with
+        # WriteAllText); Add-Content is the last-resort fallback.
+        [System.IO.File]::AppendAllText($RunLog, $Message + "`r`n")
+    } catch {
+        try { Add-Content -LiteralPath $RunLog -Value $Message -ErrorAction Stop } catch {}
+    }
 }
 
 function Get-Sha256([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return 'missing' }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $stream = [System.IO.File]::OpenRead($Path)
     try {
-        return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
-    } finally {
-        $stream.Dispose()
-        $sha.Dispose()
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+            $sha.Dispose()
+        }
+    } catch {
+        return 'hash-error'
     }
 }
 
@@ -113,18 +111,10 @@ function Report-Capture([string]$Label, $Result) {
 if (-not (Test-Path -LiteralPath $TempDir)) {
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 }
-# v1.4.0.11: WinPE PowerShell cannot resolve the 6-argument File.Open
-# overload (run-open-error.txt from the 2026-12-29 boot proved it), so use
-# the 5-argument overload; Flush($true) still flushes to the device.
+# v1.4.0.12: truncate run.txt with WriteAllText (the only proven .NET file
+# API on this PE); Add-Log appends per line afterwards.
 try {
-    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
-    $script:RunStream = [System.IO.File]::Open(
-        $RunLog,
-        [System.IO.FileMode]::Create,
-        [System.IO.FileAccess]::Write,
-        $share,
-        4096)
-    $script:RunStream.Flush($true)
+    [System.IO.File]::WriteAllText($RunLog, "")
 } catch {
     try {
         [System.IO.File]::WriteAllText((Join-Path $Root 'run-open-error.txt'), (Get-Date).ToString('o') + ' ' + $_.ToString())
@@ -133,7 +123,7 @@ try {
 
 $Started = Get-Date
 Add-Log ("=== caihongtouch ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
-Add-Log 'harness revision: persistent driver logging v4 + setupapi capture/mirror'
+Add-Log 'harness revision: v5 AppendAllText logging + setupapi capture/mirror'
 Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
 foreach ($oldLog in @($DirectLog, (Join-Path $Root 'watch-status.txt'))) {
     try { Remove-Item -LiteralPath $oldLog -Force -ErrorAction SilentlyContinue } catch {}
@@ -231,7 +221,7 @@ if (Test-Path -LiteralPath $SetupApiLog) {
     Add-Log 'no setupapi.dev.log yet (pre-enable)'
 }
 
-Add-Log 'stage: install v1.4.0.11 package'
+Add-Log 'stage: install v1.4.0.12 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
 

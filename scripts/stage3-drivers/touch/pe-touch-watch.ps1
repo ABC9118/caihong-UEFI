@@ -1,70 +1,60 @@
 # pe-touch-watch.ps1 - persist changed RAM-disk driver logs and the setupapi
-# install log to the ESP. v1.4.0.10: WriteThrough-open fallback (the
-# 2026-12-29 boot produced no watch-status.txt, suggesting the WriteThrough
-# open failed on this PE's vfat) plus a setupapi.dev.log mirror so the
-# post-START REMOVE evidence survives a hang.
+# install log to the ESP. v1.4.0.12: cmdlet-only rewrite. WinPE PowerShell on
+# this image cannot resolve ANY [System.IO.File]::Open overload (run.txt proved
+# "no Open overload with 5/6 arguments"), so the v1.4.0.10/11 watchers built on
+# File.Open never produced watch-status.txt or driver-log-*.txt. This version
+# uses only Set-Content/Add-Content/Copy-Item/Get-Item/Test-Path. Change
+# detection compares length + LastWriteTimeUtc via Get-Item; the driver
+# rewrites the whole append-only log on each flush, so a fresh length always
+# means new evidence, and the last copy holds the complete log.
 param(
     [string]$Root = $PSScriptRoot,
-    [int]$DurationSeconds = 900
+    [int]$DurationSeconds = 900,
+    [int]$PollMilliseconds = 200
 )
 
-$Source = Join-Path $env:SystemRoot 'caihongtouch.log'
+$Source      = Join-Path $env:SystemRoot 'caihongtouch.log'
 $SetupSource = Join-Path $env:SystemRoot 'INF\setupapi.dev.log'
-$Status = Join-Path $Root 'watch-status.txt'
+$Status      = Join-Path $Root 'watch-status.txt'
+$DriverLive  = Join-Path $Root 'driver-log-live.txt'
+$SetupMirror = Join-Path $Root 'setupapi-mirror.log'
+
 $Seq = 0
-$Last = ''
-$LastSetup = ''
+$LastLen = -1
+$LastStamp = [DateTime]::MinValue
+$LastSetupLen = -1
+$LastSetupStamp = [DateTime]::MinValue
 $Deadline = (Get-Date).AddSeconds($DurationSeconds)
 
-function Write-Flushed([string]$Path, [byte[]]$Bytes) {
-    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
-    # v1.4.0.11: 5-argument overload only - WinPE PowerShell cannot resolve
-    # the 6-argument (FileOptions) overload, which is why watch-status.txt and
-    # driver-log-*.txt never appeared on the 2026-12-29 boots.
-    $stream = [System.IO.File]::Open(
-        $Path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write,
-        $share, 4096)
-    try {
-        $stream.Write($Bytes, 0, $Bytes.Length)
-        $stream.Flush($true)
-    } finally {
-        $stream.Dispose()
-    }
-}
-
-try {
-    Write-Flushed $Status ([System.Text.Encoding]::ASCII.GetBytes(
-        ("seq=0 armed v10 source={0} setup={1} utc={2}" -f $Source, $SetupSource, [DateTime]::UtcNow.ToString('o'))))
-} catch {}
+$armed = "armed v12 poll=${PollMilliseconds}ms source=$Source setup=$SetupSource utc=" + [DateTime]::UtcNow.ToString('o')
+Set-Content -LiteralPath $Status -Value $armed -Encoding Ascii
 
 while ((Get-Date) -lt $Deadline) {
     try {
         if (Test-Path -LiteralPath $Source) {
-            $bytes = [System.IO.File]::ReadAllBytes($Source)
-            $Now = [Convert]::ToBase64String($bytes)
-            if ($Now -ne $Last) {
+            $item = Get-Item -LiteralPath $Source
+            if ($item.Length -ne $LastLen -or $item.LastWriteTimeUtc -ne $LastStamp) {
                 $Seq++
-                $Tmp = Join-Path $Root 'driver-log.tmp'
-                $Dst = Join-Path $Root ('driver-log-{0:D3}.txt' -f $Seq)
-                Write-Flushed $Tmp $bytes
-                Move-Item -LiteralPath $Tmp -Destination $Dst -Force -ErrorAction Stop
-                Write-Flushed $Status ([System.Text.Encoding]::ASCII.GetBytes(
-                    ("seq={0} bytes={1} utc={2}" -f $Seq, $bytes.Length, [DateTime]::UtcNow.ToString('o'))))
-                $Last = $Now
+                Copy-Item -LiteralPath $Source -Destination $DriverLive -Force -ErrorAction Stop
+                $line = "seq=$Seq bytes=$($item.Length) stamp=$($item.LastWriteTimeUtc.ToString('o')) utc=" + [DateTime]::UtcNow.ToString('o')
+                Add-Content -LiteralPath $Status -Value $line -Encoding Ascii
+                $LastLen = $item.Length
+                $LastStamp = $item.LastWriteTimeUtc
             }
         }
     } catch {}
     try {
         if (Test-Path -LiteralPath $SetupSource) {
-            $sbytes = [System.IO.File]::ReadAllBytes($SetupSource)
-            $sNow = [Convert]::ToBase64String($sbytes)
-            if ($sNow -ne $LastSetup) {
-                $STmp = Join-Path $Root 'setupapi-mirror.tmp'
-                Write-Flushed $STmp $sbytes
-                Move-Item -LiteralPath $STmp -Destination (Join-Path $Root 'setupapi-mirror.log') -Force -ErrorAction Stop
-                $LastSetup = $sNow
+            $sitem = Get-Item -LiteralPath $SetupSource
+            if ($sitem.Length -ne $LastSetupLen -or $sitem.LastWriteTimeUtc -ne $LastSetupStamp) {
+                Copy-Item -LiteralPath $SetupSource -Destination $SetupMirror -Force -ErrorAction Stop
+                $LastSetupLen = $sitem.Length
+                $LastSetupStamp = $sitem.LastWriteTimeUtc
             }
         }
     } catch {}
-    Start-Sleep -Milliseconds 10
+    Start-Sleep -Milliseconds $PollMilliseconds
 }
+
+$done = "done seq=$Seq utc=" + [DateTime]::UtcNow.ToString('o')
+Add-Content -LiteralPath $Status -Value $done -Encoding Ascii
