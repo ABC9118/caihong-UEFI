@@ -1,10 +1,11 @@
 package com.caihong.flashshell.ui.partition
 
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -885,25 +886,40 @@ private data class PartitionBackupController(
     val start: (PartitionRow) -> Unit,
 )
 
+private data class PendingBackup(val alias: String, val expectedBytes: Long)
+
 @Composable
 private fun rememberPartitionBackupController(): PartitionBackupController {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<PartitionBackupState>(PartitionBackupState.Idle) }
-    return PartitionBackupController(state) { row ->
-        val alias = row.byName ?: row.name
-        if (state !is PartitionBackupState.Running) {
-            state = PartitionBackupState.Running(alias)
+    var pending by remember { mutableStateOf<PendingBackup?>(null) }
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(PartitionBackupNaming.MIME),
+    ) { uri ->
+        val target = pending
+        pending = null
+        if (uri == null || target == null) {
+            state = PartitionBackupState.Idle
+        } else {
+            state = PartitionBackupState.Running(target.alias)
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    backupToDownloads(context, alias)
+                    backupToUserDestination(context, uri, target)
                 }
                 state = if (result is RootResult.Ok) {
-                    PartitionBackupState.Done(alias)
+                    PartitionBackupState.Done(target.alias)
                 } else {
-                    PartitionBackupState.Failed(alias)
+                    PartitionBackupState.Failed(target.alias)
                 }
             }
+        }
+    }
+    return PartitionBackupController(state) { row ->
+        if (state !is PartitionBackupState.Running) {
+            val target = PendingBackup(row.byName ?: row.name, row.sizeBytes)
+            pending = target
+            picker.launch(PartitionBackupNaming.suggestedName(target.alias))
         }
     }
 }
@@ -922,77 +938,55 @@ private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching 
     }
 }.getOrNull()
 
+/** 供应商上报的目标文件大小；-1 表示该供应商不提供 SIZE 列。 */
+private fun queryContentSize(context: Context, uri: Uri): Long = runCatching {
+    context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.SIZE),
+        null,
+        null,
+        null,
+    )?.use { cursor ->
+        val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (!cursor.moveToFirst() || column < 0 || cursor.isNull(column)) -1L
+        else cursor.getLong(column)
+    } ?: -1L
+}.getOrDefault(-1L)
+
 /**
- * 直接在 MediaStore.Downloads 创建完整 `<别名>.img` 名称，避免 SAF 按 MIME 猜成
- * `.image`。条目写入期间保持 IS_PENDING，失败时删除，不留下半成品或错误扩展名。
+ * SAF 路径选择后的备份流程：dd 之前先把扩展名强制成 `.img`（供应商自动改名时
+ * 用 renameDocument 改回，修不了就立刻失败，不浪费整盘传输），再 raw dd 写入
+ * 用户选定位置，最后校验大小；任何失败都删除半成品，不留下错误后缀或空文件。
  */
-private fun backupToDownloads(context: Context, alias: String): RootResult {
+private fun backupToUserDestination(
+    context: Context,
+    uri: Uri,
+    target: PendingBackup,
+): RootResult {
     val resolver = context.contentResolver
-    val existing = existingBackupNames(context)
-    val desired = PartitionBackupNaming.uniqueDisplayName(alias, existing)
-    val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, desired)
-        put(MediaStore.MediaColumns.MIME_TYPE, PartitionBackupNaming.MIME)
-        put(MediaStore.MediaColumns.RELATIVE_PATH, PartitionBackupNaming.RELATIVE_PATH)
-        put(MediaStore.MediaColumns.IS_PENDING, 1)
-    }
-    val uri = runCatching {
-        resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-    }.getOrNull() ?: return RootResult.Failed("cannot create MediaStore backup entry")
-
-    val insertedName = queryDisplayName(context, uri).orEmpty()
-    if (!PartitionBackupNaming.hasImgSuffix(insertedName)) {
-        runCatching {
-            resolver.update(
-                uri,
-                ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, desired) },
-                null,
-                null,
-            )
-        }
-    }
+    val desired = PartitionBackupNaming.suggestedName(target.alias)
     if (!PartitionBackupNaming.hasImgSuffix(queryDisplayName(context, uri).orEmpty())) {
-        runCatching { resolver.delete(uri, null, null) }
-        return RootResult.Failed("backup provider did not preserve .img suffix")
+        runCatching { DocumentsContract.renameDocument(resolver, uri, desired) }
     }
-
-    val backup = backupPartition(context, uri, alias)
+    val fixedName = queryDisplayName(context, uri).orEmpty()
+    if (!PartitionBackupNaming.hasImgSuffix(fixedName)) {
+        runCatching { resolver.delete(uri, null, null) }
+        return RootResult.Failed("destination is not *.img: $fixedName")
+    }
+    val backup = backupPartition(context, uri, target.alias)
     if (backup !is RootResult.Ok) {
         runCatching { resolver.delete(uri, null, null) }
         return backup
     }
-    val published = runCatching {
-        resolver.update(
-            uri,
-            ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-            null,
-            null,
-        )
-    }.getOrDefault(0)
-    val finalName = queryDisplayName(context, uri).orEmpty()
-    if (published <= 0 || !PartitionBackupNaming.hasImgSuffix(finalName)) {
+    val size = queryContentSize(context, uri)
+    if (!PartitionBackupNaming.backupSizeAccepted(size, target.expectedBytes)) {
         runCatching { resolver.delete(uri, null, null) }
-        return RootResult.Failed("backup completion did not preserve .img suffix")
+        return RootResult.Failed(
+            "backup size rejected: actual=$size expected=${target.expectedBytes}",
+        )
     }
     return backup
 }
-
-private fun existingBackupNames(context: Context): Set<String> = runCatching {
-    context.contentResolver.query(
-        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
-        "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-        arrayOf(PartitionBackupNaming.RELATIVE_PATH),
-        null,
-    )?.use { cursor ->
-        val column = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-        buildSet {
-            while (cursor.moveToNext()) {
-                if (column >= 0) cursor.getString(column)?.let(::add)
-            }
-        }
-    }.orEmpty()
-}.getOrDefault(emptySet())
 
 private fun backupPartition(context: Context, uri: Uri, alias: String): RootResult {
     val output = runCatching { context.contentResolver.openOutputStream(uri, "w") }

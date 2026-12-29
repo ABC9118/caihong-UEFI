@@ -60,4 +60,13 @@ class PartitionBackupNamingTest {
             ),
         )
     }
+
+    @Test
+    fun backupSizeAccepted_rejects_zero_and_mismatch() {
+        assertTrue(PartitionBackupNaming.backupSizeAccepted(-1L, 512L))
+        assertTrue(PartitionBackupNaming.backupSizeAccepted(1024L, 0L))
+        assertTrue(PartitionBackupNaming.backupSizeAccepted(1024L, 1024L))
+        assertFalse(PartitionBackupNaming.backupSizeAccepted(0L, 512L))
+        assertFalse(PartitionBackupNaming.backupSizeAccepted(1023L, 1024L))
+    }
 }
