@@ -52,7 +52,10 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T1 build v1.4.0.6 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
+findstr /c:"T1 build v1.4.0.7 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
+findstr /c:"T1 loop body" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LOOP_BODY_070_OK || echo SYS_MISSING_T1_LOOP_BODY_070_BUG
+findstr /c:"T1 post-diag" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_POST_DIAG_070_OK || echo SYS_MISSING_T1_POST_DIAG_070_BUG
+findstr /c:"T1 iter=0001 committed" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_COMMIT_070_OK || echo SYS_MISSING_T1_COMMIT_070_BUG
 findstr /c:"T1 iter=" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_ITER_DIAG_OK || echo SYS_MISSING_T1_ITER_DIAG_BUG
 findstr /c:"T1 timer begin" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_TIMER_DIAG_OK || echo SYS_MISSING_T1_TIMER_DIAG_BUG
 findstr /c:"T1 read ret=" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_READ_DIAG_OK || echo SYS_MISSING_T1_READ_DIAG_BUG

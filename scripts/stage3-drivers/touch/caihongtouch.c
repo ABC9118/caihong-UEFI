@@ -84,6 +84,13 @@
  *     plus periodic iteration checkpoints and a lock-free snapshot of
  *     HIDCLASS's latest internal IOCTL (entered/finished counts, code, output
  *     length, maximum pending reads).
+ *   - v1.4.0.7 = first-iteration boundary localization. v1.4.0.6 persisted
+ *     T1 loop enter but no first iteration snapshot. The v1.4.0.6 IOCTL
+ *     wrapper also touched the miniport extension after its inner handler had
+ *     called IofCompleteRequest; remove that post-completion counter update.
+ *     Flush immediately after loop-body entry, loopIter increment, diagIter
+ *     selection, a fixed first-line prefix, the complete first snapshot and
+ *     its commit marker so the next 0x1E narrows this boundary to one step.
  */
 
 #include "wdm_arm64.h"
@@ -1442,7 +1449,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.6 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.7 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1493,25 +1500,42 @@ static VOID TouchThread(PVOID Ctx) {
 
     while (!E->StopFlag) {
         BOOLEAN diagIter;
+        if (loopIter == 0u) {
+            LogAppendStr(E, "T1 loop body\r\n");
+            LogFlushToFile(E);
+        }
         loopIter++;
+        if (loopIter == 1u) {
+            LogAppendStr(E, "T1 post-inc\r\n");
+            LogFlushToFile(E);
+        }
         diagIter = (loopIter <= 3u) || (loopIter == 10u) || (loopIter == 25u) ||
                    (loopIter == 100u) || (loopIter == 250u) || (loopIter == 500u) ||
                    (loopIter == 1000u) || (loopIter == 1250u) || (loopIter == 1251u) ||
                    (loopIter == 1500u) || (loopIter == 2000u) || (loopIter == 5000u) ||
                    (loopIter == 10000u) || (loopIter == 15000u);
         if (diagIter) {
+            if (loopIter == 1u) {
+                LogAppendStr(E, "T1 post-diag\r\n");
+                LogFlushToFile(E);
+                LogAppendStr(E, "T1 iter=0001 begin\r\n");
+                LogFlushToFile(E);
+            }
             LogAppendStr(E, "T1 iter="); LogAppendHex(E, loopIter, 4);
             LogAppendStr(E, " begin stop="); LogAppendHex(E, (ULONG)E->StopFlag, 1);
             LogAppendStr(E, " display="); LogAppendHex(E, (ULONG)E->DisplayOff, 1);
             LogAppendStr(E, " timer="); LogAppendHex(E, E->TimerResSet ? 1u : 0u, 1);
             LogAppendStr(E, " hid="); LogAppendHex(E, (ULONG)E->HidEntered, 4);
-            LogAppendStr(E, "/"); LogAppendHex(E, (ULONG)E->HidFinished, 4);
             LogAppendStr(E, " last="); LogAppendHex(E, (ULONG)E->HidLastCode, 8);
             LogAppendStr(E, " out="); LogAppendHex(E, (ULONG)E->HidLastOutLen, 4);
             LogAppendStr(E, " pend="); LogAppendHex(E, E->PendingIrpCount, 2);
             LogAppendStr(E, " max="); LogAppendHex(E, (ULONG)E->HidPendingMax, 2);
             LogAppendStr(E, "\r\n");
             LogFlushToFile(E);
+            if (loopIter == 1u) {
+                LogAppendStr(E, "T1 iter=0001 committed\r\n");
+                LogFlushToFile(E);
+            }
         }
         if (__atomic_load_n(&E->DisplayOff, __ATOMIC_ACQUIRE)) {
             if (E->TimerResSet) {
@@ -1928,7 +1952,6 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, " end down="); LogAppendHex(E, anyDown ? 1u : 0u, 1);
             LogAppendStr(E, " ev="); LogAppendHex(E, evCnt, 2);
             LogAppendStr(E, " hid="); LogAppendHex(E, (ULONG)E->HidEntered, 4);
-            LogAppendStr(E, "/"); LogAppendHex(E, (ULONG)E->HidFinished, 4);
             LogAppendStr(E, " last="); LogAppendHex(E, (ULONG)E->HidLastCode, 8);
             LogAppendStr(E, " pend="); LogAppendHex(E, E->PendingIrpCount, 2);
             LogAppendStr(E, " max="); LogAppendHex(E, (ULONG)E->HidPendingMax, 2);
@@ -1937,6 +1960,8 @@ static VOID TouchThread(PVOID Ctx) {
         }
     }
 
+    LogAppendStr(E, "T1 loop exit\r\n");
+    LogFlushToFile(E);
     E->Running = 0;
     KeSetEvent(&E->ThreadDone, IO_NO_INCREMENT, FALSE);
     PsTerminateSystemThread(STATUS_SUCCESS);
@@ -2044,7 +2069,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.6 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.7 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
@@ -2440,14 +2465,11 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
     ULONG code = sp->Parameters.DeviceIoControl.IoControlCode;
     ULONG outLen = sp->Parameters.DeviceIoControl.OutputBufferLength;
-    NTSTATUS st;
 
     __atomic_add_fetch(&E->HidEntered, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&E->HidLastCode, (LONG)code, __ATOMIC_RELAXED);
     __atomic_store_n(&E->HidLastOutLen, (LONG)outLen, __ATOMIC_RELAXED);
-    st = TouchInternalIoctlInner(DevObj, Irp);
-    __atomic_add_fetch(&E->HidFinished, 1, __ATOMIC_RELAXED);
-    return st;
+    return TouchInternalIoctlInner(DevObj, Irp);
 }
 
 static NTSTATUS TouchPnP(PDEVICE_OBJECT DevObj, PIRP Irp) {

@@ -199,7 +199,7 @@ Start-Sleep -Milliseconds 500
 
 # Install and explicitly restart the ACPI node. Restart is what turns a
 # freshly imported package into a DriverEntry run in the current PE session.
-Add-Log 'stage: install v1.4.0.6 package'
+Add-Log 'stage: install v1.4.0.7 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
 
