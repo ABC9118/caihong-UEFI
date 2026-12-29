@@ -10,6 +10,7 @@ typedef int16_t   SHORT;
 typedef uint32_t  ULONG, DWORD;
 typedef int32_t   LONG, NTSTATUS;
 typedef uint64_t  ULONGLONG, ULONG_PTR, SIZE_T, KAFFINITY, KSPIN_LOCK;
+typedef uint64_t *PULONGLONG;
 typedef int64_t   LONGLONG, LONG_PTR;
 typedef void      VOID, *PVOID;
 typedef PVOID     HANDLE;
@@ -365,7 +366,7 @@ NTKERNELAPI LONG     KeSetEvent(PKEVENT Event, LONG Increment, BOOLEAN Wait);
 NTKERNELAPI VOID     KeClearEvent(PKEVENT Event);
 NTKERNELAPI NTSTATUS KeWaitForSingleObject(PVOID Object, ULONG WaitReason, CCHAR WaitMode, BOOLEAN Alertable, PLARGE_INTEGER Timeout);
 NTKERNELAPI LARGE_INTEGER KeQueryPerformanceCounter(PLARGE_INTEGER PerformanceFrequency);
-NTKERNELAPI VOID     KeQuerySystemTime(PLARGE_INTEGER SystemTime);
+NTKERNELAPI VOID     KeQueryInterruptTime(PULONGLONG InterruptTime);
 NTKERNELAPI NTSTATUS PoRegisterPowerSettingCallback(PDEVICE_OBJECT DeviceObject, LPCGUID SettingGuid, PPOWER_SETTING_CALLBACK Callback, PVOID Context, PVOID *Handle);
 NTKERNELAPI NTSTATUS PoUnregisterPowerSettingCallback(PVOID Handle);
 

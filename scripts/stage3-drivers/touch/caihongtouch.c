@@ -570,11 +570,12 @@ static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits) {
 
 /* v1.4.0.10: boot-relative timestamp (seconds.millis in hex) so driver
    markers can be correlated with setupapi.dev.log sections. Spinlock-safe
-   at any IRQL <= DISPATCH; callers that flush must be at PASSIVE. */
+   at any IRQL <= DISPATCH; callers that flush must be at PASSIVE.
+   KeQuerySystemTime is a WDK macro (not an ntoskrnl export), so use the
+   exported KeQueryInterruptTime - same 100ns boot-relative scale. */
 static VOID LogAppendTime(PTOUCH_DEV_EXT E) {
-    LARGE_INTEGER li;
-    KeQuerySystemTime(&li);
-    ULONGLONG t100ns = (ULONGLONG)li.QuadPart;
+    ULONGLONG t100ns = 0;
+    KeQueryInterruptTime(&t100ns);
     ULONG secs = (ULONG)(t100ns / 10000000ULL);
     ULONG milli = (ULONG)((t100ns / 10000ULL) % 1000ULL);
     LogAppendStr(E, "t=");
