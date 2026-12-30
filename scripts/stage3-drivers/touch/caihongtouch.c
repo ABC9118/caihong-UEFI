@@ -320,6 +320,21 @@ void *memset(void *dst, int v, size_t n) {
     return dst;
 }
 
+void *memmove(void *dst, const void *src, size_t n) {
+    UCHAR *d = (UCHAR *)dst;
+    const UCHAR *s = (const UCHAR *)src;
+    if (d == s || n == 0) return dst;
+    if (d < s || d >= s + n) {
+        for (size_t i = 0; i < n; i++) d[i] = s[i];
+    } else {
+        size_t i = n;
+        d += n;
+        s += n;
+        while (i--) { *--d = *--s; }
+    }
+    return dst;
+}
+
 /* Windows 11 Multi-Touch HID Report Descriptor (Hybrid Mode, 10 contacts, 30000x21200).
  * touch-enrich: the touch application collection below is byte-identical to
  * v1.3.0.0; the keypad (id 4) and stylus (id 5) application collections append
@@ -789,7 +804,7 @@ static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
             IO_STATUS_BLOCK iosbTrunc;
             FILE_END_OF_FILE_INFORMATION eofi;
             eofi.EndOfFile.QuadPart = (LONGLONG)len;
-            (VOID)ZwSetInformationFile(h, &iosbTrunc, &eofi, sizeof(eofi), FileEndOfInformation);
+            (VOID)ZwSetInformationFile(h, &iosbTrunc, &eofi, sizeof(eofi), FileEndOfFileInformation);
         }
         ZwClose(h);
     }
