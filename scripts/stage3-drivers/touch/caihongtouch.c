@@ -153,6 +153,19 @@
  *     consecutive fwinfo failures (cap 3/session), and dumps the first few
  *     FF/FD/FE/valid frames byte-for-byte so the next boot answers what the
  *     fill frames actually carry even if the tick theory is wrong.
+ *   - v1.4.0.15 = restore the fd/fe crash-reflash cure. The v1.4.0.14 boot
+ *     disproved the arming-tick theory: ticks fired on cadence with fwinfo
+ *     'ok', yet the fw emitted zero contact frames - it degraded FF(idle) to
+ *     FD(crash spew) within ~2 s of loop start and stayed there while the
+ *     dump-tail counter kept ticking (fw alive but stuck). v1.4.0.11, the
+ *     only working build, cured exactly this state by reflashing after >10
+ *     consecutive fd/fe frames (10 recoveries per session); v1.4.0.12-14
+ *     removed the cure and touch died on the first crash. The reference
+ *     Windows driver for this IC family uses the same rule (7x fd/fe = fw
+ *     crash -> reflash). This build restores that path pre-gate (v1.4.0.11
+ *     routing), keeps the ticks/dumps/throttle, and adds a 500-frame
+ *     cooldown after each recovery attempt, a post-reflash first-frame
+ *     probe, and iter stamps on every forensic dump.
  */
 
 #include "wdm_arm64.h"
@@ -502,6 +515,9 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          ArmTickReflash; /* v1.4.0.14 tick-triggered reflashes (cap 3) */
     ULONG          ArmTicks;       /* v1.4.0.14 logged ticks (rate limit 8) */
     ULONG          DumpCnt[4];     /* v1.4.0.14 frame forensics: FF/FD/FE/valid */
+    ULONG          FdFeReflashes;  /* v1.4.0.15 fd/fe crash-recovery reflashes */
+    ULONG          FdFeCooldown;   /* v1.4.0.15 frames to skip after a recovery */
+    ULONG          PostReflashProbe; /* v1.4.0.15 first-frame probe after reflash */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1603,7 +1619,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.14 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.15 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1819,6 +1835,14 @@ static VOID TouchThread(PVOID Ctx) {
             }
         }
 
+        if (E->PostReflashProbe) {
+            E->PostReflashProbe = 0u;
+            LogAppendStr(E, "T1 post-reflash first frame pt1="); LogAppendHex(E, pt[1], 2);
+            LogAppendStr(E, " csumbyte="); LogAppendHex(E, pt[POINT_CHECKSUM_LEN], 2);
+            LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
+        if (E->FdFeCooldown > 0u) E->FdFeCooldown--; /* v1.4.0.15 recovery cooldown */
+
         /* WDT/ESD recovery signatures - consecutive-frame thresholds aligned to
          * Lenovo TB710FU patch 9 (R3; same IC family): 0x77 needs >=3 consecutive
          * frames (a single noisy frame is not WDT); 0xFD/0xFE need >10; before a
@@ -1836,16 +1860,55 @@ static VOID TouchThread(PVOID Ctx) {
             badRun = 0;
             continue;
         }
-        /* v1.4.0.12: REMOVED the 0xFD/0xFE "ESD signature" reflash path.
-           The 2026-12-29 live log showed 10 reflash cycles, each triggered by
-           11 consecutive identical 0xFD frames (id31/evt5) in ordinary
-           release/idle traffic - deterministic firmware output, not random
-           ESD garbage. Every reflash blinded touch for seconds, which is the
-           "sometimes dead, then very late" complaint. Genuine corruption is
-           still caught by the checksum-recovery path below and the 0x77 WDT
-           signature; valid 0xFD/0xFE frames now fall through to the parser,
-           where their id31 blocks are skipped and held fingers release
-           normally via the diff. */
+        /* v1.4.0.15: 0xFD/0xFE crash recovery RESTORED (the v1.4.0.11 ESD
+           path, reclassified). The v1.4.0.14 forensics killed the arming-tick
+           theory: ticks fired on cadence with fwinfo 'ok', yet the fw emitted
+           zero contact frames all session - it degraded FF(idle) -> FD(crash
+           spew) within ~2 s of loop start and stayed there while the dump-tail
+           counter kept ticking (fw alive but stuck). v1.4.0.11, the only
+           working build, cured exactly this state with a full fw reflash after
+           >10 consecutive FD/FE frames (10 recoveries per session);
+           v1.4.0.12-14 removed the cure and touch died on the first crash.
+           The reference Windows driver for this IC family uses the same rule
+           (7x FD/FE = fw crash -> reflash). Like v1.4.0.11 the frames are
+           consumed here before the checksum gate; FD bytes inside otherwise
+           valid frames still reach the parser's id31 slot skip. The cooldown
+           and result logging keep a genuinely dead fw from reflash-looping. */
+        if (pt[1] == 0xFDu || pt[1] == 0xFEu) {
+            E->Wdt77Run = 0;
+            E->FillRun = 0;
+            badRun = 0;
+            E->WdtFdFeRun++;
+            if (E->WdtFdFeRun == 1u) {
+                LogAppendStr(E, "T1 fdfe run start pt1="); LogAppendHex(E, pt[1], 2);
+                LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            }
+            ULONG dtc = (pt[1] == 0xFDu) ? 1u : 2u;
+            if (E->DumpCnt[dtc] < 2u) {
+                E->DumpCnt[dtc]++;
+                LogAppendStr(E, "T1 fill "); LogAppendHex(E, pt[1], 2); LogAppendStr(E, " dump @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, ":");
+                for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            }
+            if (E->WdtFdFeRun > 10u) {
+                E->WdtFdFeRun = 0;
+                if (E->FdFeCooldown == 0u) {
+                    E->FdFeReflashes++;
+                    LogAppendStr(E, "T1 fdfe crash x11, reflash #"); LogAppendHex(E, E->FdFeReflashes, 2);
+                    LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    TLOG("NT36532 fd/fe crash x11, reflashing\n");
+                    if (NvtBootAndFlash(E)) {
+                        LogAppendStr(E, "T1 fdfe reflash ok\r\n");
+                    } else {
+                        LogAppendStr(E, "T1 fdfe reflash FAIL\r\n");
+                    }
+                    LogFlushToFile(E);
+                    E->FdFeCooldown = 500u;
+                    E->PostReflashProbe = 1u;
+                }
+            }
+            continue;
+        }
         E->Wdt77Run = 0;
         E->WdtFdFeRun = 0;
 
@@ -1858,32 +1921,17 @@ static VOID TouchThread(PVOID Ctx) {
                 LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
             if (!csumOk) {
-                /* v1.4.0.13: idle/release fill frames - the HUAXING fw emits
-                   0xFF/0xFD/0xFE first-byte frames with a zero checksum byte
-                   whenever the event buffer holds no new report (id31 family =
-                   release channel per Lenovo patch 9). v1.4.0.11 consumed
-                   0xFD/0xFE on the ESD path and let 0xFF fail here; v1.4.0.12
-                   routed ALL of them through the gate and the recovery storm
-                   that followed killed contact reporting entirely. Consume
-                   fill silently: no badRun, no fwinfo/setpage, no reflash.
-                   Any other first byte with a bad checksum still feeds
-                   badRun -> fwinfo -> reflash below. */
-                if (pt[1] == 0xFFu || pt[1] == 0xFDu || pt[1] == 0xFEu) {
-                    E->Wdt77Run = 0;
-                    E->WdtFdFeRun = 0;
+                /* v1.4.0.15: 0xFF idle-fill only - FD/FE short-circuit on the
+                   crash-recovery path above and never reach the gate; any
+                   other bad-checksum first byte still feeds badRun ->
+                   fwinfo -> reflash below. The v1.4.0.14 arming tick stays
+                   as a liveness probe: the tick theory was disproved by the
+                   v1.4.0.14 boot (ticks fired on cadence with fwinfo 'ok'
+                   while the fw emitted zero contact frames), but the
+                   transactions are harmless and a fwinfo FAIL still triggers
+                   the dead-fw reflash backstop. */
+                if (pt[1] == 0xFFu) {
                     badRun = 0;
-                    /* v1.4.0.14 arming tick. The 2026-12-29 dead boots proved
-                       the HUAXING fw never emits a contact frame unless the
-                       host keeps issuing polite transactions: v1.4.0.11 (the
-                       only working build) fired fwinfo+setpage every ~30
-                       consecutive bad-checksum frames (~120 ms at the 4 ms
-                       poll) via the badRun path, and valid 0A frames appeared
-                       within ~0.5 s; v1.4.0.12/13 removed those transactions
-                       (storm / none) and the fw stayed silent all session.
-                       Reproduce the v1.4.0.11 cadence from the fill counter
-                       instead of badRun, so fill frames never feed the
-                       corruption path again. fwinfo failing 3x in a row =
-                       genuinely dead fw -> reflash, capped at 3 per session. */
                     E->FillRun++;
                     if ((E->FillRun % 30u) == 0u) {
                         BOOLEAN tickOk = NvtGetFwInfo(E);
@@ -1906,13 +1954,12 @@ static VOID TouchThread(PVOID Ctx) {
                             }
                         }
                     }
-                    /* v1.4.0.14 frame forensics: dump the first two frames of
-                       each fill type so the next boot shows what FD/FE really
-                       carry (coordinates? status? garbage?). */
-                    ULONG dt = (pt[1] == 0xFFu) ? 0u : (pt[1] == 0xFDu) ? 1u : 2u;
-                    if (E->DumpCnt[dt] < 2u) {
-                        E->DumpCnt[dt]++;
-                        LogAppendStr(E, "T1 fill "); LogAppendHex(E, pt[1], 2); LogAppendStr(E, " dump:");
+                    /* v1.4.0.14 frame forensics: dump the first two FF frames
+                       byte-for-byte; the FD/FE dumps moved to the crash path
+                       above. iter stamp added in v1.4.0.15. */
+                    if (E->DumpCnt[0] < 2u) {
+                        E->DumpCnt[0]++;
+                        LogAppendStr(E, "T1 fill FF dump @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, ":");
                         for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
                         LogAppendStr(E, "\r\n"); LogFlushToFile(E);
                     }
@@ -1941,7 +1988,7 @@ static VOID TouchThread(PVOID Ctx) {
             E->DumpCnt[3]++;
             LogAppendStr(E, "T1 VALID "); LogAppendHex(E, pt[1], 2);
             LogAppendStr(E, " csum="); LogAppendHex(E, pt[POINT_CHECKSUM_LEN], 2);
-            LogAppendStr(E, " dump:");
+            LogAppendStr(E, " dump @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, ":");
             for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
             LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         }
@@ -2363,7 +2410,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.14 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.15 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");

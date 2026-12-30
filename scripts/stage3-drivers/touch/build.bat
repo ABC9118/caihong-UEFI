@@ -52,7 +52,7 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T1 build v1.4.0.14 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
+findstr /c:"T1 build v1.4.0.15 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
 findstr /c:"STOP threaddone wait begin" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_STOP_THREADDONE_080_OK || echo SYS_MISSING_STOP_THREADDONE_080_BUG
 findstr /c:"CANCEL complete begin" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_CANCEL_COMPLETE_080_OK || echo SYS_MISSING_CANCEL_COMPLETE_080_BUG
 findstr /c:"PNP enter minor=" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_PNP_ENTER_080_OK || echo SYS_MISSING_PNP_ENTER_080_BUG
