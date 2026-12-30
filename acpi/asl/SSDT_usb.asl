@@ -32,7 +32,7 @@
 //   - sec USB controller (gdsc@1a5004/@1a600c) unused on this device - not
 //     described.
 
-DefinitionBlock ("", "SSDT", 2, "CAIHG", "USB0-CAND", 0x00000001)
+DefinitionBlock ("", "SSDT", 2, "CAIHG", "USB0CAND", 0x00000001)
 {
   Device (USB0)
   {
