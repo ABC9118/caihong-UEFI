@@ -21,6 +21,10 @@
 4. **XPU 写墙已裁决（§7，commit 45b7dd0）**：no-op 写 7/7 全 WRITE-OK —— GCC/TCSR 时钟域锁死，
    数据通路（QSCRATCH/DWC3/QMP/eUSB2）全可写。U1 全量回放解除寄存器访问层阻塞，
    剩余风险收敛到「时钟使能是否需要 GCC/TCSR」一个问题。
+5. **U1 真机已裁决（§8，commit df2a071）：PCS-SILENT，时钟墙坐实**。204 写全接受、零卡死，
+   但 PHY 寄存器块无时钟（laneA 主调谐区 45 写读回全 0 = 直接证据），PCS_STATUS 纹丝不动。
+   **UEFI（EL1-NS）原生 PHY init 被 GCC/TCSR 时钟锁死阻塞**；下一步候选 = RPMH 探针（A）
+   或 Windows 侧 PHY 驱动（B，关键路径）。
 
 ## 1. 执行环境
 
@@ -90,6 +94,7 @@
 - 完整日志：`CI产物/usb-u0/logs/caihong-log-run-c468d72.txt`（1112 行）
 - 关键段：L485-855（[6] USB GROUND TRUTH 全窗口 + [6a] 裁决行）
 - 写裁决日志：`CI产物/usb-u0/logs/caihong-log-writeadj-45b7dd0.txt`（[6w] 段 L858-894）
+- U1 回放日志：`CI产物/usb-u0/logs/caihong-log-u1replay-df2a071.txt`（[6x] 段 L895-1330）
 - QMP 165 对序列：`分对话/调研/usb/QMP-INIT-SEQ-165.csv`
 - 常量级地面真值：`分对话/调研/usb/USB-GROUNDTRUTH-2026-12-28.md`
 - PHY 解码：`分对话/调研/usb/USB-PHY-INIT-DECODE-2026-12-28.md`
@@ -124,3 +129,54 @@
 
 - **以后所有 UEFI 诊断构建一律 `pe_mode=true`**（CI 参数 `-f pe_mode=true`），用户可在巡游结束后
   经 PE 软重启回安卓，无需长按电源强制重启。
+
+## 8. U1 真机结果 — data-path-only PHY 回放（commit df2a071，CaiHongDiag 3.5-iter3.54-u1replay）
+
+> fastboot boot RAM-only，巡游全程跑通零卡死，经 PE 软重启回安卓（pe_mode=true 首次生效）。
+> 回放内容：eUSB2 28 对 + QMP 176 对（rm9 同 SoC 轨迹逐字，中段 165 = 本机 DT 逐字对账全等）
+> + QSCRATCH HS_PHY_CTRL←0x10100000。GCC/TCSR 时钟步骤与 BCR 复位脉冲跳过（TZ 锁死）。
+> 表来源：`uefi/caihongPkg/Applications/CaiHongDiag/UsbReplayTables.h`（从 CaiHongUsbPhy.c 逐字提取）。
+
+### 8.1 写执行汇总（204/204 接受，零故障、零冻结、零 DROPPED-异常）
+
+| 读回类别 | 数量 | 行为 | 分布 |
+|---|---|---|---|
+| LSB 复制锁存 | 127 | 写 W → 读回 W[7:0] 复制×4（如 0x37→0x37373737） | eUSB2 全部 + QMP 0x0-0x11B4 + QMP 0x1634-0x1F44 |
+| 零读回 | 45 | 非零写 → 读回 0（写未达寄存器文件） | **QMP 0x123C-0x15F8**（S1 尾段 + laneA 主调谐区） |
+| 零值写（类别不可分） | 14 | 写 0 → 读回 0 | 散布各区 |
+| 真 32-bit 精确 | 0 | —（USB 区 0x0A600000 才是真 32-bit，见 E3） | — |
+
+- **E3**：QSCRATCH HS_PHY_CTRL ← 0x10100000，读回一致 WRITE-OK（USB 区真 32-bit 总线）。
+- **E4**：PCS_STATUS@0x088E9C14 全 30 次轮询 = 0x86868686 纹丝不动 → **VERDICT: PCS-SILENT**。
+- **副作用检查**：DWC3 GCTL=0x00102001 不变（回放未触碰核心）；DSTS=0x00D2C3EC 与 U0
+  （0x00D32E84）不同 = 环境状态漂移（只读状态寄存器随总线状态变，非回放所致）。
+- eUSB2 APB_STATUS@+0x134=0；eUSB2 +0x54 终值 0x4B4B4B4B（= 表内末写 0x4B 的复制形态）。
+
+### 8.2 归因（三层结论）
+
+1. **访问层全通**：204 写零 TZ fault（U2 裁决再确认）。PERIPH_SS 区（eUSB2/QMP）总线呈
+   8-bit 数据宽/读回复制样式；rm9 表重复字节值（0x09090909 类）与此行为自洽——安卓的
+   32-bit 写经同一总线同样只捕获低字节，**回放忠实性由构造保证**（rm9 表 = 安卓真实写轨迹）。
+2. **PHY 未运转**：零读回区（0x123C-0x15F8，恰为 laneA 主调谐寄存器）= 该寄存器块
+   完全无时钟/无电的直接证据（写蒸发、读 0；若是 XPU/TZ 保护会同步异常而非静默丢弃）。
+   PCS_STATUS 静态默认样式全域一致 = PHY 核心域无时钟。
+3. **缺的正是时钟步骤**：GCC GDSC（0x39004/0x50018）、TCSR clkref（0x1108/0x1118）、
+   phy_aux/com_aux/pipe（0x39060-68）、BCR 复位脉冲——全在 TZ 锁死区（iter3.47 + U2 裁决）。
+   rm9 配方在同 SoC 能工作正因含这些步骤。**结论：UEFI（EL1-NS）原生 PHY init 被时钟墙阻塞。**
+
+### 8.3 开放问题（不影响主结论）
+
+- 零读回区呈「三明治」结构（0x1000-0x11B4 活 / 0x123C-0x15F8 死 / 0x1634 起又活），
+  横切 S1 尾段与 laneA 块中部，非干净电源域边界；候选解释 = 时钟门控子块 vs 总线接口
+  中间态。留档待 U1b（若有）细查。
+- 8-bit 复制为目标侧总线行为（对任何 32-bit device 访问一致），与访问方上下文无关。
+
+### 8.4 下一步候选（用户拍板项）
+
+- **A. UEFI 路线续命**：RPMH 探针——RPMH/AOP mailbox 区可写性未测；若 EL1-NS 可写
+  → 经 RPMH 请求 PHY 时钟 + 重放（U1b），UEFI 原生 USB 或可通。
+- **B. Windows 侧 PHY 驱动（关键路径）**：安卓证明 OS 上下文能成功使能这些时钟
+  （USB 在安卓工作）。把 rm9 UsbPhyPrep（GCC 时钟步骤）+ eUSB2/QMP 表 + s23urs raw-write
+  胶水移植为 Windows 内核驱动 → Windows 与 PE 均有 USB（PE 加载 Windows 驱动，
+  不依赖 UEFI PHY init）。前置离线调研：OnePlus sm8650 内核树查安卓使能时钟机制
+  （直接 GCC 写 vs RPMH）——答案同时服务 A 与 B。
