@@ -86,6 +86,7 @@ fun ManageScreen(scope: Int, onNavigate: (String) -> Unit) {
                     rootOk = rootOk,
                     onRootTest = ::rootTest,
                     onGptRead = ::gptReadback,
+                    onNavigate = onNavigate,
                 )
             } else {
                 WindowsActions()
@@ -101,6 +102,7 @@ private fun AndroidActions(
     rootOk: String,
     onRootTest: () -> Unit,
     onGptRead: () -> Unit,
+    onNavigate: (String) -> Unit,
 ) {
     val colors = io.github.neoruaa.glasmio.core.LocalGlassColors.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
