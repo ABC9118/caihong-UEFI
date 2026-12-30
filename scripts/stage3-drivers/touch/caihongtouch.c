@@ -293,6 +293,17 @@
   *     storm), so the coord-jump guard is pure liability. Fix: confirm by
   *     slot persistence only (>=2 consecutive frames, same slot); single-frame
   *     noise still drops via CandRun reset (PhantomDrop counter).
+  *   - v1.4.0.26 = fw-stuck phantom safety net. The v1425 boot proved the
+  *     slot-only confirm works (1568 reports, 16 clean touch windows, fw=01/00
+  *     zero crashes) but exposed a NEW end-of-session failure: after the last
+  *     touch the fw STOPPED emitting idle fill frames (win fill=000 forever),
+  *     the contact NEVER released (hr=613 hold-refreshes), and the INT gate
+  *     never re-armed (int frozen) - a "phantom finger" pushed to Windows at
+  *     ~45 reports/s for 20+ s. A latched fw frame is bit-frozen; a real finger
+  *     always carries capacitive micro-noise. Fix: a confirmed slot whose HID
+  *     coords stay identical for 500 frames (2 s) is force-released, the
+  *     event-buffer page is re-synced, and the slot is cooled for 250 frames
+  *     (anti-flicker). stuck= counter added to the health line.
  */
 
 #include "wdm_arm64.h"
@@ -322,7 +333,15 @@
 /* v1.4.0.19 persistence filter coord-jump window: UNUSED since v1.4.0.25
  * (the jump guard dropped fast swipes; confirm is now slot-persistence only,
  * see the filter block). Kept for history - the v1424 forensics cite 1500. */
+/* v1.4.0.19 persistence filter coord-jump window: UNUSED since v1.4.0.25
+ * (the jump guard dropped fast swipes; confirm is now slot-persistence only,
+ * see the filter block). Kept for history - the v1424 forensics cite 1500. */
 #define TOUCH_PERSIST_JUMP 1500u
+/* v1.4.0.26 fw-stuck phantom safety net: a confirmed slot whose HID coords
+ * stay bit-identical for TOUCH_STUCK_FRAMES (2 s at the 4 ms poll) is a latched
+ * fw frame, not a real finger (capacitive panels always carry micro-noise). */
+#define TOUCH_STUCK_FRAMES   500u
+#define TOUCH_STUCK_COOLDOWN 250u /* frames to ignore the slot after a stuck-release */
 #define POINT_DATA_LEN     108u
 #define POINT_CHECKSUM_LEN 65u
 
@@ -682,7 +701,10 @@ typedef struct _TOUCH_DEV_EXT {
     USHORT         CandX[TOUCH_MAX_FINGERS];     /* v1.4.0.19 candidate coords (HID space) */
     USHORT         CandY[TOUCH_MAX_FINGERS];
     ULONG          AbsentRun[TOUCH_MAX_FINGERS]; /* v1.4.0.19 consecutive absent frames; release needs >=2 */
+    ULONG          SameCoordRun[TOUCH_MAX_FINGERS];  /* v1.4.0.26 consecutive frames the confirmed slot's coords stayed identical; a frozen run = fw-stuck phantom */
+    ULONG          StuckCooldown[TOUCH_MAX_FINGERS]; /* v1.4.0.26 frames to ignore a slot after a stuck-release (anti-flicker) */
     ULONG          PhantomDrop;                  /* v1.4.0.19 candidate contacts dropped before confirmation */
+    ULONG          StuckReleases;                /* v1.4.0.26 fw-stuck phantom contacts force-released */
     ULONG          HoldRefresh;                  /* v1.4.0.19 no-move held refresh pushes (phantom suspects) */
     ULONG          HoldRefreshLog;               /* v1.4.0.19 rate-limited hold-refresh log count */
     ULONG          SuspLogCount;                 /* v1.4.0.19 first-sighting suspect log count (cap 16) */
@@ -2536,6 +2558,13 @@ static VOID TouchThread(PVOID Ctx) {
         ULONG evCnt = 0;
         if (!frameSkip)
         for (ULONG s = 0; s < TOUCH_MAX_FINGERS; s++) {
+            /* v1.4.0.26: post-stuck-release cooldown - ignore this slot briefly
+             * so a still-stuck fw cannot flicker a phantom contact back on. */
+            if (E->StuckCooldown[s] > 0u) {
+                E->StuckCooldown[s]--;
+                if (nowDown[s]) E->SameCoordRun[s] = 0u;
+                continue;
+            }
             if (nowDown[s]) {
                 E->AbsentRun[s] = 0u;
                 BOOLEAN fresh = FALSE;
@@ -2570,6 +2599,41 @@ static VOID TouchThread(PVOID Ctx) {
                     if (E->CandRun[s] < 2u) continue;
                     E->Confirmed[s] = TRUE;
                     fresh = TRUE;
+                }
+                /* v1.4.0.26: frozen-coord stuck detection. A confirmed slot whose
+                 * HID coords stay bit-identical for a full 2 s is a latched fw
+                 * frame, not a real finger (capacitive panels always carry
+                 * micro-noise). v1425 tail proved it: after the last touch the
+                 * fw stopped emitting idle fills (win fill=000 forever), the
+                 * contact never released (hr=613), and the INT gate never
+                 * re-armed (int stuck) - a phantom finger pushed to Windows at
+                 * ~45/s for 20+ s. Force-release, re-sync the event-buffer page,
+                 * and cool the slot down so the flicker cannot loop. */
+                if (nowX[s] == E->PushX[s] && nowY[s] == E->PushY[s]) {
+                    E->SameCoordRun[s]++;
+                } else {
+                    E->SameCoordRun[s] = 0u;
+                }
+                if (E->SameCoordRun[s] >= TOUCH_STUCK_FRAMES) {
+                    ev[evCnt].tip = 0u;
+                    ev[evCnt].id  = (UCHAR)s;
+                    ev[evCnt].x   = prevX[s];
+                    ev[evCnt].y   = prevY[s];
+                    evCnt++;
+                    E->Confirmed[s] = FALSE;
+                    E->CandRun[s] = 0u;
+                    E->AbsentRun[s] = 0u;
+                    E->SameCoordRun[s] = 0u;
+                    E->StuckReleases++;
+                    E->StuckCooldown[s] = TOUCH_STUCK_COOLDOWN;
+                    LogAppendTime(E);
+                    LogAppendStr(E, " T1 stuck-release id="); LogAppendHex(E, (UCHAR)(s + 1u), 1);
+                    LogAppendStr(E, " x="); LogAppendHex(E, prevX[s], 4);
+                    LogAppendStr(E, " y="); LogAppendHex(E, prevY[s], 4);
+                    LogAppendStr(E, " total="); LogAppendHex(E, E->StuckReleases, 2);
+                    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    NvtSetPage(E, NVT_EVENT_BUF_ADDR); /* light fw re-sync of the latched buffer */
+                    continue;
                 }
                 /* v1.4.0.12: held fingers re-report only on movement or every
                    5th frame (~20 ms at the 4 ms poll). The old every-frame
@@ -2613,10 +2677,12 @@ static VOID TouchThread(PVOID Ctx) {
                     E->Confirmed[s] = FALSE;
                     E->CandRun[s] = 0u;
                     E->AbsentRun[s] = 0u;
+                    E->SameCoordRun[s] = 0u;
                 }
             } else if (E->CandRun[s] != 0u) {
                 E->CandRun[s] = 0u; /* single-frame noise: dropped, never pushed */
                 E->PhantomDrop++;
+                E->SameCoordRun[s] = 0u;
             }
         }
 
@@ -2797,6 +2863,7 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, " hr="); LogAppendHex(E, E->HoldRefresh, 4);
             LogAppendStr(E, " int="); LogAppendHex(E, E->IntDataIters, 4);
             LogAppendStr(E, " fb="); LogAppendHex(E, E->FallbackReads, 4);
+            LogAppendStr(E, " stuck="); LogAppendHex(E, E->StuckReleases, 4);
 #if TOUCH_T1_PEN
             LogAppendStr(E, " pen="); LogAppendHex(E, E->PenFrames, 4);
             LogAppendStr(E, "/"); LogAppendHex(E, E->PenSamples, 4);
@@ -2934,7 +3001,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.25 live-package enabled direct-recover persist-slot notick int-gate pullup nofallback gate-rearm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.26 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");

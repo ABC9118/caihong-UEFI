@@ -52,7 +52,8 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T1 build v1.4.0.25 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG_25 || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG_25
+findstr /c:"T1 build v1.4.0.26 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG_26 || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG_26
+findstr /c:"T1 stuck-release" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_STUCK_NET_26 || echo SYS_MISSING_STUCK_NET_26
 findstr /c:"T1 int gate on" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_INT_GATE_21 || echo SYS_MISSING_INT_GATE_21
 findstr /c:"T1 int gate on (" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_GATE_REARM_24 || echo SYS_MISSING_GATE_REARM_24
 findstr /c:"T1 arm tick run=" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_ARM_TICK_14_BUG || echo SYS_ARM_TICK_REMOVED_20_OK
