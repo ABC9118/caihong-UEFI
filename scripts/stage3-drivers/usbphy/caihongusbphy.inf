@@ -1,0 +1,55 @@
+; caihongusbphy.inf - SM8650 USB PHY bring-up kernel driver (Path B, Windows-side).
+; Borrows the SSDT_gpu node ACPI\QCOM0750 (present in every boot, no driver yet -
+; same borrow-bind pattern as caihongprobe.inf). The driver creates no device
+; object and does all work in DriverEntry (HID-minidriver style, like
+; caihongtouch): PnP loads the service when the borrowed node starts;
+; DriverEntry maps GCC/TCSR/PERIPH_SS/USB (MmNonCached) and runs the read-only
+; probe, or the full rm9 write sequence when built with USBPHY_WRITE_SEQ=1.
+; Log: \SystemRoot\caihongusbphy.log (in PE: X:\Windows\caihongusbphy.log).
+; NOTE: caihongprobe.inf borrows the same node - install only one of the two.
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %Prov%
+CatalogFile = caihongusbphy.cat
+DriverVer   = 12/30/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+UsbPhy.Files = 12
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+caihongusbphy.sys = 1
+
+[Manufacturer]
+%Mfgr% = Models, NTarm64
+
+[Models.NTarm64]
+%DevDesc% = UsbPhy_Install, ACPI\QCOM0750
+
+[UsbPhy_Install.NT]
+CopyFiles = UsbPhy.Files
+
+[UsbPhy.Files]
+caihongusbphy.sys
+
+[UsbPhy_Install.NT.Services]
+AddService = caihongusbphy, 0x00000002, UsbPhy_Service
+
+[UsbPhy_Service]
+DisplayName    = %SvcDesc%
+ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+StartType      = 3               ; SERVICE_DEMAND_START (PnP-triggered load)
+ErrorControl   = 1
+ServiceBinary  = %12%\caihongusbphy.sys
+
+[Strings]
+Prov     = "caihong-woa"
+Mfgr     = "caihong (OPD2513)"
+Disk     = "caihong USB PHY bring-up driver"
+DevDesc  = "caihong SM8650 USB PHY bring-up (read-only probe / rm9 write sequence)"
+SvcDesc  = "caihong USB PHY bring-up driver"

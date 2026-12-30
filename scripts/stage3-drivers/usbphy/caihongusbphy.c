@@ -1,0 +1,339 @@
+/*
+ * caihongusbphy.sys - caihong (OnePlus Pad Pro / SM8650 / pineapple) USB PHY
+ * bring-up kernel driver. Path B: Windows-side PHY init.
+ *
+ * Why this exists (evidence chain, docs/usb-u0-uefi-runtime-groundtruth sec 7-9):
+ *   UEFI DXE runs at EL1-NS; writes to the GCC/TCSR USB clock registers raise a
+ *   synchronous abort (iter3.47), and a data-path-only PHY replay leaves the PHY
+ *   unclocked (PCS-SILENT, sec 8). The CurrentEL probe (sec 9, commit bdcde03) measured
+ *   DXE = EL1, so the clock wall is EL1-specific. The Android kernel runs at EL2
+ *   and writes these exact registers at boot (rm9 MMIO ftrace) - USB works on
+ *   Android. The Windows kernel also runs at EL2, so replaying the rm9 sequence
+ *   from a kernel driver should bring the PHYs up the way Android does.
+ *
+ * The sequence (rm9 UsbPhyPrep, CaiHongUsbPhy.c): GDSC presence check, USB GDSCs
+ * on, TCSR clkref enables, PHY aux/comaux/pipe, eUSB2 BCR pulse + 28-write init
+ * table, USB3/DP BCR pulses, QMP 176-write init table, PCS_STATUS poll. Tables are
+ * UsbReplayTables.h (rm9 verbatim; center 165 pairs byte-identical to caihong DT
+ * qcom,qmp-phy-init-seq).
+ *
+ * SAFETY - read this before flipping the write gate:
+ *   The sibling touch driver's comments record that Windows touching the GCC
+ *   *SE4* clock-vote registers dumped the SoC into 900E (DLOAD); those are
+ *   XPU-locked Serial-Engine registers, a DIFFERENT set from the USB GDSC/clkref
+ *   registers used here. Android's trace writes the USB registers below without
+ *   faulting, which proves they are not XPU-locked against EL2. Even so, every
+ *   risky GCC/TCSR write is staged-logged (flush per line) so a fault localizes
+ *   to one register, and the default build is READ-ONLY (USBPHY_WRITE_SEQ=0):
+ *   it maps the regions, reads the clock/GDSC/PCS state, and logs it - zero write
+ *   risk - to confirm EL2 accessibility before any write is attempted.
+ *
+ * Build gate (compile-time, see build.bat):
+ *   USBPHY_WRITE_SEQ  0 = read-only probe (default). 1 = full rm9 write sequence.
+ *
+ * Toolchain: freestanding WDM, clang --target=aarch64-pc-windows-msvc + lld-link
+ * against WDK km\arm64 (same as caihongtouch / caihongprobe). wdm_arm64.h supplies
+ * the WDM subset; ReadReg32/WriteReg32 carry dmb barriers.
+ */
+
+#include "wdm_arm64.h"
+
+// wdm_arm64.h (shared with caihongtouch) has no UINTN typedef; add it here so
+// the shared header stays untouched. C11 allows a repeated identical typedef,
+// so this remains safe if wdm_arm64.h ever grows its own.
+typedef ULONG_PTR UINTN;
+
+//
+// rm9 register bases (identical to CaiHongUsbPhy.c / UsbReplayTables.h).
+// GCC/TCSR are the clock domain (EL1-locked, EL2-open); PERIPH_SS holds eUSB2+QMP;
+// USB holds the DWC3 core + QSCRATCH. All are NS_DEVICE regions on this SoC.
+//
+#define UPHY_GCC      0x00100000ULL   // Global Clock Controller
+#define UPHY_TCSR     0x01F00000ULL   // CLK_TCSR registers
+#define UPHY_PERIPHSS 0x08800000ULL   // PERIPH_SS (eUSB2 @ +0xE3000, QMP @ +0xE8000)
+#define UPHY_USB      0x0A600000ULL   // DWC3 core + QSCRATCH (@ +0xF8800)
+#define UPHY_EUSB2_OFF 0x000E3000u    // eUSB2 HS PHY within PERIPH_SS
+#define UPHY_QMP_OFF   0x000E8000u    // QMP USB3/DP SS PHY within PERIPH_SS
+#define UPHY_QSCR_OFF  0x000F8800u    // QSCRATCH within USB (HS_PHY_CTRL @ +0x10, SS @ +0x30)
+
+#define SZ_GCC      0x00200000u
+#define SZ_TCSR     0x00100000u
+#define SZ_PERIPHSS 0x00100000u
+#define SZ_USB      0x00200000u
+
+//
+// Build gate: 0 = read-only probe (default, zero write risk), 1 = full rm9 write
+// sequence. Flip in build.bat (/D USBPHY_WRITE_SEQ=1) once the probe confirms the
+// regions are EL2-readable and the GDSC state is sane.
+//
+#ifndef USBPHY_WRITE_SEQ
+#define USBPHY_WRITE_SEQ 0
+#endif
+
+//
+// rm9 replay tables (EDK2-typed header; adapt STATIC/CONST/UINT32 for the
+// freestanding build). Kept byte-identical to the UEFI-side UsbReplayTables.h so
+// the two never drift.
+//
+#define STATIC static
+#define CONST const
+#define UINT32 ULONG
+#include "UsbReplayTables.h"
+#undef STATIC
+#undef CONST
+#undef UINT32
+
+#define PHYLOG(...) \
+  DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "CAIHONGUSBPHY: " __VA_ARGS__)
+
+//
+// Mapped-region virtual bases (UINTN so register offsets stay byte-exact).
+//
+static UINTN g_Gcc = 0, g_Tcsr = 0, g_Periph = 0, g_Usb = 0;
+
+#define RD(base, off)   ReadReg32((volatile ULONG *)((base) + (off)))
+#define WR(base, off, v) WriteReg32((volatile ULONG *)((base) + (off)), (v))
+
+//
+// Retrievable log: \SystemRoot\caihongusbphy.log (flush per line so a fault /
+// DLOAD leaves the last written line on disk). Mirrors the touch driver's
+// LogAppendStr/LogFlushToFile discipline, simplified to one append+flush helper.
+//
+static HANDLE  g_Log = NULL;
+static BOOLEAN g_LogReady = FALSE;
+
+static VOID LogOpen(VOID) {
+  UNICODE_STRING path;
+  OBJECT_ATTRIBUTES oa;
+  IO_STATUS_BLOCK iosb;
+  NTSTATUS st;
+  RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongusbphy.log");
+  InitObjAttr(&oa, &path, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE);
+  st = ZwCreateFile(&g_Log, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL,
+                    FILE_ATTRIBUTE_NORMAL, 0, FILE_OVERWRITE_IF,
+                    FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+  g_LogReady = NT_SUCCESS(st);
+  PHYLOG("log open %08X\n", st);
+}
+
+static VOID LogStr(PCSTR S) {
+  IO_STATUS_BLOCK iosb;
+  ULONG len = 0;
+  if (!g_LogReady || g_Log == NULL) { return; }
+  while (S[len] != '\0') { len++; }
+  (VOID)ZwWriteFile(g_Log, NULL, NULL, NULL, &iosb, (PVOID)S, len, NULL, NULL);
+}
+
+static VOID LogLine(PCSTR S) {
+  CHAR buf[280];
+  ULONG i = 0, n = 0;
+  while (S[n] != '\0' && n < sizeof(buf) - 4) { n++; }
+  buf[0] = '\r'; buf[1] = '\n';
+  for (i = 0; i < n; i++) { buf[2 + i] = S[i]; }
+  buf[2 + n] = '\r'; buf[3 + n] = '\n';
+  LogStr(buf);
+}
+
+static VOID LogHex(PCSTR Label, ULONG V) {
+  static const CHAR H[] = "0123456789ABCDEF";
+  CHAR buf[80];
+  ULONG i = 0, n = 0;
+  buf[i++] = '\r'; buf[i++] = '\n';
+  while (Label[n] != '\0' && i < sizeof(buf) - 14) { buf[i++] = Label[n++]; }
+  buf[i++] = '='; buf[i++] = '0'; buf[i++] = 'x';
+  for (n = 0; n < 8; n++) { buf[i++] = H[(V >> ((7 - n) * 4)) & 0xF]; }
+  buf[i++] = '\r'; buf[i++] = '\n';
+  LogStr(buf);
+}
+
+static VOID MapAll(VOID) {
+  PHYSICAL_ADDRESS pa;
+  pa.QuadPart = (LONGLONG)UPHY_GCC;
+  g_Gcc = (UINTN)MmMapIoSpaceEx(pa, SZ_GCC, MmNonCached);
+  pa.QuadPart = (LONGLONG)UPHY_TCSR;
+  g_Tcsr = (UINTN)MmMapIoSpaceEx(pa, SZ_TCSR, MmNonCached);
+  pa.QuadPart = (LONGLONG)UPHY_PERIPHSS;
+  g_Periph = (UINTN)MmMapIoSpaceEx(pa, SZ_PERIPHSS, MmNonCached);
+  pa.QuadPart = (LONGLONG)UPHY_USB;
+  g_Usb = (UINTN)MmMapIoSpaceEx(pa, SZ_USB, MmNonCached);
+}
+
+//
+// Read-only probe (always runs): dump the clock/GDSC/PHY state so EL2
+// accessibility and the pre-init baseline are on disk before any write decision.
+//
+static VOID PhyProbeRead(VOID) {
+  ULONG gdsc30, gdsc3, tcsr08, tcsr18, aux, comaux, pipe, hs, ss, pcs;
+
+  LogLine("--- read-only probe (USBPHY_WRITE_SEQ=0) ---");
+  LogLine("an intent line precedes every read: a fault leaves the target");
+  LogLine("register identified as the last line on disk.");
+
+  LogLine("rd GCC+0x39004 (usb30_prim GDSC, bit31=powered)");
+  gdsc30 = RD(g_Gcc, 0x39004);
+  LogHex("GCC usb30_prim GDSC @0x39004", gdsc30);
+  LogLine("rd GCC+0x50018 (usb3_phy GDSC)");
+  gdsc3  = RD(g_Gcc, 0x50018);
+  LogHex("GCC usb3_phy    GDSC @0x50018", gdsc3);
+  PHYLOG("GDSC usb30_prim=%08X (bit31=%u) usb3_phy=%08X\n",
+         gdsc30, (gdsc30 >> 31) & 1u, gdsc3);
+
+  LogLine("rd TCSR+0x1108 (clkref_en)");
+  tcsr08 = RD(g_Tcsr, 0x1108);
+  LogHex("TCSR clkref @0x1108", tcsr08);
+  LogLine("rd TCSR+0x1118 (clkref_en)");
+  tcsr18 = RD(g_TCSR, 0x1118);
+  LogHex("TCSR clkref @0x1118", tcsr18);
+
+  LogLine("rd GCC+0x39060 (phy_aux)");
+  aux    = RD(g_Gcc, 0x39060);
+  LogHex("GCC phy_aux    @0x39060", aux);
+  LogLine("rd GCC+0x39064 (phy_com_aux)");
+  comaux = RD(g_Gcc, 0x39064);
+  LogHex("GCC phy_com_aux @0x39064", comaux);
+  LogLine("rd GCC+0x39068 (phy_pipe)");
+  pipe   = RD(g_Gcc, 0x39068);
+  LogHex("GCC phy_pipe   @0x39068", pipe);
+
+  LogLine("rd QSCRATCH+0x10 (HS_PHY_CTRL)");
+  hs  = RD(g_Usb, UPHY_QSCR_OFF + 0x10);
+  LogHex("QSCRATCH HS_PHY_CTRL", hs);
+  LogLine("rd QSCRATCH+0x30 (SS_PHY_CTRL)");
+  ss  = RD(g_Usb, UPHY_QSCR_OFF + 0x30);
+  LogHex("QSCRATCH SS_PHY_CTRL", ss);
+  LogLine("rd QMP+0x1C14 (PCS_STATUS, rm9 poll point)");
+  pcs = RD(g_Periph + UPHY_QMP_OFF, 0x1C14);
+  LogHex("QMP PCS_STATUS @+0x1C14", pcs);
+  PHYLOG("QSCRATCH HS=%08X SS=%08X PCS=%08X\n", hs, ss, pcs);
+
+  // Replay-table smoke test: proves the rm9 tables linked into this binary
+  // (and keeps them referenced in probe-only builds, no unused-variable noise).
+  LogHex("eUSB2 tbl[0] addr", mUrEusb2Replay[0][0]);
+  LogHex("eUSB2 tbl[0] val",  mUrEusb2Replay[0][1]);
+  LogHex("QMP   tbl[0] addr", mUrQmpReplay[0][0]);
+  LogHex("QMP   tbl[0] val",  mUrQmpReplay[0][1]);
+  LogLine("probe done: if all lines above are real values (not 0/0xFFFFFFFF),");
+  LogLine("EL2 can read the clock/PHY regions; rebuild with USBPHY_WRITE_SEQ=1");
+  LogLine("to run the full rm9 init sequence (GDSC-on + BCR + tables + poll).");
+}
+
+#if USBPHY_WRITE_SEQ
+//
+// Full rm9 UsbPhyPrep write sequence (CaiHongUsbPhy.c, verbatim order). Each
+// risky GCC/TCSR write is staged-logged BEFORE the write so a fault/DLOAD leaves
+// the target register as the last line on disk.
+//
+static VOID PhyWriteSeq(VOID) {
+  ULONG gdsc30, st;
+  ULONG i, t;
+
+  LogLine("--- rm9 write sequence (USBPHY_WRITE_SEQ=1) ---");
+
+  gdsc30 = RD(g_Gcc, 0x39004);
+  LogHex("pre GDSC usb30_prim", gdsc30);
+  if ((gdsc30 & 0x80000000u) == 0) {
+    LogLine("USB GDSC off - aborting write sequence (matches rm9 no-op guard)");
+    PHYLOG("USB GDSC off, no PHY prep\n");
+    return;
+  }
+
+  // clocks: GDSCs on, TCSR clkrefs, PHY aux/comaux/pipe
+  LogLine("w GCC+0x39004 usb30_prim gdsc on");
+  WR(g_Gcc, 0x39004, gdsc30 & ~1u);
+  LogLine("w GCC+0x50018 usb3_phy gdsc on");
+  WR(g_Gcc, 0x50018, RD(g_Gcc, 0x50018) & ~1u);
+  LogLine("w TCSR+0x1118 clkref_en=1");
+  WR(g_Tcsr, 0x1118, 1u);
+  LogLine("w TCSR+0x1108 clkref_en=1");
+  WR(g_Tcsr, 0x1108, 1u);
+  LogLine("w GCC+0x39064 phy_com_aux |1");
+  WR(g_Gcc, 0x39064, RD(g_Gcc, 0x39064) | 1u);
+  LogLine("w GCC+0x39060 phy_aux |1");
+  WR(g_Gcc, 0x39060, RD(g_Gcc, 0x39060) | 1u);
+  LogLine("w GCC+0x39068 phy_pipe |1");
+  WR(g_Gcc, 0x39068, RD(g_Gcc, 0x39068) | 1u);
+  KeStallExecutionProcessor(1000);
+  LogLine("clocks done");
+
+  // eUSB2 HS PHY: BCR pulse + init table
+  LogLine("w GCC+0x12000 eusb2 BCR assert");
+  WR(g_Gcc, 0x12000, 1u);
+  KeStallExecutionProcessor(170);
+  LogLine("w GCC+0x12000 eusb2 BCR deassert");
+  WR(g_Gcc, 0x12000, 0u);
+  LogLine("eUSB2 table replay (28)");
+  for (i = 0; i < sizeof(mUrEusb2Replay) / sizeof(mUrEusb2Replay[0]); i++) {
+    WR(g_Periph + UPHY_EUSB2_OFF, mUrEusb2Replay[i][0], mUrEusb2Replay[i][1]);
+  }
+  KeStallExecutionProcessor(400);
+  LogLine("eUSB2 table done");
+
+  // USB3/DP PHY BCR pulses
+  LogLine("w GCC+0x50008 dp BCR assert");
+  WR(g_Gcc, 0x50008, 1u);
+  LogLine("w GCC+0x50000 dp BCR assert");
+  WR(g_Gcc, 0x50000, 1u);
+  KeStallExecutionProcessor(10);
+  LogLine("w GCC+0x50000 dp BCR deassert");
+  WR(g_Gcc, 0x50000, 0u);
+  LogLine("w GCC+0x50008 dp BCR deassert");
+  WR(g_Gcc, 0x50008, 0u);
+
+  // QMP SS PHY init table + PCS ready poll (bit0 clears)
+  LogLine("QMP table replay (176)");
+  for (i = 0; i < sizeof(mUrQmpReplay) / sizeof(mUrQmpReplay[0]); i++) {
+    WR(g_Periph + UPHY_QMP_OFF, mUrQmpReplay[i][0], mUrQmpReplay[i][1]);
+  }
+  st = 0xFFFFFFFFu;
+  for (t = 0; t < 100; t++) {
+    st = RD(g_Periph + UPHY_QMP_OFF, 0x1C14);
+    if ((st & 1u) == 0) { break; }
+    KeStallExecutionProcessor(10000);
+  }
+  LogHex("PCS_STATUS final", st);
+  PHYLOG("PCS_STATUS=%08X after %u polls (bit0=%u)\n", st, t, st & 1u);
+  if ((st & 1u) == 0) {
+    LogLine("VERDICT: PCS LOCKED from EL2 - Path B PHY init works");
+  } else {
+    LogLine("VERDICT: PCS still busy (bit0=1) - link not settled");
+  }
+}
+#endif // USBPHY_WRITE_SEQ
+
+static VOID PhyUnload(PDRIVER_OBJECT DriverObject) {
+  (VOID)DriverObject;
+  if (g_Gcc)    { MmUnmapIoSpace((PVOID)g_Gcc, SZ_GCC); }
+  if (g_Tcsr)   { MmUnmapIoSpace((PVOID)g_Tcsr, SZ_TCSR); }
+  if (g_Periph) { MmUnmapIoSpace((PVOID)g_Periph, SZ_PERIPHSS); }
+  if (g_Usb)    { MmUnmapIoSpace((PVOID)g_Usb, SZ_USB); }
+  if (g_LogReady && g_Log != NULL) { (VOID)ZwClose(g_Log); }
+}
+
+NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
+  (VOID)RegistryPath;
+  PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_SEQ=%u)\n", USBPHY_WRITE_SEQ);
+
+  LogOpen();
+  LogLine("caihongusbphy v1.0 - SM8650 USB PHY bring-up (Path B)");
+
+  MapAll();
+  if (g_Gcc == 0 || g_Tcsr == 0 || g_Periph == 0 || g_Usb == 0) {
+    LogLine("FATAL: MmMapIoSpace failed for one or more regions");
+    PHYLOG("map fail gcc=%p tcsr=%p periph=%p usb=%p\n",
+           (PVOID)g_Gcc, (PVOID)g_Tcsr, (PVOID)g_Periph, (PVOID)g_Usb);
+    return STATUS_UNSUCCESSFUL;
+  }
+  LogLine("MmMapIoSpace OK: gcc/tcsr/periphss/usb mapped (MmNonCached)");
+
+  PhyProbeRead();
+
+#if USBPHY_WRITE_SEQ
+  PhyWriteSeq();
+#else
+  LogLine("write sequence compiled OUT (USBPHY_WRITE_SEQ=0); probe-only build");
+#endif
+
+  DriverObject->DriverUnload = PhyUnload;
+  PHYLOG("DriverEntry done\n");
+  return STATUS_SUCCESS;
+}

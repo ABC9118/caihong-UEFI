@@ -69,6 +69,20 @@ jobs:
           & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-touch-test' `
             -SignFiles 'caihongprobe.sys' -Inf 'caihongprobe.inf'
 
+      - name: Build caihongusbphy (SM8650 USB PHY bring-up, ARM64, probe-only default)
+        shell: cmd
+        working-directory: scripts\stage3-drivers\usbphy
+        run: |
+          call build.bat
+
+      - name: Sign caihongusbphy (same test cert as touch) + package
+        shell: pwsh
+        working-directory: scripts\stage3-drivers\usbphy
+        run: |
+          & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-touch-test' `
+            -SignFiles 'caihongusbphy.sys' -Inf 'caihongusbphy.inf' `
+            -ExtraCopy 'install-usbphy.ps1'
+
       - name: Build caihongkeys (read-only SPMI key driver, ARM64)
         shell: cmd
         working-directory: scripts\stage3-drivers\keys
@@ -125,6 +139,14 @@ jobs:
         with:
           name: caihongprobe-arm64
           path: scripts/stage3-drivers/hwprobe/out/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload caihongusbphy artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: caihongusbphy-arm64
+          path: scripts/stage3-drivers/usbphy/out/*
           if-no-files-found: error
           retention-days: 30
 
