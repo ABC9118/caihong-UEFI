@@ -180,3 +180,52 @@
   胶水移植为 Windows 内核驱动 → Windows 与 PE 均有 USB（PE 加载 Windows 驱动，
   不依赖 UEFI PHY init）。前置离线调研：OnePlus sm8650 内核树查安卓使能时钟机制
   （直接 GCC 写 vs RPMH）——答案同时服务 A 与 B。
+
+## 9. Path A RPMH 探针真机结果 — commit bdcde03，CaiHongDiag 3.6-iter3.55-rpmhprobe（2026-12-30 夜）
+
+### 9.1 探针设计（[6y] 段）
+- **CurrentEL 读出**（新增 `CurrentEl.S`，MRS CurrentEL，照抄 PlatformSecLib/ChProbe.S 的
+  AsmMacroLib/ASM_PFX 惯例）——裁决 EL 模型：DXE=EL1 ⇒ GCC 墙为 EL1 专属 ⇒ Path B 可行；
+  DXE=EL2 ⇒ 墙非 EL 基 ⇒ Path B 存疑。
+- **保留 RAM 区裁决**（DT 实时导出 20261218 reg 字节逐字复核）：aop_tme_uefi_merged
+  0x81C80000/0x740000、aop_cmd_db 0x81C60000/0x20000、xbl_aop_merged 0x81A00000/0x260000
+  读 4 字 + no-op 写回原值；RSC 三 DRV 0x17A00000/0x17A10000/0x17A20000 **只读**
+  （RSC TCS 状态寄存器含 W1C/副作用语义，no-op 写不保证零风险）。
+- 顺序 = 置信度高到低：TME 在前（设计假设「UEFI_Log 0x81CE4000 在 TME 区内且本驱动可写
+  = 阳性对照」）、RSC 最后；异常即终止执行，上屏末行 = 出事区域。QSCRATCH HS_PHY_CTRL
+  CTRL 读 = 探针机制活性对照。不写 GCC/TCSR（已知锁死）。
+
+### 9.2 真机结果（**屏幕照片 = 本轮唯一记录**，见 §9.4）
+- [6x] 回放照旧：204 写全接受、PCS-SILENT、E3 QSCRATCH HS_PHY_CTRL←0x10100000 WRITE-OK、
+  DWC3 GCTL 无副作用（0x00102001）——与 df2a071 一致，回放本身零异常。
+- [6y]：`CurrentEL raw=… = EL1 (GCC wall = EL1-specific)` —— **DXE 运行在 EL1**
+  （ElVal==1 分支渲染 ⇒ CurrentEL[3:2]=01 ⇒ raw=0x4，决定性）。
+- 第一个目标 TME 区 0x81C80000 读取 → `Synchronous Exception at 0x00000000D19BDF64` → 整机卡死。
+- cmd-db / xbl_aop / RSC **未测到**（执行终止于第一个目标）。
+
+### 9.3 裁决（三条）
+1. **CurrentEL=EL1 坐实**：GCC/TCSR 墙是 EL1 专属的。安卓内核（EL2-NS）直写 GCC 成功
+   （USB 在安卓工作 = 实证）；Windows 内核（ARM64）同样运行在 EL2、访问权限同款
+   ⇒ **Path B（Windows 侧 PHY 驱动，rm9 配方逐字直写 GCC）可行**。
+2. **TME 区从 DXE 不可达**：§9.1 的「阳性对照」假设被证伪——UEFI_Log 0x81CE4000 只是
+   TME 区内的一个独立映射描述符，不代表整区在 CPU 页表里；TME 区本体（0x81C80000）从
+   EL1-NS DXE 读取即同步异常（页表未映射或 TZ 保护，ESR 未上屏无法区分，裁决同为不可达）。
+   **设计教训：DT no-map 保留区 ≠ UEFI 页表已映射。**
+3. **Path A 正式关闭**：DT 证据（sm8650 USB PHY 时钟走 GCC 直写 qcom,gdsc@，不走 RPMH；
+   rsc rpmh-regulator-* 均为 PMIC 稳压器）+ 实测证据（TME 区死）两条独立证据闭合。
+   即便补测 cmd-db/RSC 通过，RPMH 也不是 USB PHY 时钟的使能机制，UEFI 原生 PHY init 无出路。
+
+### 9.4 日志状态（重要，归档纪律）
+- **本轮 tee 未落盘**：卡死（同步异常死循环）使巡游未跑完，tee 的落盘点（巡游结束后的
+  EndOfDxe/ReadyToBoot 及后续 BDS 阶段）未触发。事后从 ESP 拉到的 `caihong-log.txt`
+  是**上一轮（df2a071）旧文件**——含完整巡游 + `=== END ===` + 控制台环（BDS/winload），
+  但**无 [6y]**（bdcde03 才引入 [6y]）⇒ 必为旧文件。
+- 屏幕照片是本轮唯一记录。裁决文字行完整可读（CurrentEL=EL1、PCS-SILENT、
+  Synchronous Exception）；部分行的十六进制数值在照片里空白（拍照偏暗或控制台渲染问题，
+  不影响裁决——旧日志已证 LogHex32N 记录路径数值正常）。
+
+### 9.5 下一步
+- **Path B（Windows 侧 PHY 驱动）= 关键路径**，开始前置调研（s23urs raw-write 胶水、
+  rm9 UsbPhyPrep 配方、驱动构建链）。
+- （可选，不改 USB 结论）若需补测 Path A 剩余目标（cmd-db/xbl_aop/RSC）：探针表跳过 TME
+  重排即可，约十分钟重建一轮。
