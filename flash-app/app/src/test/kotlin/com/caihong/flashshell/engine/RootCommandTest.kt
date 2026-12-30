@@ -19,6 +19,11 @@ class RootCommandTest {
             RootCommand.BackupByName("boot_a"),
             RootCommand.BackupByNameTo("boot_a", "/tmp/boot_a.img"),
             RootCommand.PrepareShare("/sdcard/a.img", "/data/local/tmp/a.img", 10123),
+            RootCommand.CopyPathsFromVolume(
+                listOf("/data/local/tmp/caihong-mounts/esp/EFI"),
+                "/storage/emulated/0",
+                10123,
+            ),
             RootCommand.ReadProcPartitions,
             RootCommand.GetpropOem,
             RootCommand.ReadVolumeUsage("esp"),
@@ -99,8 +104,54 @@ class RootCommandTest {
         assertEquals(true, script.contains("mount -o ro"))
         assertEquals(true, script.contains("mount failed"))
         assertEquals(true, script.contains("/proc/mounts"))
+        // 批 9：块节点守卫 + 失败诊断（内核 fs 支持注记 / blkid 类型）。
+        assertEquals(true, script.contains("no block node for esp"))
+        assertEquals(true, script.contains("/proc/filesystems"))
+        assertEquals(true, script.contains("blkid"))
+        assertEquals(false, script.contains("/dev/block/mmcblk0p58"))
         assertThrows(IllegalArgumentException::class.java) {
             RootCommand.MountVolume("esp; id", "vfat")
+        }
+    }
+
+    @Test
+    fun mountVolume_deviceNameFallbackAndValidation() {
+        // 批 9：发现期设备名进脚本作 by-name 失效时的直连回退；异常名构造期拒绝。
+        val script = RootCommand.MountVolume("esp", "vfat", "mmcblk0p58").argv[2]
+        assertEquals(true, script.contains("/dev/block/mmcblk0p58"))
+        assertEquals(true, script.contains("[ -b \"\$dev\" ]"))
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.MountVolume("esp", "vfat", "x; id")
+        }
+    }
+
+    @Test
+    fun copyPathsFromVolume_repairsOwnershipAndGuardsInput() {
+        // 批 9：只读卷出卷复制——cp -R 后修属主/权限/SELinux 标签（应用侧立即可读）。
+        val command = RootCommand.CopyPathsFromVolume(
+            listOf("/data/local/tmp/caihong-mounts/esp/EFI"),
+            "/storage/emulated/0/Download",
+            10123,
+        )
+        val script = command.argv[2]
+        assertEquals(
+            true,
+            script.contains(
+                "cp -R '/data/local/tmp/caihong-mounts/esp/EFI' '/storage/emulated/0/Download'",
+            ),
+        )
+        assertEquals(true, script.contains("chown -R 10123:10123"))
+        assertEquals(true, script.contains("chmod 755"))
+        assertEquals(true, script.contains("chmod 644"))
+        assertEquals(true, script.contains("restorecon"))
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.CopyPathsFromVolume(listOf("/"), "/storage/emulated/0", 10123)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.CopyPathsFromVolume(listOf("/sdcard/a"), "/tmp/x", 10123)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.CopyPathsFromVolume(listOf("/sdcard/a"), "/storage/emulated/0", 0)
         }
     }
 

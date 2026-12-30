@@ -61,6 +61,7 @@ object FileBrowserMath {
 
     private val supportedFs = setOf("vfat", "ntfs", "ext4", "exfat")
     private val aliasPattern = Regex("^[A-Za-z0-9_.-]{1,128}$")
+    private val deviceNamePattern = Regex("^[A-Za-z0-9_.-]{1,128}$")
 
     fun mountPointFor(alias: String): String = "$VolumeMountRoot/$alias"
 
@@ -93,7 +94,8 @@ object FileBrowserMath {
             val fsType = parts[3].trim().lowercase(Locale.ROOT)
             MountableVolume(
                 alias = alias,
-                target = parts[1].trim(),
+                // 批 9：设备名要进挂载脚本，先过字符白名单；异常值置空=禁用回退路径。
+                target = parts[1].trim().takeIf { deviceNamePattern.matches(it) }.orEmpty(),
                 sizeBytes = parts[2].toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                 fsType = fsType,
                 kind = mountableVolumeKind(alias, fsType),

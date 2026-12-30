@@ -25,8 +25,16 @@ object FileBrowserRepository {
 
     fun listDirectory(path: String): RootResult = RootExec.run(RootCommand.ListDirectory(path))
 
-    fun copy(sources: List<String>, destinationDir: String): RootResult =
+    /** ownerUid 非空=来源在只读卷/系统分区：复制后修属主保证应用可读（批 9）。 */
+    fun copy(
+        sources: List<String>,
+        destinationDir: String,
+        ownerUid: Int? = null,
+    ): RootResult = if (ownerUid == null) {
         RootExec.run(RootCommand.CopyPaths(sources, destinationDir))
+    } else {
+        RootExec.run(RootCommand.CopyPathsFromVolume(sources, destinationDir, ownerUid))
+    }
 
     fun move(sources: List<String>, destinationDir: String): RootResult =
         RootExec.run(RootCommand.MovePaths(sources, destinationDir))

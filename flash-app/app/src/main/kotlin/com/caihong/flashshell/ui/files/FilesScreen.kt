@@ -45,11 +45,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,6 +94,8 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import java.io.File
@@ -299,9 +299,10 @@ private fun FilePane(
     var noticeIsError by remember { mutableStateOf(false) }
     var deleteConfirm by remember { mutableStateOf(false) }
     var createFolderOpen by remember { mutableStateOf(false) }
-    var folderName by remember { mutableStateOf("") }
+    // 批 9：命名对话框换 GlasmioAlertTextField（TextFieldValue 口径），与上游控件语言一致。
+    var folderField by remember { mutableStateOf(TextFieldValue("")) }
     var renameTarget by remember { mutableStateOf<FileEntry?>(null) }
-    var renameText by remember { mutableStateOf("") }
+    var renameField by remember { mutableStateOf(TextFieldValue("")) }
     // 长按操作窗（批 8，OpenManager 范式）：非多选态长按弹玻璃对话框动作列表。
     var contextMenuTarget by remember { mutableStateOf<FileEntry?>(null) }
 
@@ -626,7 +627,7 @@ private fun FilePane(
                         TextButton(onClick = {
                             val entry = selectedEntries.first()
                             renameTarget = entry
-                            renameText = entry.name
+                            renameField = TextFieldValue(entry.name)
                         }) {
                             Text(stringResource(R.string.files_rename))
                         }
@@ -653,7 +654,12 @@ private fun FilePane(
                         val sources = selectedEntries.map { it.path }
                         if (sources.isNotEmpty()) {
                             runOperation(context.getString(R.string.files_copied, sources.size)) {
-                                FileBrowserRepository.copy(sources, otherTarget.rootPath)
+                                // 批 9：只读 pane 出卷复制修属主，复制结果应用侧立即可读。
+                                FileBrowserRepository.copy(
+                                    sources,
+                                    otherTarget.rootPath,
+                                    ownerUid = if (readOnly) context.applicationInfo.uid else null,
+                                )
                             }
                         }
                     },
@@ -717,7 +723,7 @@ private fun FilePane(
                 if (!readOnly) {
                     Spacer(Modifier.width(6.dp))
                     IconButton(onClick = {
-                        folderName = ""
+                        folderField = TextFieldValue("")
                         createFolderOpen = true
                     }, modifier = Modifier.size(36.dp)) {
                         Icon(
@@ -851,74 +857,80 @@ private fun FilePane(
     }
 
     if (createFolderOpen) {
-        AlertDialog(
+        // 批 9：上游玻璃对话框 + 玻璃输入组（原 Material3 形态为最后残留的谷歌风格）。
+        GlasmioAlertDialog(
             onDismissRequest = { createFolderOpen = false },
-            title = { Text(stringResource(R.string.files_folder_dialog_title)) },
-            text = {
-                OutlinedTextField(
-                    value = folderName,
-                    onValueChange = { folderName = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.files_name_hint)) },
-                )
+            title = stringResource(R.string.files_folder_dialog_title),
+            content = {
+                GlasmioAlertFieldGroup {
+                    GlasmioAlertTextField(
+                        value = folderField,
+                        onValueChange = { folderField = it },
+                        placeholder = stringResource(R.string.files_name_hint),
+                    )
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val newPath = FileBrowserMath.childPath(path, folderName)
-                    if (newPath == null) {
-                        showNotice(context.getString(R.string.files_invalid_name), true)
-                    } else {
-                        createFolderOpen = false
-                        runOperation(context.getString(R.string.files_folder_created)) {
-                            FileBrowserRepository.createDirectory(newPath)
+            buttons = listOf(
+                GlasmioAlertButtonSpec(
+                    label = stringResource(R.string.cancel),
+                    onClick = { createFolderOpen = false },
+                    role = GlasmioAlertButtonRole.Cancel,
+                ),
+                GlasmioAlertButtonSpec(
+                    label = stringResource(R.string.confirm),
+                    onClick = {
+                        val newPath = FileBrowserMath.childPath(path, folderField.text)
+                        if (newPath == null) {
+                            showNotice(context.getString(R.string.files_invalid_name), true)
+                        } else {
+                            createFolderOpen = false
+                            runOperation(context.getString(R.string.files_folder_created)) {
+                                FileBrowserRepository.createDirectory(newPath)
+                            }
                         }
-                    }
-                }) {
-                    Text(stringResource(R.string.confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { createFolderOpen = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+                    },
+                ),
+            ),
         )
     }
 
     val pendingRename = renameTarget
     if (pendingRename != null) {
-        AlertDialog(
+        GlasmioAlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text(stringResource(R.string.files_rename_dialog_title)) },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.files_name_hint)) },
-                )
+            title = stringResource(R.string.files_rename_dialog_title),
+            content = {
+                GlasmioAlertFieldGroup {
+                    GlasmioAlertTextField(
+                        value = renameField,
+                        onValueChange = { renameField = it },
+                        placeholder = stringResource(R.string.files_name_hint),
+                    )
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val parent = FileBrowserMath.parentPath(pendingRename.path) ?: target.rootPath
-                    val newPath = FileBrowserMath.childPath(parent, renameText)
-                    if (newPath == null) {
-                        showNotice(context.getString(R.string.files_invalid_name), true)
-                    } else {
-                        renameTarget = null
-                        runOperation(context.getString(R.string.files_renamed)) {
-                            FileBrowserRepository.rename(pendingRename.path, newPath)
+            buttons = listOf(
+                GlasmioAlertButtonSpec(
+                    label = stringResource(R.string.cancel),
+                    onClick = { renameTarget = null },
+                    role = GlasmioAlertButtonRole.Cancel,
+                ),
+                GlasmioAlertButtonSpec(
+                    label = stringResource(R.string.confirm),
+                    onClick = {
+                        val parent =
+                            FileBrowserMath.parentPath(pendingRename.path) ?: target.rootPath
+                        val newPath = FileBrowserMath.childPath(parent, renameField.text)
+                        if (newPath == null) {
+                            showNotice(context.getString(R.string.files_invalid_name), true)
+                        } else {
+                            renameTarget = null
+                            runOperation(context.getString(R.string.files_renamed)) {
+                                FileBrowserRepository.rename(pendingRename.path, newPath)
+                            }
                         }
-                    }
-                }) {
-                    Text(stringResource(R.string.confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+                    },
+                ),
+            ),
         )
     }
 
@@ -954,7 +966,12 @@ private fun FilePane(
                         contextMenuTarget = null
                         val sources = listOf(menuTarget.path)
                         runOperation(context.getString(R.string.files_copied, sources.size)) {
-                            FileBrowserRepository.copy(sources, otherTarget.rootPath)
+                            // 批 9：只读 pane 出卷复制修属主（与选择栏口径一致）。
+                            FileBrowserRepository.copy(
+                                sources,
+                                otherTarget.rootPath,
+                                ownerUid = if (readOnly) context.applicationInfo.uid else null,
+                            )
                         }
                     },
                 )
@@ -983,7 +1000,7 @@ private fun FilePane(
                         onClick = {
                             contextMenuTarget = null
                             renameTarget = menuTarget
-                            renameText = menuTarget.name
+                            renameField = TextFieldValue(menuTarget.name)
                         },
                     )
                     separator = true

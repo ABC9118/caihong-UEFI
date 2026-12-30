@@ -40,7 +40,10 @@ object VolumeSessionStore {
 
         states[volume.alias] = VolumeMountState.Mounting
         val result = withContext(Dispatchers.IO) {
-            RootExec.run(RootCommand.MountVolume(volume.alias, volume.fsType))
+            // 批 9：发现期解析的设备名传入，by-name 符号链接失效时脚本可回退直连路径。
+            RootExec.run(
+                RootCommand.MountVolume(volume.alias, volume.fsType, volume.target.ifBlank { null }),
+            )
         }
         val next = when (result) {
             is RootResult.Ok -> VolumeMountState.Mounted(

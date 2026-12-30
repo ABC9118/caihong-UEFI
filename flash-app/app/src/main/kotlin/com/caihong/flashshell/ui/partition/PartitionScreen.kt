@@ -40,12 +40,10 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,9 +102,13 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1069,107 +1071,97 @@ private fun BackupDestinationDialog(
         }
     }
 
-    AlertDialog(
+    // 批 9：统一上游玻璃对话框 + iOS 风格目录行（本页最后的 Material3 形态）。
+    GlasmioAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.partition_backup_pick_title)) },
-        text = {
-            Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            val parent = FileBrowserMath.parentPath(
-                                FileBrowserMath.normalizeAbsolutePath(path),
-                            )
-                            if (parent != null) path = parent
-                        },
-                        enabled = !atRoot,
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowUp,
-                            contentDescription = stringResource(R.string.files_up),
-                            tint = colors.content,
-                            modifier = Modifier.size(18.dp),
+        title = stringResource(R.string.partition_backup_pick_title),
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        val parent = FileBrowserMath.parentPath(
+                            FileBrowserMath.normalizeAbsolutePath(path),
                         )
-                    }
-                    Text(
-                        text = path,
-                        style = GlasmioTheme.typography.bodySmall,
-                        color = colors.secondaryContent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        if (parent != null) path = parent
+                    },
+                    enabled = !atRoot,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = stringResource(R.string.files_up),
+                        tint = colors.content,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 Text(
-                    text = stringResource(R.string.partition_backup_will_save, suggested),
+                    text = path,
                     style = GlasmioTheme.typography.bodySmall,
                     color = colors.secondaryContent,
-                    modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(240.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        entries == null -> CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.secondaryContent,
-                        )
-                        error != null -> Text(
-                            text = error.orEmpty(),
-                            style = GlasmioTheme.typography.bodySmall,
-                            color = AtlasColors.Danger,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        dirs.isEmpty() -> Text(
-                            text = stringResource(R.string.files_empty_folder),
-                            style = GlasmioTheme.typography.bodyMedium,
-                            color = colors.secondaryContent,
-                        )
-                        else -> LazyColumn(Modifier.fillMaxWidth()) {
-                            items(dirs) { dir ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { path = dir.path }
-                                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+            }
+            Text(
+                text = stringResource(R.string.partition_backup_will_save, suggested),
+                style = GlasmioTheme.typography.bodySmall,
+                color = colors.secondaryContent,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier.fillMaxWidth().height(240.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    entries == null -> CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.secondaryContent,
+                    )
+                    error != null -> Text(
+                        text = error.orEmpty(),
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = AtlasColors.Danger,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    dirs.isEmpty() -> Text(
+                        text = stringResource(R.string.files_empty_folder),
+                        style = GlasmioTheme.typography.bodyMedium,
+                        color = colors.secondaryContent,
+                    )
+                    else -> LazyColumn(Modifier.fillMaxWidth()) {
+                        items(dirs) { dir ->
+                            GlasmioListRow(
+                                title = dir.name,
+                                leading = {
                                     Icon(
                                         imageVector = Icons.Default.Folder,
                                         contentDescription = null,
                                         tint = AtlasColors.Info,
                                         modifier = Modifier.size(19.dp),
                                     )
-                                    Spacer(Modifier.width(9.dp))
-                                    Text(
-                                        text = dir.name,
-                                        style = GlasmioTheme.typography.bodyMedium,
-                                        color = colors.content,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                                },
+                                onClick = { path = dir.path },
+                            )
                         }
                     }
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(path, suggested) }) {
-                Text(stringResource(R.string.partition_backup_save_here))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
+        buttons = listOf(
+            GlasmioAlertButtonSpec(
+                label = stringResource(R.string.cancel),
+                onClick = onDismiss,
+                role = GlasmioAlertButtonRole.Cancel,
+            ),
+            GlasmioAlertButtonSpec(
+                label = stringResource(R.string.partition_backup_save_here),
+                onClick = { onConfirm(path, suggested) },
+            ),
+        ),
     )
 }
 

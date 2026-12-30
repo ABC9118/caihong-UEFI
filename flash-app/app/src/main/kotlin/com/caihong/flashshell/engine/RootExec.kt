@@ -44,13 +44,22 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
-    /** 只读挂载分区；挂载点固定，不接受调用方传入。 */
-    data class MountVolume(val alias: String, val fsType: String) : RootCommand(
-        listOf("su", "-c", mountVolumeScript(alias, fsType)),
+    /** 只读挂载分区；挂载点固定，不接受调用方传入。批 9：deviceName=发现期解析的
+     *  块设备名（如 mmcblk0p58）；by-name 符号链接不可挂载时回退直连
+     *  /dev/block/<deviceName>，两路都无块节点则响亮失败（exit 4）。 */
+    data class MountVolume(
+        val alias: String,
+        val fsType: String,
+        val deviceName: String? = null,
+    ) : RootCommand(
+        listOf("su", "-c", mountVolumeScript(alias, fsType, deviceName)),
     ) {
         init {
             require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
             require(fsType.lowercase() in MOUNT_FS_TYPES) { "unsupported filesystem: $fsType" }
+            require(deviceName == null || DEVICE_NAME_RE.matches(deviceName)) {
+                "unsupported device name: $deviceName"
+            }
         }
     }
 
@@ -109,6 +118,28 @@ sealed class RootCommand(val argv: List<String>) {
             sources.forEach(::requireCleanAbsolutePath)
             requireCleanAbsolutePath(destinationDir)
             requireWritableUserPath(destinationDir)
+        }
+    }
+
+    /** 批 9：从只读卷/系统分区复制到用户存储。cp -a 保留来源卷 root 属主，落到
+     *  共享存储后应用自身不可读；此命令 cp -R 后按 PrepareShare 同款口径修
+     *  属主/权限/SELinux 标签，保证复制结果立即可用。 */
+    data class CopyPathsFromVolume(
+        val sources: List<String>,
+        val destinationDir: String,
+        val appUid: Int,
+    ) : RootCommand(
+        listOf("su", "-c", copyFromVolumeScript(sources, destinationDir, appUid)),
+    ) {
+        init {
+            require(sources.isNotEmpty()) { "no copy source" }
+            sources.forEach {
+                requireCleanAbsolutePath(it)
+                require(it != "/" && !it.endsWith("/")) { "invalid copy source: $it" }
+            }
+            requireCleanAbsolutePath(destinationDir)
+            requireWritableUserPath(destinationDir)
+            require(appUid > 0) { "invalid app uid" }
         }
     }
 
@@ -273,6 +304,7 @@ sealed class RootCommand(val argv: List<String>) {
 private const val USER_STORAGE_ROOT = "/storage/emulated/0"
 private const val VOLUME_MOUNT_ROOT = "/data/local/tmp/caihong-mounts"
 private val MOUNT_FS_TYPES = setOf("vfat", "ntfs", "ext4", "exfat")
+private val DEVICE_NAME_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
 
 private fun volumeMountPoint(alias: String): String = "$VOLUME_MOUNT_ROOT/$alias"
 
@@ -309,30 +341,42 @@ private fun discoverVolumesScript(aliases: List<String>): String {
         "printf '%s|%s|%s|%s\\n' \"\$a\" \"\$b\" \"\$n\" \"\$ty\"; done"
 }
 
-private fun mountVolumeScript(alias: String, fsType: String): String {
+private fun mountVolumeScript(alias: String, fsType: String, deviceName: String?): String {
     val fs = fsType.lowercase()
-    val device = "/dev/block/by-name/$alias"
+    val byName = "/dev/block/by-name/$alias"
     val mountPoint = volumeMountPoint(alias)
     // 批 8：显式 fs 优先、自动探测兜底（toybox mount -o ro）；失败诊断进 stdout
     // （RootExec.run 合并 stderr），UI 通知条可显示原因——旧口径失败静默。
     val command = when (fs) {
-        "vfat", "exfat" -> "mount -t ${shQuote(fs)} -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
-            "mount -o ro ${shQuote(device)} \"\$d\""
+        "vfat", "exfat" -> "mount -t ${shQuote(fs)} -o ro \$dev \"\$d\" 2>/dev/null || " +
+            "mount -o ro \$dev \"\$d\""
         // NTFS 内核模块优先（ntfs3 → ntfs）；ntfs-3g 是 FUSE 用户态程序，原生
         // Android 不存在，只作末位兜底。
-        "ntfs" -> "mount -t ntfs3 -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
-            "mount -t ntfs -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
-            "ntfs-3g -o ro ${shQuote(device)} \"\$d\""
-        "ext4" -> "mount -t ext4 -o ro,noload ${shQuote(device)} \"\$d\" 2>/dev/null || " +
-            "mount -t ext4 -o ro ${shQuote(device)} \"\$d\""
+        "ntfs" -> "mount -t ntfs3 -o ro \$dev \"\$d\" 2>/dev/null || " +
+            "mount -t ntfs -o ro \$dev \"\$d\" 2>/dev/null || " +
+            "ntfs-3g -o ro \$dev \"\$d\""
+        "ext4" -> "mount -t ext4 -o ro,noload \$dev \"\$d\" 2>/dev/null || " +
+            "mount -t ext4 -o ro \$dev \"\$d\""
         else -> "exit 2"
     }
+    // 批 9：by-name 符号链接不可用时回退发现期解析的直连设备路径；失败分支追加
+    // 内核 fs 支持注记与 blkid 类型——ESP 类失败下一次真机测试即可定位根因。
+    val fallback = deviceName
+        ?.takeIf { DEVICE_NAME_RE.matches(it) }
+        ?.let { "[ -b \"\$dev\" ] || dev=${shQuote("/dev/block/$it")}; " }
+        .orEmpty()
     return "d=${shQuote(mountPoint)}; " +
+        "dev=${shQuote(byName)}; " +
+        fallback +
+        "[ -b \"\$dev\" ] || { echo \"no block node for $alias\"; exit 4; }; " +
         "mkdir -p \"\$d\" || { echo \"cannot create mount point\"; exit 1; }; " +
         "umount \"\$d\" 2>/dev/null; " +
         "$command; rc=\$?; " +
         "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; " +
-        "echo \"mount failed (exit \$rc): $fs \$device\"; exit \$rc; fi; " +
+        "grep -q ${shQuote(fs)} /proc/filesystems 2>/dev/null || " +
+        "echo \"note: kernel lists no $fs support\"; " +
+        "echo \"blkid: \$(blkid -s TYPE -o value \"\$dev\" 2>/dev/null)\"; " +
+        "echo \"mount failed (exit \$rc): $fs \$dev\"; exit \$rc; fi; " +
         "grep -q \" \$d \" /proc/mounts || { " +
         "umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; " +
         "echo \"mounted but not visible in /proc/mounts\"; exit 3; }; echo OK"
@@ -370,6 +414,26 @@ private fun copyScript(sources: List<String>, destinationDir: String): String =
 
 private fun moveScript(sources: List<String>, destinationDir: String): String =
     "mv " + (sources + destinationDir).joinToString(" ") { shQuote(it) }
+
+/** 批 9：只读卷复制出卷——cp -R 不保留来源属性，随后逐项修属主/权限/SELinux
+ *  标签（root 直写共享存储的默认产物应用不可读；PrepareShare 同款修复口径）。
+ *  修复步骤尽力而为（2>/dev/null），仅 cp 退出码决定成败。 */
+private fun copyFromVolumeScript(
+    sources: List<String>,
+    destinationDir: String,
+    appUid: Int,
+): String {
+    val fixups = sources.joinToString(" ") { source ->
+        val dest = "$destinationDir/${source.substringAfterLast('/')}"
+        "d=${shQuote(dest)}; " +
+            "chown -R $appUid:$appUid \"\$d\" 2>/dev/null; " +
+            "find \"\$d\" -type d -exec chmod 755 {} + 2>/dev/null; " +
+            "find \"\$d\" -type f -exec chmod 644 {} + 2>/dev/null; " +
+            "restorecon -R \"\$d\" 2>/dev/null; "
+    }
+    return "cp -R " + (sources + destinationDir).joinToString(" ") { shQuote(it) } +
+        " || exit \$?; " + fixups + "echo OK"
+}
 
 sealed class RootResult {
     /** 退出码 0：stdout 全量。 */
