@@ -103,9 +103,12 @@ jobs:
       - name: Pick FD and wrapped img from the same build
         run: |
           tgt="${{ github.event.inputs.uefi_target }}"
-          fd=$(find work/uefi -name "Mu-caihong-diagnostic-*-${tgt}.fd" | head -1)
-          img=$(find work/uefi -name "Mu-caihong-diagnostic-*-${tgt}.img" | head -1)
-          [ -n "$fd" ] && [ -n "$img" ] || { echo "FD/img not found for $tgt" >&2; ls -R work/uefi; exit 1; }
+          # 兼容任意命名后缀（如 pe_mode 产物的 -pemode）：匹配 *-<tgt>*.fd，
+          # 再由 fd 基名推导 img，保证 fd/img 成对且同源（.sha256 边车不匹配 *.fd）。
+          fd=$(find work/uefi -name "Mu-caihong-diagnostic-*-${tgt}*.fd" | head -1)
+          [ -n "$fd" ] || { echo "FD not found for $tgt" >&2; ls -R work/uefi; exit 1; }
+          img="${fd%.fd}.img"
+          [ -f "$img" ] || { echo "wrapped img missing: $img" >&2; exit 1; }
           [ "$(stat -c %s "$fd")" = "4194304" ] || { echo "ERROR: FD not 4 MiB raw" >&2; exit 1; }
           ls -l "$fd" "$img"
           sha256sum "$fd" "$img"
