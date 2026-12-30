@@ -341,11 +341,14 @@ _Static_assert(offsetof(HID_XFER_PACKET, reportId)        == 0x0C, "HID_XFER_PAC
 /* Kernel imports from ntoskrnl.exe.
  * v1.3.0.0: contiguous-memory allocator + KeStall imports removed - the
  * bit-bang route never allocates DMA and never busy-stalls (timing goes
- * through KeDelayExecutionThread). */
+ * through KeDelayExecutionThread). v1.4.0.28: KeStallExecutionProcessor
+ * re-added ONLY for the gated-idle dense INT sampling (250 us polls); the
+ * SPI transport still never busy-stalls. */
 NTKERNELAPI PVOID    MmMapIoSpaceEx(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes, ULONG Protect);
 NTKERNELAPI VOID     MmUnmapIoSpace(PVOID BaseAddress, SIZE_T NumberOfBytes);
 
 NTKERNELAPI NTSTATUS KeDelayExecutionThread(CCHAR WaitMode, BOOLEAN Alertable, PLARGE_INTEGER Interval);
+NTKERNELAPI VOID     KeStallExecutionProcessor(ULONG MicroSeconds);
 NTKERNELAPI VOID     KeInitializeSpinLock(PKSPIN_LOCK SpinLock);
 NTKERNELAPI KIRQL    KeAcquireSpinLockRaiseToDpc(PKSPIN_LOCK SpinLock);
 NTKERNELAPI VOID     KeReleaseSpinLock(PKSPIN_LOCK SpinLock, KIRQL NewIrql);

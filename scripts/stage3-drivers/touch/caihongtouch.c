@@ -313,6 +313,20 @@
  *     not) are logged byte-for-byte ("T1 wndump"); gate/susp/EV/hold log caps
  *     raised (96/48/48/24) so a whole test session stays visible; report-queue
  *     overflow + peak counters joined the health line (qovr=/qpeak=).
+ *   - v1.4.0.28 = dense INT sampling + nodata trace. The v1427 boot proved the
+ *     whole report path clean (qovr=0/qpeak=0 - every push completed a pending
+ *     Windows IRP; the 8 dumped windows show fw reporting from the first
+ *     caught frame) yet taps and swipe starts still felt lost - the loss sits
+ *     in the gated-idle INT sampling: one 4 ms sample per iteration misses
+ *     short fw INT pulses, so touches carrying few/sparse pulses (taps, swipe
+ *     starts) stayed invisible until a dense motion-phase pulse happened to be
+ *     hit (hence "feedback starts mid-swipe, tracking perfect after"). Fix +
+ *     evidence: gated idle now samples INT every ~250 us (KeStallExecution-
+ *     Processor, re-added to wdm_arm64.h) for up to 2 ms per iteration; the
+ *     first 24 INT-high-no-contact frames are dumped byte-for-byte ("T1 int
+ *     nodata"); 6 consecutive nodata flips a 0.5 s heartbeat backoff (idle-
+ *     read crash insurance); new counters oor=/evt=/nod=/bk= in the health
+ *     line; IntDataLog cap 8->24, window-dump cap 8->12.
  */
 
 #include "wdm_arm64.h"
@@ -714,11 +728,19 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          StuckCooldown[TOUCH_MAX_FINGERS]; /* v1.4.0.26 frames to ignore a slot after a stuck-release (anti-flicker) */
     ULONG          PhantomDrop;                  /* v1.4.0.19 candidate contacts dropped before confirmation */
     ULONG          StuckReleases;                /* v1.4.0.26 fw-stuck phantom contacts force-released */
-    ULONG          WindowDumpCount;              /* v1.4.0.27 touch windows frame-dumped so far (cap 8) */
+    ULONG          WindowDumpCount;              /* v1.4.0.27 touch windows frame-dumped so far (cap 12 since v1.4.0.28) */
     ULONG          WindowDumpRemain;             /* v1.4.0.27 frames left to dump in the current window */
     BOOLEAN        LastAnyDown;                  /* v1.4.0.27 previous iteration's anyDown; the FALSE->TRUE edge arms a window dump */
     ULONG          QueueOverflow;                /* v1.4.0.27 reports dropped on queue overflow (oldest-evict) */
     ULONG          QueuePeak;                    /* v1.4.0.27 high-water mark of the report queue depth */
+    ULONG          IntNoData;                    /* v1.4.0.28 INT-high reads with no valid contact */
+    ULONG          IntNoDataLog;                 /* v1.4.0.28 nodata frame-dump log count (cap 24) */
+    ULONG          IntNoDataStreak;              /* v1.4.0.28 consecutive INT-high nodata reads */
+    BOOLEAN        IntBackoff;                   /* v1.4.0.28 heartbeat backoff: skip INT-triggered reads */
+    ULONG          IntQuietRun;                  /* v1.4.0.28 iterations inside backoff (resume at 125) */
+    ULONG          IntBackoffs;                  /* v1.4.0.28 times backoff engaged */
+    ULONG          OorDrop;                      /* v1.4.0.28 contact blocks dropped: coords out of fw range */
+    ULONG          EvtSkip;                      /* v1.4.0.28 id 1-10 blocks with evt outside 1/2 */
     ULONG          HoldRefresh;                  /* v1.4.0.19 no-move held refresh pushes (phantom suspects) */
     ULONG          HoldRefreshLog;               /* v1.4.0.19 rate-limited hold-refresh log count */
     ULONG          SuspLogCount;                 /* v1.4.0.19 first-sighting suspect log count (cap 48 since v1.4.0.27) */
@@ -727,7 +749,7 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          IntIdleLevel;     /* v1.4.0.21: majority-sampled INT idle level (0/1) */
     ULONGLONG      IntFallbackQpc;   /* v1.4.0.23: unused (fallback removed); kept for layout */
     ULONG          IntDataIters;     /* v1.4.0.21: iterations where INT showed the data level */
-    ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 8) */
+    ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 24 since v1.4.0.28) */
     ULONG          FallbackReads;    /* v1.4.0.23: fallback removed, stays 0 (forensic confirmation) */
     ULONG          FallbackLog;      /* v1.4.0.23: unused (fallback removed) */
     ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 96 since v1.4.0.27) */
@@ -2170,11 +2192,14 @@ static VOID TouchThread(PVOID Ctx) {
          * EVENT_BUF reads while the panel is untouched. */
         {
             ULONG pollMs = (E->IdleFrames >= 250u || E->FillRun >= 250u) ? 50u : 4u;
+            /* v1.4.0.28: gated idle runs dense 250us INT sampling below -
+             * skip the coarse delay so the dense window is not diluted. */
+            BOOLEAN gatedDense = (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid && !E->IntBackoff);
             if (diagIter) {
                 LogAppendStr(E, "T1 delay begin ms="); LogAppendHex(E, pollMs, 4);
-                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                LogAppendStr(E, gatedDense ? " dense\r\n" : "\r\n"); LogFlushToFile(E);
             }
-            DelayMs(pollMs);
+            if (!gatedDense) DelayMs(pollMs);
             if (diagIter) {
                 LogAppendStr(E, "T1 delay done\r\n");
                 LogFlushToFile(E);
@@ -2225,12 +2250,44 @@ static VOID TouchThread(PVOID Ctx) {
            proven working (v1422), and every fallback read is idle-read fw
            poison that piles onto the ~36-read crash threshold. Gpio162Base==
            NULL or an un-sampled idle level -> always read (old behavior). */
+        BOOLEAN readViaInt = FALSE; /* v1.4.0.28: this iteration's read was INT-triggered */
         if (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid) {
-            BOOLEAN intLevel = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
-            if (intLevel != E->IntIdleLevel) {
+            if (E->IntBackoff) {
+                /* v1.4.0.28: heartbeat-FF backoff. Six consecutive INT-high
+                 * reads with no valid contact = the fw pulsing INT on idle
+                 * heartbeats; each is an idle EVENT_BUF read that piles onto
+                 * the ~36-read crash threshold. Stop reading on INT-high;
+                 * resume dense sampling after 125 quiet iterations (~0.5 s). */
+                E->IntQuietRun++;
+                if (E->IntQuietRun >= 125u) {
+                    E->IntBackoff = FALSE;
+                    E->IntNoDataStreak = 0u;
+                    E->IntQuietRun = 0u;
+                    LogAppendStr(E, "T1 int backoff off @iter="); LogAppendHex(E, loopIter, 4);
+                    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                }
+                continue;
+            }
+            /* v1.4.0.28: dense INT sampling. One 4 ms sample per iteration
+             * misses short fw INT pulses - a tap or swipe start carries few,
+             * sparse pulses and stayed invisible until a dense motion-phase
+             * pulse happened to be hit (v1427: feedback started mid-swipe,
+             * taps often dead). Sample every ~250 us for up to 2 ms; a
+             * data-level edge falls through to the read below. The v1.4.0.21
+             * gating rationale is unchanged: idle reads still only happen on
+             * the INT data level, never on a timer. */
+            BOOLEAN intHigh = FALSE;
+            ULONG s;
+            for (s = 0u; s < 8u; s++) {
+                KeStallExecutionProcessor(250u);
+                BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
+                if (lvl != E->IntIdleLevel) { intHigh = TRUE; break; }
+            }
+            if (intHigh) {
                 /* INT shows the data level: a touch frame is pending -> read. */
+                readViaInt = TRUE;
                 E->IntDataIters++;
-                if (E->IntDataLog < 8u) {
+                if (E->IntDataLog < 24u) {
                     E->IntDataLog++;
                     LogAppendStr(E, "T1 int data #");
                     LogAppendHex(E, E->IntDataLog, 2);
@@ -2513,7 +2570,7 @@ static VOID TouchThread(PVOID Ctx) {
                 /* v1.4.0.11: validate in firmware portrait space, not the
                    landscape HID space (the old check silently dropped every
                    contact with fy > 21200 - the bottom 26% of the panel). */
-                if (fx > TOUCH_FW_MAX_X || fy > TOUCH_FW_MAX_Y) continue;
+                if (fx > TOUCH_FW_MAX_X || fy > TOUCH_FW_MAX_Y) { E->OorDrop++; continue; } /* v1.4.0.28: count silently-dropped out-of-range blocks */
                 /* High-water firmware coordinates: one rate-limited line per
                    new max, so a corner-tap session reveals the true space. */
                 if (fx > E->FwMaxX) {
@@ -2550,6 +2607,9 @@ static VOID TouchThread(PVOID Ctx) {
                 nowX[slot] = hx;
                 nowY[slot] = hy;
             }
+            else {
+                E->EvtSkip++; /* v1.4.0.28: id 1-10 block with evt outside 1/2 */
+            }
         }
 
         /* v1.4.0.24: disarm the gate ONLY on a real contact (anyDown). Idle
@@ -2569,14 +2629,43 @@ static VOID TouchThread(PVOID Ctx) {
         }
 
         /* v1.4.0.27: arm a raw-frame dump on EVERY new contact window, gated or
-         * not (the gate-off block above only fires while gated). 8 windows x 40
+         * not (the gate-off block above only fires while gated). 12 windows x 40
          * frames keeps the log lean while covering a whole test session. */
-        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 8u) {
+        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 12u) {
             E->WindowDumpCount++;
             E->WindowDumpRemain = 40u;
             LogAppendStr(E, "T1 wndump arm #"); LogAppendHex(E, E->WindowDumpCount, 2);
             LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4);
             LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
+
+        /* v1.4.0.28: INT-high-but-no-contact trace. Dense sampling caught an
+         * INT pulse but the frame carries no valid contact (idle heartbeat /
+         * settling scan). Log the first 24 such frames byte-for-byte; six
+         * consecutive flips on the backoff so idle-read accumulation cannot
+         * crash the fw. The streak resets on any real contact. */
+        if (readViaInt && !anyDown) {
+            E->IntNoData++;
+            E->IntNoDataStreak++;
+            if (E->IntNoDataStreak >= 6u && !E->IntBackoff) {
+                E->IntBackoff = TRUE;
+                E->IntQuietRun = 0u;
+                E->IntBackoffs++;
+                LogAppendTime(E);
+                LogAppendStr(E, " T1 int backoff on (streak) @iter="); LogAppendHex(E, loopIter, 4);
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            }
+            if (E->IntNoDataLog < 24u) {
+                E->IntNoDataLog++;
+                LogAppendTime(E);
+                LogAppendStr(E, " T1 int nodata #"); LogAppendHex(E, E->IntNoDataLog, 2);
+                LogAppendStr(E, " it="); LogAppendHex(E, loopIter, 4);
+                LogAppendStr(E, ":");
+                for (ULONG k = 1u; k <= 24u; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
+                LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+            }
+        } else if (anyDown) {
+            E->IntNoDataStreak = 0u;
         }
 
         /* Build Hybrid-Mode list: currently down + just released.
@@ -2908,6 +2997,10 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, " stuck="); LogAppendHex(E, E->StuckReleases, 4);
             LogAppendStr(E, " qovr="); LogAppendHex(E, E->QueueOverflow, 4);
             LogAppendStr(E, " qpeak="); LogAppendHex(E, E->QueuePeak, 4);
+            LogAppendStr(E, " nod="); LogAppendHex(E, E->IntNoData, 4);
+            LogAppendStr(E, " bk="); LogAppendHex(E, E->IntBackoffs, 2);
+            LogAppendStr(E, " oor="); LogAppendHex(E, E->OorDrop, 4);
+            LogAppendStr(E, " evt="); LogAppendHex(E, E->EvtSkip, 4);
 #if TOUCH_T1_PEN
             LogAppendStr(E, " pen="); LogAppendHex(E, E->PenFrames, 4);
             LogAppendStr(E, "/"); LogAppendHex(E, E->PenSamples, 4);
@@ -3045,7 +3138,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.27 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.28 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
