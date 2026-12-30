@@ -1,0 +1,165 @@
+# pe-usbphy-live.ps1 - run from the ESP by the WinPE boot stub (pe-usbphy-boot.cmd).
+#
+# Mirror of pe-touch-live.ps1 for caihongusbphy: each boot installs the small
+# package in this directory, restarts the borrowed QCOM0750 PnP node (so the
+# freshly imported driver runs DriverEntry in the current PE session), and
+# snapshots the driver log back to the same FAT directory.  Only the ~10 KB
+# package changes between iterations - no 967 MB WIM rebuild.
+#
+# NOTE: caihongusbphy logs to \SystemRoot\caihongusbphy.log (PE ramdisk).  The
+# read-only probe is low-bugcheck-risk, so the ramdisk log is snapshotted to the
+# ESP after the run.  (For the write-sequence phase we will add touch-style
+# LogPath-registry ESP-native logging so a crash cannot lose the log.)
+
+param([string]$Root = $PSScriptRoot)
+
+$ErrorActionPreference = 'Continue'
+$RunLog = Join-Path $Root 'run-usbphy.txt'
+$Inf = Join-Path $Root 'caihongusbphy.inf'
+$Sys = Join-Path $Root 'caihongusbphy.sys'
+$Cat = Join-Path $Root 'caihongusbphy.cat'
+$Cer = Join-Path $Root 'caihongusbphy-test.cer'
+$DriverLog = Join-Path $env:SystemRoot 'caihongusbphy.log'
+$SetupApiLog = Join-Path $env:SystemRoot 'INF\setupapi.dev.log'
+
+function Add-Log([string]$Message) {
+    Write-Host $Message
+    # WinPE PowerShell cannot resolve [System.IO.File]::Open overloads (proven on
+    # the touch harness); AppendAllText works, Add-Content is the last-resort fallback.
+    try { [System.IO.File]::AppendAllText($RunLog, $Message + "`r`n") }
+    catch { try { Add-Content -LiteralPath $RunLog -Value $Message -ErrorAction Stop } catch {} }
+}
+
+function Get-Sha256([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return 'missing' }
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $stream = [System.IO.File]::OpenRead($Path)
+        try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
+        finally { $sha.Dispose(); $stream.Dispose() }
+    } catch { return 'hash-error' }
+}
+
+function Invoke-Capture {
+    param([Parameter(Mandatory = $true)][string]$Exe, [string]$Arguments = '', [int]$TimeoutMs = 30000)
+    $stdout = ''; $stderr = ''; $rc = 127; $p = $null
+    try {
+        # WinPE PowerShell can leave Start-Process -PassThru ExitCode null; drive the
+        # .NET Process object directly so numeric exit codes are reliable.
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $Exe; $psi.Arguments = $Arguments
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $p = New-Object System.Diagnostics.Process; $p.StartInfo = $psi
+        if (-not $p.Start()) { throw "process did not start: $Exe" }
+        $outTask = $p.StandardOutput.ReadToEndAsync(); $errTask = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit($TimeoutMs)) { try { $p.Kill() } catch {}; try { [void]$p.WaitForExit(5000) } catch {}; $rc = 124 }
+        else { $p.Refresh(); $rc = [int]$p.ExitCode }
+        try { $stdout = $outTask.GetAwaiter().GetResult() } catch {}
+        try { $stderr = $errTask.GetAwaiter().GetResult() } catch {}
+    } catch { $rc = 127; $stderr = $_.ToString() }
+    $parts = @(); if ($stdout) { $parts += @($stdout) }; if ($stderr) { $parts += @($stderr) }
+    return [pscustomobject]@{ ExitCode = $rc; Output = (($parts | ForEach-Object { "$_" }) -join "`r`n").Trim() }
+}
+
+function Report-Capture([string]$Label, $Result) {
+    Add-Log ("[{0}] exit={1}" -f $Label, $Result.ExitCode)
+    if ($Result.Output) { foreach ($line in ($Result.Output -split "`r?`n")) { if ($line.Trim().Length -gt 0) { Add-Log ("  " + $line.TrimEnd()) } } }
+}
+
+# Fresh run log (WriteAllText is the only proven truncation API on this PE).
+try { [System.IO.File]::WriteAllText($RunLog, "") } catch {}
+
+$Started = Get-Date
+Add-Log ("=== caihongusbphy ESP live package {0} ===" -f ($Started.ToString('yyyy-MM-dd HH:mm:ss')))
+Add-Log ("root={0} systemRoot={1}" -f $Root, $env:SystemRoot)
+
+# Preserve any probe log produced by a driver already baked into this WIM.
+if (Test-Path -LiteralPath $DriverLog) {
+    try { Copy-Item -LiteralPath $DriverLog (Join-Path $Root 'driver-log-embedded.txt') -Force; Add-Log 'saved pre-existing driver log as driver-log-embedded.txt' }
+    catch { Add-Log ("could not snapshot pre-existing driver log: {0}" -f $_.Exception.Message) }
+}
+
+$missing = @($Inf, $Sys, $Cat, $Cer) | Where-Object { -not (Test-Path -LiteralPath $_) }
+if ($missing.Count -gt 0) { Add-Log ("ABORT missing package files: {0}" -f (($missing | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')); exit 2 }
+
+Add-Log ("package sha256 sys={0}" -f (Get-Sha256 $Sys))
+Add-Log ("package sha256 inf={0} cat={1} cer={2}" -f (Get-Sha256 $Inf), (Get-Sha256 $Cat), (Get-Sha256 $Cer))
+
+# testsigning must be on for the throwaway CI cert to load.
+$bcd = Invoke-Capture 'bcdedit.exe' '/enum {current}'
+Report-Capture 'bcdedit current' $bcd
+if ($bcd.Output -notmatch 'testsigning\s+Yes') { Add-Log 'WARNING PE loader does not report testsigning Yes; test-signed package may not load' }
+
+# Trust the ephemeral CI certificate in the RAM registry.
+Report-Capture 'cert Root' (Invoke-Capture 'certutil.exe' ('-addstore -f Root "{0}"' -f $Cer))
+Report-Capture 'cert TrustedPublisher' (Invoke-Capture 'certutil.exe' ('-addstore -f TrustedPublisher "{0}"' -f $Cer))
+
+# Locate the borrowed GPU node we bind (ACPI\QCOM0750).  Needed to restart it
+# after installing so the fresh driver runs DriverEntry in this session.
+$InstanceId = $null
+try {
+    $d = Get-PnpDevice -ErrorAction Stop | Where-Object { $_.InstanceId -like 'ACPI\QCOM0750*' } | Select-Object -First 1
+    if ($d) { $InstanceId = $d.InstanceId }
+} catch {}
+if (-not $InstanceId) {
+    $enum = Invoke-Capture 'pnputil.exe' '/enum-devices' 45000
+    foreach ($line in ($enum.Output -split "`r?`n")) {
+        if ($line -match 'ACPI\\QCOM0750\\[0-9A-Za-z]+') { $InstanceId = $Matches[0]; break }
+    }
+}
+Add-Log ("QCOM0750 instance id: {0}" -f $(if ($InstanceId) { $InstanceId } else { 'NOT FOUND' }))
+
+# Purge any stale caihongusbphy package/service from a previous iteration.
+Add-Log 'stage: purge stale package + service'
+$oldInfs = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'INF') -Filter 'oem*.inf' -ErrorAction SilentlyContinue |
+    Where-Object { try { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction Stop) -match 'caihongusbphy' } catch { $false } })
+foreach ($old in $oldInfs) {
+    Add-Log ("purging DriverStore package {0}" -f $old.Name)
+    Report-Capture ("delete-driver " + $old.Name) (Invoke-Capture 'pnputil.exe' ('/delete-driver "{0}" /uninstall' -f $old.Name) 45000)
+}
+Report-Capture 'sc delete old' (Invoke-Capture 'sc.exe' 'delete caihongusbphy')
+$OldSys = Join-Path $env:SystemRoot 'System32\drivers\caihongusbphy.sys'
+if (Test-Path -LiteralPath $OldSys) { Remove-Item -LiteralPath $OldSys -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 500
+
+# Snapshot setupapi before install (crash evidence).
+if (Test-Path -LiteralPath $SetupApiLog) { try { Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi-pre-install.log') -Force } catch {} }
+
+# Install the package.
+Add-Log 'stage: install package'
+Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
+Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
+Start-Sleep -Seconds 2
+
+# Restart the borrowed node so the fresh driver runs DriverEntry now.
+if ($InstanceId) {
+    Add-Log ("stage: restart {0}" -f $InstanceId)
+    $dis = Invoke-Capture 'pnputil.exe' ('/disable-device /instanceid "{0}"' -f $InstanceId) 30000
+    Report-Capture 'pnputil disable-device' $dis
+    Start-Sleep -Milliseconds 800
+    $en = Invoke-Capture 'pnputil.exe' ('/enable-device /instanceid "{0}"' -f $InstanceId) 30000
+    Report-Capture 'pnputil enable-device' $en
+    if ($en.ExitCode -ne 0) { Report-Capture 'pnputil restart-device fallback' (Invoke-Capture 'pnputil.exe' ('/restart-device "{0}"' -f $InstanceId) 30000) }
+} else {
+    Add-Log 'QCOM0750 instance not found; relying on /install to bind+load (no restart)'
+}
+Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
+Start-Sleep -Seconds 3
+
+# Snapshot the driver log + setupapi back to the ESP (FAT survives the session).
+Start-Sleep -Seconds 2
+if (Test-Path -LiteralPath $DriverLog) {
+    try { Copy-Item -LiteralPath $DriverLog (Join-Path $Root ('driver-log-' + (Get-Date -Format 'HHmmss') + '.txt')) -Force; Add-Log 'driver log snapshotted to ESP' }
+    catch { Add-Log ("driver log snapshot failed: {0}" -f $_.Exception.Message) }
+} else {
+    Add-Log 'no \SystemRoot\caihongusbphy.log yet (driver may not have loaded)'
+}
+if (Test-Path -LiteralPath $SetupApiLog) { try { Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi.dev.log') -Force } catch {} }
+
+Report-Capture 'sc qc' (Invoke-Capture 'sc.exe' 'qc caihongusbphy')
+Report-Capture 'sc query' (Invoke-Capture 'sc.exe' 'query caihongusbphy')
+Report-Capture 'driver package state' (Invoke-Capture 'pnputil.exe' '/enum-drivers' 45000)
+
+Add-Log ("=== live package pass complete in {0:N1}s ===" -f ((Get-Date) - $Started).TotalSeconds)
+exit 0

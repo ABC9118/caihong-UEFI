@@ -81,7 +81,7 @@ jobs:
         run: |
           & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-touch-test' `
             -SignFiles 'caihongusbphy.sys' -Inf 'caihongusbphy.inf' `
-            -ExtraCopy 'install-usbphy.ps1'
+            -ExtraCopy 'install-usbphy.ps1,pe-usbphy-live.ps1,pe-usbphy-boot.cmd'
 
       - name: Build caihongkeys (read-only SPMI key driver, ARM64)
         shell: cmd
