@@ -178,6 +178,24 @@
  *     newest 48K behind a marker) and each flush truncates the ESP file, so
  *     the death tail is never lost again (v1.4.0.15 hit the cap and dropped
  *     everything after it).
+ *   - v1.4.0.17 = staged crash cure + crash forensics. The v1.4.0.16 boot
+ *     showed the HUAXING fw dying on a ~15-30 s cadence and living again
+ *     after each full reflash - yet the flashed image is byte-identical to
+ *     the one Android runs from /odm/firmware/tp/23926 (md5 51e12b9b...),
+ *     so the fw is not intrinsically broken; the PE-side interaction is.
+ *     Two external fixes were mined for this build: (1) TB373FU (Lenovo,
+ *     same NT36532, same intermittent-dead signature) proved host cmd
+ *     0x23 0x00 (ReK / force recalibration) restores touch from the bad
+ *     state instantly, 2/2 reproduced, no reflash; (2) the OPLUS SM8650
+ *     NT36532_noflash driver (same fw family, same 0x53/0x51 host-cmd
+ *     dialect) cures the fw CRC reboot loop via swrst_sif 0xAA x2 +
+ *     crc_err_flag 0x1FB535 clear + phase-III->II exit (0x1F035/0x3F035).
+ *     The fd/fe crash path is now staged: snapshot the fw's self-reported
+ *     state (reset-complete/handshake/fwinfo/crc-flag/phase registers),
+ *     try ReK first (24-frame probe; >=3 clean frames = cured, no reflash),
+ *     and only escalate to the OPLUS crc cure + full reflash when the probe
+ *     expires. Recovery cooldown cut 500 -> 100 frames; starvation trip
+ *     128 -> 64 fd frames per 256-window (real==0 guard unchanged).
  */
 
 #include "wdm_arm64.h"
@@ -237,6 +255,10 @@
 #define NVT_ACI_ERROR_ADDR        0x1FB605u
 #define NVT_CMD_CHARGE_AC         0x53u /* EVENT_MAP_HOST_CMD <- 0x53: charge-noise immunity ON (AC) */
 #define NVT_CMD_CHARGE_DC         0x51u /* EVENT_MAP_HOST_CMD <- 0x51: immunity OFF (DC) */
+#define NVT_CRC_ERR_FLAG_ADDR     0x1FB535u /* v1.4.0.17 OPLUS: CRC error / reboot-loop flag (0x1F map) */
+#define NVT_PHASE_ADDR_MAP1F      0x1F035u  /* v1.4.0.17 OPLUS: phase-III exit register (0x1F map) */
+#define NVT_PHASE_ADDR_MAP3F      0x3F035u  /* v1.4.0.17 OPLUS: phase-III exit register (old 0x3F map) */
+#define NVT_CMD_REK               0x23u     /* v1.4.0.17 TB373FU: ReK / force-recalibration host cmd */
 
 /* R3 patch-9 write-path gate (charge host commands + ACI error clear).
  * Default 0: the read-path noise alignment (WDT/ESD consecutive-frame
@@ -551,6 +573,9 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          StarveFill;     /* v1.4.0.16 0xFF fill frames in the open window */
     ULONG          StarveWindows;  /* v1.4.0.16 completed 256-frame windows */
     ULONG          StarveReflashes; /* v1.4.0.16 starvation-triggered reflashes */
+    ULONG          RekProbe;       /* v1.4.0.17 armed ReK-probe countdown (frames) */
+    ULONG          RekClean;       /* v1.4.0.17 non-fd/fe frames seen during the probe */
+    ULONG          RekTries;       /* v1.4.0.17 ReK probe attempts */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1657,6 +1682,103 @@ static BOOLEAN VerifyPointChecksum(const UCHAR *pt) {
     return (sum == pt[POINT_CHECKSUM_LEN]);
 }
 
+/* v1.4.0.17: unconditional 2-byte host-command form {cmd, 0x00} at
+ * EVENT_MAP_HOST_CMD + fw-clear readback poll. Same shape as the gated
+ * NvtHostCmd2WithRb (TOUCH_T1_NOISE=0 keeps that one out of the build);
+ * the OPLUS SM8650 NT36532_noflash driver sends its whole command dialect
+ * (0x53/0x51/0x7D/0x7E/0x7F+) through exactly this channel. */
+static BOOLEAN NvtSendHostCmd2(PTOUCH_DEV_EXT E, UCHAR cmd) {
+    UCHAR buf[3];
+    ULONG i;
+    if (!NvtSetPage(E, NVT_HOST_CMD_ADDR)) return FALSE;
+    buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+    buf[1] = cmd;
+    buf[2] = 0x00u;
+    if (!NvtSpiWrite(E, buf, 3u)) return FALSE;
+    for (i = 0; i < 20u; i++) {
+        memset(buf, 0, sizeof(buf));
+        buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+        if (NvtSpiRead(E, buf, 2u) && buf[1] == 0x00u) return TRUE; /* fw consumed + cleared */
+        DelayMs(1);
+    }
+    return FALSE;
+}
+
+/* Read one register through the page scheme and log "tag=0xvv". Read-only;
+ * used for crash-state forensics. */
+static VOID NvtSnapReg(PTOUCH_DEV_EXT E, PCSTR tag, ULONG addr) {
+    UCHAR buf[4];
+    memset(buf, 0, sizeof(buf));
+    buf[0] = (UCHAR)(addr & 0x7Fu);
+    NvtSetPage(E, addr);
+    if (NvtSpiRead(E, buf, 2u)) {
+        LogAppendStr(E, " "); LogAppendStr(E, tag); LogAppendStr(E, "=0x");
+        LogAppendHex(E, buf[1], 2);
+    } else {
+        LogAppendStr(E, " "); LogAppendStr(E, tag); LogAppendStr(E, "=--");
+    }
+}
+
+/* Crash-state snapshot: the fw's own view of itself at the moment the fd/fe
+ * spew starts. rst = RESET_COMPLETE (0xA0 init / 0xA1 ReK / 0xA2 ReK done /
+ * 0xAF normal-run per the vendor reset-state enum), hs = HANDSHAKING pipe
+ * byte, fw = FWINFO, crc = OPLUS crc_err_flag, ph1f/ph3f = OPLUS phase
+ * registers (0xA5 = IC in phase III, the CRC reboot loop). */
+static VOID NvtCrashSnapshot(PTOUCH_DEV_EXT E, ULONG iter) {
+    LogAppendStr(E, "T1 snap @iter="); LogAppendHex(E, iter, 4);
+    NvtSnapReg(E, "rst", NVT_EVENT_BUF_ADDR + 0x60u);
+    NvtSnapReg(E, "hs",  NVT_EVENT_BUF_ADDR + 0x51u);
+    NvtSnapReg(E, "fw",  NVT_EVENT_BUF_ADDR + 0x78u);
+    NvtSnapReg(E, "crc", NVT_CRC_ERR_FLAG_ADDR);
+    NvtSnapReg(E, "ph1f", NVT_PHASE_ADDR_MAP1F);
+    NvtSnapReg(E, "ph3f", NVT_PHASE_ADDR_MAP3F);
+    LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
+}
+
+/* OPLUS nvt_stop_crc_reboot + nvt_esd_reverse_phase port: double swrst_sif
+ * 0xAA, clear the crc_err_flag, and force the IC out of phase III (write 0x00
+ * to the phase register when it reads 0xA5). Only ever called on the crash
+ * path, when the fw is already spewing fd/fe. */
+static VOID NvtCrcLoopCure(PTOUCH_DEV_EXT E, ULONG iter) {
+    UCHAR buf[4];
+    ULONG i;
+    LogAppendStr(E, "T1 crc-cure @iter="); LogAppendHex(E, iter, 4);
+    NvtWriteAddr(E, NVT_SWRST_SIF_ADDR, 0xAAu);
+    NvtWriteAddr(E, NVT_SWRST_SIF_ADDR, 0xAAu);
+    DelayMs(1);
+    NvtSetPage(E, NVT_CRC_ERR_FLAG_ADDR);
+    memset(buf, 0, sizeof(buf));
+    buf[0] = (UCHAR)(NVT_CRC_ERR_FLAG_ADDR & 0x7Fu);
+    buf[1] = 0xA5u;
+    (VOID)NvtSpiWrite(E, buf, 2u);
+    memset(buf, 0, sizeof(buf));
+    buf[0] = (UCHAR)(NVT_CRC_ERR_FLAG_ADDR & 0x7Fu);
+    if (NvtSpiRead(E, buf, 2u) && buf[1] == 0xA5u) {
+        LogAppendStr(E, " crcflag=stuck");
+        for (i = 0; i < 2u; i++) {
+            ULONG paddr = (i == 0u) ? NVT_PHASE_ADDR_MAP1F : NVT_PHASE_ADDR_MAP3F;
+            memset(buf, 0, sizeof(buf));
+            buf[0] = (UCHAR)(paddr & 0x7Fu);
+            NvtSetPage(E, paddr);
+            if (NvtSpiRead(E, buf, 2u) && buf[1] == 0xA5u) {
+                buf[1] = 0x00u;
+                (VOID)NvtSpiWrite(E, buf, 2u);
+                memset(buf, 0, sizeof(buf));
+                buf[0] = (UCHAR)(paddr & 0x7Fu);
+                if (NvtSpiRead(E, buf, 2u)) {
+                    LogAppendStr(E, " ph"); LogAppendHex(E, (i == 0u) ? 1u : 3u, 1);
+                    LogAppendStr(E, "->0x"); LogAppendHex(E, buf[1], 2);
+                }
+            }
+        }
+    } else {
+        LogAppendStr(E, " crcflag=clr");
+    }
+    LogAppendStr(E, "\r\n");
+    LogFlushToFile(E);
+}
+
 /* v1.4.0.16 starvation rescue: classify every polled frame into a 256-frame
  * window; fd >= 50% with zero real frames = the fw spews placeholders with no
  * contact data. The v1.4.0.15 boot showed such a [FD x10][fill x1] cadence
@@ -1664,7 +1786,9 @@ static BOOLEAN VerifyPointChecksum(const UCHAR *pt) {
  * touch locked dead with no rescue ever firing again. Reflash with the same
  * cure + cooldown + post-reflash probe as the x11 path. */
 #define STARVE_WIN     256u
-#define STARVE_FD_TRIP 128u
+#define STARVE_FD_TRIP 64u /* v1.4.0.17: was 128 (50%); the v1.4.0.16 boot showed
+                           * crash windows sitting below the trip while touch was
+                           * already dead; the real==0 guard still applies */
 
 static VOID StarveNote(PTOUCH_DEV_EXT E, UCHAR cls, ULONG iter) {
     if (cls == 1u) E->StarveFd++;
@@ -1687,7 +1811,7 @@ static VOID StarveNote(PTOUCH_DEV_EXT E, UCHAR cls, ULONG iter) {
         } else {
             LogAppendStr(E, " FAIL\r\n");
         }
-        E->FdFeCooldown = 500u;
+        E->FdFeCooldown = 100u; /* v1.4.0.17: was 500 (~25 s blind after each cure) */
         E->PostReflashProbe = 1u;
     } else {
         LogAppendStr(E, "\r\n");
@@ -1716,7 +1840,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.16 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.17 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1938,6 +2062,22 @@ static VOID TouchThread(PVOID Ctx) {
                           : ((pt[1] == 0xFFu) ? 3u : 2u);
                 StarveNote(E, cls, loopIter);
             }
+            /* v1.4.0.17: ReK probe verdict - >=3 clean (non-fd/fe) frames
+               inside the armed 24-frame window = the fw took the 0x23
+               recalibration and resumed reporting. The locked
+               [FD x10][fill x1] cadence yields at most 2 clean frames per
+               window, so it cannot fake a cure. */
+            if (E->RekProbe > 0u && pt[1] != 0xFDu && pt[1] != 0xFEu) {
+                E->RekClean++;
+                if (E->RekClean >= 3u) {
+                    E->RekProbe = 0u;
+                    E->FdFeCooldown = 100u;
+                    LogAppendStr(E, "T1 REK CURE ok clean="); LogAppendHex(E, E->RekClean, 2);
+                    LogAppendStr(E, " pt1="); LogAppendHex(E, pt[1], 2);
+                    LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4);
+                    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                }
+            }
         }
 
         if (E->PostReflashProbe) {
@@ -1995,21 +2135,41 @@ static VOID TouchThread(PVOID Ctx) {
                 for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
                 LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
-            if (E->WdtFdFeRun > 10u) {
-                E->WdtFdFeRun = 0;
-                if (E->FdFeCooldown == 0u) {
+            /* v1.4.0.17: staged cure. Stage 1 (below) snapshots the crash
+               state and arms the ReK probe; stage 2 = probe expired ->
+               OPLUS crc-loop cure + the proven full reflash. The old
+               immediate-reflash behavior is preserved as the escalation. */
+            if (E->RekProbe > 0u) {
+                E->RekProbe--;
+                if (E->RekProbe == 0u) {
+                    LogAppendStr(E, "T1 REK probe expired, escalating\r\n");
+                    LogFlushToFile(E);
+                    NvtCrcLoopCure(E, loopIter);
                     E->FdFeReflashes++;
-                    LogAppendStr(E, "T1 fdfe crash x11, reflash #"); LogAppendHex(E, E->FdFeReflashes, 2);
+                    LogAppendStr(E, "T1 fdfe crash escalate reflash #"); LogAppendHex(E, E->FdFeReflashes, 2);
                     LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
-                    TLOG("NT36532 fd/fe crash x11, reflashing\n");
+                    TLOG("NT36532 fd/fe crash: ReK failed, crc cure + reflash\n");
                     if (NvtBootAndFlash(E)) {
                         LogAppendStr(E, "T1 fdfe reflash ok\r\n");
                     } else {
                         LogAppendStr(E, "T1 fdfe reflash FAIL\r\n");
                     }
                     LogFlushToFile(E);
-                    E->FdFeCooldown = 500u;
+                    E->FdFeCooldown = 100u;
                     E->PostReflashProbe = 1u;
+                }
+                continue;
+            }
+            if (E->WdtFdFeRun > 10u) {
+                E->WdtFdFeRun = 0;
+                if (E->FdFeCooldown == 0u) {
+                    E->RekTries++;
+                    NvtCrashSnapshot(E, loopIter);
+                    LogAppendStr(E, "T1 REK probe #"); LogAppendHex(E, E->RekTries, 2);
+                    LogAppendStr(E, " cmd=23 rb="); LogAppendHex(E, NvtSendHostCmd2(E, NVT_CMD_REK) ? 1u : 0u, 1);
+                    LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    E->RekClean = 0u;
+                    E->RekProbe = 24u;
                 }
             }
             continue;
@@ -2515,7 +2675,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.16 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.17 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
