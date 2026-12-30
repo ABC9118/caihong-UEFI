@@ -11,8 +11,8 @@ on:
         description: '构建目标：DEBUG（默认，启用帧内日志通道 FrameBufferSerialPortLib）或 RELEASE'
         required: false
         default: 'DEBUG'
-      pe_mode:
-        description: 'PE 模式诊断 FD（#157）：翻 PcdChPeModeTest=TRUE，高段内存 Conv——PE ramdisk >4GB 连续块可落（#135 死结根治）；仅 fastboot boot RAM 零写入测试用，禁止刷 uefi 分区'
+      hide_high_mem:
+        description: '隐藏高段：翻 PcdChPeModeTest 保持高段 Reserv（临时进 Windows 用）；默认关闭=高段内存图 Conv（给 Windows 适配高段内存的目标形态）'
         required: false
         type: boolean
         default: false
@@ -45,8 +45,8 @@ jobs:
           sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/local/bin/llvm-objcopy
           clang --version | head -1
 
-      - name: Flip PcdChPeModeTest for PE-mode diagnostic FD (#135 ramdisk deadlock route)
-        if: ${{ github.event.inputs.pe_mode == 'true' }}
+      - name: Set high-memory map Conv by default (hide_high_mem keeps Reserv)
+        if: ${{ github.event.inputs.hide_high_mem != 'true' }}
         run: |
           dsc="uefi/caihongPkg/caihong.dsc"
           echo "BEFORE: $(grep -n 'PcdChPeModeTest' "$dsc")"
@@ -61,9 +61,9 @@ jobs:
           sha="${GITHUB_SHA::7}"
           tgt="${{ github.event.inputs.target }}"
           [ -z "$tgt" ] && tgt="RELEASE"
-          pemode="${{ github.event.inputs.pe_mode }}"
+          hidehigh="${{ github.event.inputs.hide_high_mem }}"
           sfx=""
-          if [ "$pemode" = "true" ]; then sfx="-pemode"; fi
+          if [ "$hidehigh" = "true" ]; then sfx="-hidehigh"; fi
           work="$RUNNER_TEMP/work/uefi"
           # BootShim + mkbootimg v4 包装产物（fastboot boot RAM 零写入启动用）
           cp "$work/Mu-caihong-0.img" "Mu-caihong-diagnostic-$sha-$tgt$sfx.img"
@@ -93,7 +93,6 @@ jobs:
             echo ""
             echo "- 从未在真机构建/启动/刷写；所有值带证据状态标注（见 uefi/caihongPkg/README.md）。"
             echo "- 用法：`fastboot boot Mu-caihong-diagnostic-<sha>-<target>.img`（BootShim+mkbootimg v4 包装，RAM 零写入；本机 ABL 只接受 v4 头，raw FD 自动包装会被退回）。"
-            echo "- PE 模式（pe_mode=true 产物名带 -pemode）：高段内存 Conv（#135 ramdisk 死结根治）；仅 fastboot boot RAM 测试，禁止刷 uefi 分区。"
             echo "- 禁止刷入任何分区（fastboot flash 属阶段 2，需单独授权，docs/archive/stage1c-uefi-diagnostic-plan.md §4）。"
             echo "- v1 缺口：面板初始化、USB/XHCI、UFS、串口、触摸等链路依赖厂商二进制驱动，本镜像故意不含。"
             echo "- 诊断驱动 CaiHongDiag（depex=TRUE，FV 末尾）开机自动运行：GOP/帧缓冲自检、"
@@ -106,7 +105,7 @@ jobs:
       - name: Upload diagnostic FD artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Mu-caihong-diagnostic-${{ github.sha }}-${{ github.event.inputs.target }}${{ github.event.inputs.pe_mode == 'true' && '-pemode' || '' }}
+          name: Mu-caihong-diagnostic-${{ github.sha }}-${{ github.event.inputs.target }}${{ github.event.inputs.hide_high_mem == 'true' && '-hidehigh' || '' }}
           if-no-files-found: error
           path: |
             Mu-caihong-diagnostic-*.img
