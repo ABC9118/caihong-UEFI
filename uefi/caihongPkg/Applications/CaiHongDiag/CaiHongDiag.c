@@ -68,7 +68,13 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.4-stage3-iter3.53-writeadj"
+//
+// U1 PHY 回放表（rm9 同 SoC 实证轨迹逐字提取；出处与 DT 对账记录在
+// UsbReplayTables.h 头注释）。依赖 Uefi.h 的 UINT32，置于系统 include 之后。
+//
+#include "UsbReplayTables.h"
+
+#define DIAG_VERSION  "3.5-stage3-iter3.54-u1replay"
 
 //
 // 导出区（证据 dt-live）：
@@ -343,6 +349,24 @@ LogHex64 (IN UINT64 Value)
   Buf[18] = '\n';
   Buf[19] = '\0';
   LogWrite(Buf, 19);
+}
+
+//
+// 32 位十六进制、不带换行（[6x] 回放逐写日志行拼接用；LogHex32 自带换行）。
+//
+STATIC
+VOID
+LogHex32N (IN UINT32 Value)
+{
+  CHAR8       Buf[10];
+  CONST CHAR8 Hex[] = "0123456789ABCDEF";
+  UINTN       i;
+  Buf[0] = '0';
+  Buf[1] = 'x';
+  for (i = 0; i < 8; i++) {
+    Buf[2 + i] = (CHAR8)Hex[(Value >> ((7 - i) * 4)) & 0xF];
+  }
+  LogWrite(Buf, 10);
 }
 
 //
@@ -1850,6 +1874,238 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   }
   Line(L"\n");
 
+  // ---------- 6x. U1 PHY REPLAY（data-path-only 写序列，用户值守） ----------
+  //   回放 = 安卓开机 PHY 初始化序列（rm9 同 SoC 实证轨迹，UsbReplayTables.h
+  //   逐字提取）：eUSB2 28 对 + QMP 176 对（中段 165 对 = 本机 DT
+  //   qcom,qmp-phy-init-seq 逐字，2026-12-30 对账全等）+ QSCRATCH HS_PHY_CTRL
+  //   rm9 设备模式值 0x10100000。GCC/TCSR 时钟步骤与 BCR 复位脉冲已证实锁死
+  //   （iter3.47），全部跳过 = "data-path-only 回放"。冻结取证：每写先上屏
+  //   再写，卡死时最后一行 = 正在写的寄存器；每写后读回，不符 = DROPPED 行。
+  //   PCS_STATUS@QMP+0x1C14 = 链路锁定观测点（rm9 语义 bit0=0 ready；但序列前
+  //   默认样式 0x86868686 bit0 亦为 0，故裁决 = "较默认值改变 且 bit0=0"）。
+  {
+    UINTN  n;
+    UINTN  t;
+    UINT32 St;
+    UINT32 PrePcs;
+    UINT32 PreHs;
+    UINT32 PreSs;
+    UINT32 Rb;
+
+    Banner("USB PHY REPLAY U1 (data-path-only, GCC/TCSR skipped)");
+    Line(L"[6x] U1 PHY REPLAY: eUSB2(28)+QMP(176)+QSCRATCH; GCC/TCSR/BCR skipped (TZ-locked)\n");
+    LogAscii("[6x] U1 PHY REPLAY (data-path-only)\n");
+
+    PreHs  = Rd32 (0x0A6F8810U);
+    PreSs  = Rd32 (0x0A6F8830U);
+    PrePcs = Rd32 (0x088E9C14U);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  baseline HS_PHY_CTRL=");
+    FmtHex32(Hex, PreHs);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" SS_PHY_CTRL=");
+    FmtHex32(Hex, PreSs);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" PCS=");
+    FmtHex32(Hex, PrePcs);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+    Line(Tmp);
+    LogAscii("  baseline HS=");
+    LogHex32N(PreHs);
+    LogAscii(" SS=");
+    LogHex32N(PreSs);
+    LogAscii(" PCS=");
+    LogHex32N(PrePcs);
+    LogAscii("\n");
+
+    // E1: eUSB2 HS PHY 表（rm9 顺序，28 写，基址 0x088E3000）
+    Line(L"[6x] E1: eUSB2 table replay (28 writes)...\n");
+    LogAscii("[6x] E1 eUSB2 replay (28)\n");
+    for (n = 0; n < sizeof(mUrEusb2Replay) / sizeof(mUrEusb2Replay[0]); n++) {
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6x] E1 eUSB2 +");
+      FmtHex32(Hex, mUrEusb2Replay[n][0]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" <= ");
+      FmtHex32(Hex, mUrEusb2Replay[n][1]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  [6x] E1 eUSB2 +");
+      LogHex32N(mUrEusb2Replay[n][0]);
+      LogAscii(" <= ");
+      LogHex32N(mUrEusb2Replay[n][1]);
+      LogAscii("\n");
+      Wr32 (0x088E3000U + mUrEusb2Replay[n][0], mUrEusb2Replay[n][1]);
+      Rb = Rd32 (0x088E3000U + mUrEusb2Replay[n][0]);
+      if (Rb != mUrEusb2Replay[n][1]) {
+        Line(L"    [6x] DROPPED? readback mismatch\n");
+        LogAscii("    [6x] DROPPED? rb=");
+        LogHex32N(Rb);
+        LogAscii("\n");
+      }
+    }
+    gBS->Stall (400);
+    PageMaybe ();
+
+    // E2: QMP SS PHY 表（rm9 顺序，176 写，基址 0x088E8000；中段 165 = DT 逐字）
+    Line(L"[6x] E2: QMP table replay (176 writes)...\n");
+    LogAscii("[6x] E2 QMP replay (176)\n");
+    for (n = 0; n < sizeof(mUrQmpReplay) / sizeof(mUrQmpReplay[0]); n++) {
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6x] E2 QMP +");
+      FmtHex32(Hex, mUrQmpReplay[n][0]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" <= ");
+      FmtHex32(Hex, mUrQmpReplay[n][1]);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  [6x] E2 QMP +");
+      LogHex32N(mUrQmpReplay[n][0]);
+      LogAscii(" <= ");
+      LogHex32N(mUrQmpReplay[n][1]);
+      LogAscii("\n");
+      Wr32 (0x088E8000U + mUrQmpReplay[n][0], mUrQmpReplay[n][1]);
+      Rb = Rd32 (0x088E8000U + mUrQmpReplay[n][0]);
+      if (Rb != mUrQmpReplay[n][1]) {
+        Line(L"    [6x] DROPPED? readback mismatch\n");
+        LogAscii("    [6x] DROPPED? rb=");
+        LogHex32N(Rb);
+        LogAscii("\n");
+      }
+    }
+    PageMaybe ();
+
+    // E3: QSCRATCH HS_PHY_CTRL <- rm9 设备模式值（解码文档 §3：U1 直接可用）
+    Line(L"[6x] E3: QSCRATCH HS_PHY_CTRL <- 0x10100000 (rm9 device-mode)...\n");
+    LogAscii("[6x] E3 QSCRATCH HS_PHY_CTRL <- rm9 device-mode 0x10100000\n");
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6x] E3 HS_PHY_CTRL orig=");
+    FmtHex32(Hex, PreHs);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  writing 0x10100000...\n");
+    Line(Tmp);
+    LogAscii("  [6x] E3 HS_PHY_CTRL orig=");
+    LogHex32N(PreHs);
+    LogAscii(" writing 0x10100000\n");
+    Wr32 (0x0A6F8810U, 0x10100000U);
+    Rb = Rd32 (0x0A6F8810U);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    -> readback=");
+    FmtHex32(Hex, Rb);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+            (Rb == 0x10100000U) ? L"  WRITE-OK\n" : L"  MISMATCH?!\n");
+    Line(Tmp);
+    LogAscii("    -> readback=");
+    LogHex32N(Rb);
+    LogAscii((Rb == 0x10100000U) ? " WRITE-OK\n" : " MISMATCH?!\n");
+
+    // E4: PCS_STATUS 轮询（rm9：bit0=0 ready；30 x 20ms；早退 = 较默认值改变且 ready）
+    Line(L"[6x] E4: PCS_STATUS poll (QMP+0x1C14, 30x20ms)...\n");
+    LogAscii("[6x] E4 PCS_STATUS poll (30x20ms)\n");
+    for (t = 0; t < 30; t++) {
+      St = Rd32 (0x088E9C14U);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6x] E4 poll ");
+      FmtHex32(Hex, (UINT32)t);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" PCS=");
+      FmtHex32(Hex, St);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  [6x] E4 poll ");
+      LogHex32N((UINT32)t);
+      LogAscii(" PCS=");
+      LogHex32N(St);
+      LogAscii("\n");
+      if ((St != PrePcs) && ((St & 1U) == 0U)) {
+        break;
+      }
+      gBS->Stall (20000);
+    }
+
+    // 裁决 + 副作用汇总
+    ShotTag("U1 PHY REPLAY verdict");
+    St = Rd32 (0x088E9C14U);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  PCS final=");
+    FmtHex32(Hex, St);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" baseline=");
+    FmtHex32(Hex, PrePcs);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" bit0=");
+    FmtHex32(Hex, St & 1U);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+    Line(Tmp);
+    LogAscii("  PCS final=");
+    LogHex32N(St);
+    LogAscii(" baseline=");
+    LogHex32N(PrePcs);
+    LogAscii(" bit0=");
+    LogHex32N(St & 1U);
+    LogAscii("\n");
+    if ((St != PrePcs) && ((St & 1U) == 0U)) {
+      Line(L"  VERDICT: PCS-RESPONSIVE+READY (data-path-only replay locked SS PHY)\n");
+      LogAscii("  VERDICT: PCS-RESPONSIVE+READY\n");
+    } else if (St != PrePcs) {
+      Line(L"  VERDICT: PCS-RESPONSIVE (bit0=1 busy/other, link not settled)\n");
+      LogAscii("  VERDICT: PCS-RESPONSIVE-BUSY\n");
+    } else {
+      Line(L"  VERDICT: PCS-SILENT (no lock; clock-enable or reset-write gap suspect)\n");
+      LogAscii("  VERDICT: PCS-SILENT\n");
+    }
+
+    // 副作用检查：DWC3 应未被触碰；关键寄存器终值登记
+    {
+      UINT32 Gctl2;
+      UINT32 Dsts2;
+      UINT32 Eu54;
+      UINT32 Eu134;
+      UINT32 Hs2;
+      UINT32 Ss2;
+      Gctl2 = Rd32 (0x0A60C110U);
+      Dsts2 = Rd32 (0x0A60C70CU);
+      Eu54  = Rd32 (0x088E3054U);
+      Eu134 = Rd32 (0x088E3134U);
+      Hs2   = Rd32 (0x0A6F8810U);
+      Ss2   = Rd32 (0x0A6F8830U);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  summary DWC3 GCTL=");
+      FmtHex32(Hex, Gctl2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" DSTS=");
+      FmtHex32(Hex, Dsts2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" (side-effect check)\n");
+      Line(Tmp);
+      LogAscii("  summary DWC3 GCTL=");
+      LogHex32N(Gctl2);
+      LogAscii(" DSTS=");
+      LogHex32N(Dsts2);
+      LogAscii("\n");
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  summary eUSB2 +0x54=");
+      FmtHex32(Hex, Eu54);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" +0x134=");
+      FmtHex32(Hex, Eu134);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  summary QSCRATCH HS=");
+      FmtHex32(Hex, Hs2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" SS=");
+      FmtHex32(Hex, Ss2);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("  summary eUSB2 +0x54=");
+      LogHex32N(Eu54);
+      LogAscii(" +0x134=");
+      LogHex32N(Eu134);
+      LogAscii(" QSCRATCH HS=");
+      LogHex32N(Hs2);
+      LogAscii(" SS=");
+      LogHex32N(Ss2);
+      LogAscii("\n");
+    }
+  }
+
   // ---------- 7. 外设段 ----------
   Banner("PERIPHERAL REGISTER WINDOWS");
   Line(L"[7] PERIPHERAL REGISTER DUMPS (deferred iter3.6 - pending live decode verify)\n");
@@ -1883,7 +2139,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
   Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB flush)\n");
   Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
-  Line(L"  this driver is read-only; no register was written.\n");
+  Line(L"  [6w]/[6x] wrote USB regs (adjudication+PHY replay); RAM-only, no flash change.\n");
 
   if (mLogCursor != NULL) {
     LogAscii("END\n");
