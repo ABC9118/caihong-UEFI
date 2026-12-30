@@ -1,11 +1,8 @@
 package com.caihong.flashshell.ui.shell
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -38,6 +33,7 @@ import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.ui.Screen
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -186,35 +182,20 @@ fun UnifiedSearchDialog(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(results, key = { it.screen.name + "|" + it.title + "|" + it.detailKey }) { result ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onResult(result) }
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = result.title,
-                                        style = GlasmioTheme.typography.bodyLarge,
-                                        color = colors.content,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = result.subtitle,
-                                        style = GlasmioTheme.typography.bodySmall,
-                                        color = colors.secondaryContent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                        itemsIndexed(
+                            results,
+                            key = { _, result ->
+                                result.screen.name + "|" + result.title + "|" + result.detailKey
+                            },
+                        ) { index, result ->
+                            // 结果行换上游 GlasmioListRow（批 8：控件语言统一）。
+                            GlasmioListRow(
+                                title = result.title,
+                                subtitle = result.subtitle,
+                                onClick = { onResult(result) },
+                                showTopSeparator = index > 0,
+                            )
                         }
                     }
                 }

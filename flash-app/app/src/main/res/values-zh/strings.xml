@@ -162,6 +162,8 @@
     <string name="files_move_to_other">移动到他栏</string>
     <string name="files_moved_other">已移动 %1$d 项到他栏</string>
     <string name="files_share">分享</string>
+    <string name="files_menu_open">打开</string>
+    <string name="files_menu_multiselect">多选</string>
     <string name="files_copy">复制</string>
     <string name="files_cut">剪切</string>
     <string name="files_paste">粘贴</string>

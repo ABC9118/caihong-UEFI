@@ -25,19 +25,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
@@ -59,11 +64,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -91,6 +96,8 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSearchBar
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -282,7 +289,11 @@ private fun FilePane(
     var selectedPaths by remember(target.id, target.rootPath) {
         mutableStateOf<Set<String>>(emptySet())
     }
-    var query by remember(target.id, target.rootPath) { mutableStateOf("") }
+    // 批 8：搜索框换上游 GlasmioSearchBar（TextFieldValue 口径，光标不跳）。
+    var queryField by remember(target.id, target.rootPath) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    val query = queryField.text
     var busy by remember { mutableStateOf(false) }
     var notice by remember(target.id, target.rootPath) { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
@@ -291,6 +302,8 @@ private fun FilePane(
     var folderName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<FileEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
+    // 长按操作窗（批 8，OpenManager 范式）：非多选态长按弹玻璃对话框动作列表。
+    var contextMenuTarget by remember { mutableStateOf<FileEntry?>(null) }
 
     LaunchedEffect(path, dirTick) {
         loading = true
@@ -366,6 +379,9 @@ private fun FilePane(
             mountingAlias = null
             if (mounted is VolumeMountState.Mounted) {
                 openVolume(volume, mounted.mountPath)
+            } else if (mounted is VolumeMountState.Failed) {
+                // 批 8：失败原因进通知条（旧口径 spinner 消失即静默，看不到原因）。
+                showNotice(mounted.message, true)
             }
         }
     }
@@ -384,7 +400,7 @@ private fun FilePane(
         if (current != root) {
             path = FileBrowserMath.parentPath(current) ?: root
             selectedPaths = emptySet()
-            query = ""
+            queryField = TextFieldValue("")
         }
     }
 
@@ -400,7 +416,7 @@ private fun FilePane(
         if (entry.isDirectory) {
             path = entry.path
             selectedPaths = emptySet()
-            query = ""
+            queryField = TextFieldValue("")
         } else {
             toggleSelection(entry)
         }
@@ -620,6 +636,9 @@ private fun FilePane(
                             Text(stringResource(R.string.files_delete))
                         }
                     }
+                    TextButton(onClick = { selectedPaths = emptySet() }) {
+                        Text(stringResource(R.string.cancel))
+                    }
                 }
             }
         }
@@ -680,52 +699,23 @@ private fun FilePane(
             )
         }
         if (selectedPaths.isEmpty()) {
+            // 搜索框换上游 GlasmioSearchBar（批 8：控件语言统一，不再自绘玻璃场）。
             Row(
-                modifier = Modifier.fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.content.copy(alpha = 0.055f))
-                    .padding(horizontal = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    tint = colors.secondaryContent,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(Modifier.width(7.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = GlasmioTheme.typography.bodySmall.copy(color = colors.content),
-                    cursorBrush = SolidColor(AtlasColors.Info),
+                GlasmioSearchBar(
+                    query = queryField,
+                    onQueryChange = { queryField = it },
+                    active = true,
+                    onActiveChange = {},
+                    onClose = { queryField = TextFieldValue("") },
+                    placeholder = stringResource(R.string.files_search_hint),
+                    closeContentDescription = stringResource(R.string.search_cancel),
                     modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.files_search_hint),
-                                    style = GlasmioTheme.typography.bodySmall,
-                                    color = colors.secondaryContent,
-                                )
-                            }
-                            inner()
-                        }
-                    },
                 )
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.search_cancel),
-                            tint = colors.secondaryContent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
                 if (!readOnly) {
+                    Spacer(Modifier.width(6.dp))
                     IconButton(onClick = {
                         folderName = ""
                         createFolderOpen = true
@@ -819,7 +809,14 @@ private fun FilePane(
                             entry = entry,
                             selected = entry.path in selectedPaths,
                             onOpen = { openEntry(entry) },
-                            onToggle = { toggleSelection(entry) },
+                            // 批 8：多选态长按=勾选切换（快速多选）；非多选态长按=弹操作窗。
+                            onLongPress = {
+                                if (selectedPaths.isNotEmpty()) {
+                                    toggleSelection(entry)
+                                } else {
+                                    contextMenuTarget = entry
+                                }
+                            },
                         )
                     }
                 }
@@ -924,6 +921,105 @@ private fun FilePane(
             },
         )
     }
+
+    val menuTarget = contextMenuTarget
+    if (menuTarget != null) {
+        // 长按操作窗（批 8，OpenManager 范式）：上游玻璃对话框 + iOS 风格行；
+        // 目录才有"打开"；写入面动作仅可写 pane 显示；删除走既有确认对话框。
+        val showOpen = menuTarget.isDirectory
+        var separator = !showOpen
+        GlasmioAlertDialog(
+            onDismissRequest = { contextMenuTarget = null },
+            title = menuTarget.name,
+            content = {
+                if (showOpen) {
+                    FileMenuRow(
+                        label = stringResource(R.string.files_menu_open),
+                        icon = Icons.Default.FolderOpen,
+                        showTopSeparator = false,
+                        onClick = {
+                            contextMenuTarget = null
+                            path = menuTarget.path
+                            selectedPaths = emptySet()
+                            queryField = TextFieldValue("")
+                        },
+                    )
+                }
+                FileMenuRow(
+                    label = stringResource(R.string.files_copy_to_other),
+                    icon = Icons.Default.ContentCopy,
+                    enabled = !otherTarget.readOnly,
+                    showTopSeparator = separator,
+                    onClick = {
+                        contextMenuTarget = null
+                        val sources = listOf(menuTarget.path)
+                        runOperation(context.getString(R.string.files_copied, sources.size)) {
+                            FileBrowserRepository.copy(sources, otherTarget.rootPath)
+                        }
+                    },
+                )
+                separator = true
+                if (!readOnly) {
+                    FileMenuRow(
+                        label = stringResource(R.string.files_move_to_other),
+                        icon = Icons.Default.DriveFileMove,
+                        enabled = !otherTarget.readOnly,
+                        showTopSeparator = separator,
+                        onClick = {
+                            contextMenuTarget = null
+                            val sources = listOf(menuTarget.path)
+                            runOperation(
+                                context.getString(R.string.files_moved_other, sources.size),
+                            ) {
+                                FileBrowserRepository.move(sources, otherTarget.rootPath)
+                            }
+                        },
+                    )
+                    separator = true
+                    FileMenuRow(
+                        label = stringResource(R.string.files_rename),
+                        icon = Icons.Default.Edit,
+                        showTopSeparator = separator,
+                        onClick = {
+                            contextMenuTarget = null
+                            renameTarget = menuTarget
+                            renameText = menuTarget.name
+                        },
+                    )
+                    separator = true
+                    FileMenuRow(
+                        label = stringResource(R.string.files_delete),
+                        icon = Icons.Default.Delete,
+                        destructive = true,
+                        showTopSeparator = separator,
+                        onClick = {
+                            contextMenuTarget = null
+                            selectedPaths = setOf(menuTarget.path)
+                            deleteConfirm = true
+                        },
+                    )
+                    separator = true
+                }
+                FileMenuRow(
+                    label = stringResource(R.string.files_share),
+                    icon = Icons.Default.Share,
+                    showTopSeparator = separator,
+                    onClick = {
+                        contextMenuTarget = null
+                        shareEntry(menuTarget)
+                    },
+                )
+                FileMenuRow(
+                    label = stringResource(R.string.files_menu_multiselect),
+                    icon = Icons.Default.CheckCircle,
+                    onClick = {
+                        contextMenuTarget = null
+                        selectedPaths = setOf(menuTarget.path)
+                    },
+                )
+            },
+        )
+    }
 }
 
 /**
@@ -1009,7 +1105,7 @@ private fun FileRow(
     entry: FileEntry,
     selected: Boolean,
     onOpen: () -> Unit,
-    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val colors = LocalGlassColors.current
     val icon = when {
@@ -1022,7 +1118,7 @@ private fun FileRow(
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) AtlasColors.Info.copy(alpha = 0.13f) else Color.Transparent)
-            .combinedClickable(onClick = onOpen, onLongClick = onToggle)
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
             .padding(horizontal = 6.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1060,6 +1156,34 @@ private fun FileRow(
             )
         }
     }
+}
+
+/** 长按操作行（批 8）：GlasmioListRow 封装——图标+标签，破坏性动作红字。 */
+@Composable
+private fun FileMenuRow(
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    showTopSeparator: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    GlasmioListRow(
+        title = label,
+        titleColor = if (destructive) AtlasColors.Danger else Color.Unspecified,
+        leading = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (destructive) AtlasColors.Danger else colors.content,
+                modifier = Modifier.size(19.dp),
+            )
+        },
+        enabled = enabled,
+        onClick = onClick,
+        showTopSeparator = showTopSeparator,
+    )
 }
 
 private fun errorText(result: RootResult, context: android.content.Context): String = when (result) {

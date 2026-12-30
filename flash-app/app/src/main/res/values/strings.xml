@@ -162,6 +162,8 @@
     <string name="files_move_to_other">Move to other pane</string>
     <string name="files_moved_other">Moved %1$d to other pane</string>
     <string name="files_share">Share</string>
+    <string name="files_menu_open">Open</string>
+    <string name="files_menu_multiselect">Multi-select</string>
     <string name="files_copy">Copy</string>
     <string name="files_cut">Cut</string>
     <string name="files_paste">Paste</string>

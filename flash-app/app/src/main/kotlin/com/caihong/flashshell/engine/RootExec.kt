@@ -313,22 +313,29 @@ private fun mountVolumeScript(alias: String, fsType: String): String {
     val fs = fsType.lowercase()
     val device = "/dev/block/by-name/$alias"
     val mountPoint = volumeMountPoint(alias)
+    // 批 8：显式 fs 优先、自动探测兜底（toybox mount -o ro）；失败诊断进 stdout
+    // （RootExec.run 合并 stderr），UI 通知条可显示原因——旧口径失败静默。
     val command = when (fs) {
-        "vfat", "exfat" -> "mount -t ${shQuote(fs)} -o ro ${shQuote(device)} \"\$d\""
+        "vfat", "exfat" -> "mount -t ${shQuote(fs)} -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
+            "mount -o ro ${shQuote(device)} \"\$d\""
         // NTFS 内核模块优先（ntfs3 → ntfs）；ntfs-3g 是 FUSE 用户态程序，原生
         // Android 不存在，只作末位兜底。
         "ntfs" -> "mount -t ntfs3 -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
             "mount -t ntfs -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
             "ntfs-3g -o ro ${shQuote(device)} \"\$d\""
-        "ext4" -> "mount -t ext4 -o ro,noload ${shQuote(device)} \"\$d\""
+        "ext4" -> "mount -t ext4 -o ro,noload ${shQuote(device)} \"\$d\" 2>/dev/null || " +
+            "mount -t ext4 -o ro ${shQuote(device)} \"\$d\""
         else -> "exit 2"
     }
-    return "d=${shQuote(mountPoint)}; mkdir -p \"\$d\" || exit 1; " +
+    return "d=${shQuote(mountPoint)}; " +
+        "mkdir -p \"\$d\" || { echo \"cannot create mount point\"; exit 1; }; " +
         "umount \"\$d\" 2>/dev/null; " +
         "$command; rc=\$?; " +
-        "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; exit \$rc; fi; " +
+        "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; " +
+        "echo \"mount failed (exit \$rc): $fs \$device\"; exit \$rc; fi; " +
         "grep -q \" \$d \" /proc/mounts || { " +
-        "umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; exit 3; }; echo OK"
+        "umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; " +
+        "echo \"mounted but not visible in /proc/mounts\"; exit 3; }; echo OK"
 }
 
 private fun unmountVolumeScript(alias: String): String {

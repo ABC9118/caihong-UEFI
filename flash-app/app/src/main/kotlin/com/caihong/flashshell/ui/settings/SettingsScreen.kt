@@ -1,7 +1,6 @@
 package com.caihong.flashshell.ui.settings
 
 import android.content.Context
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,10 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
@@ -24,23 +20,18 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.MirrorSites
@@ -49,12 +40,11 @@ import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
-import io.github.neoruaa.glasmio.core.GlasmioTheme
-import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -202,42 +192,22 @@ private fun DownloadGroup(
     }
 }
 
-/** 镜像站选择（批 7）：白名单目录单选，点击即应用并持久化。 */
+/** 镜像站选择（批 8 换上游控件）：玻璃对话框 + iOS 风格行，点击即应用并持久化。 */
 @Composable
 private fun MirrorSiteDialog(
     selectedId: String?,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalGlassColors.current
-    AlertDialog(
+    GlasmioAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pref_mirrors)) },
-        text = {
-            Column {
-                for (site in MirrorSites.all) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onPick(site.id) }
-                            .padding(horizontal = 4.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(MirrorSites.labelResId(site)),
-                            style = GlasmioTheme.typography.bodyMedium,
-                            color = colors.content,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = site.baseUrl,
-                            style = GlasmioTheme.typography.bodySmall,
-                            color = colors.secondaryContent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (site.id == selectedId) {
-                            Spacer(Modifier.width(8.dp))
+        title = stringResource(R.string.pref_mirrors),
+        content = {
+            val firstId = MirrorSites.all.first().id
+            for (site in MirrorSites.all) {
+                val trailingCheck: (@Composable () -> Unit)? =
+                    if (site.id == selectedId) {
+                        {
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
@@ -245,18 +215,16 @@ private fun MirrorSiteDialog(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+                    } else {
+                        null
                     }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
+                GlasmioListRow(
+                    title = stringResource(MirrorSites.labelResId(site)),
+                    subtitle = site.baseUrl,
+                    onClick = { onPick(site.id) },
+                    trailing = trailingCheck,
+                    showTopSeparator = site.id != firstId,
+                )
             }
         },
     )

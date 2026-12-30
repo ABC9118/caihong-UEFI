@@ -18,13 +18,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
@@ -321,7 +329,33 @@ fun ShellApp() {
         menuAnchor = manageScopeMenuAnchor,
         overflowSystemName = "slider.horizontal.3",
     ) {
-        SfIcon("slider.horizontal.3", null)
+        // 批 8（用户裁定）：直接显示当前范围——图标+文字，不用点开菜单才看到；
+        // GlasmioHeaderAction.content 按自然宽度测量（NavScaffold measuredWidths），
+        // 文字不会裁切。
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = if (manageScope == 0) {
+                    Icons.Default.Android
+                } else {
+                    Icons.Default.Computer
+                },
+                contentDescription = null,
+                tint = LocalGlassColors.current.content,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = if (manageScope == 0) {
+                    stringResource(R.string.manage_scope_android)
+                } else {
+                    stringResource(R.string.manage_scope_windows)
+                },
+                style = GlasmioTheme.typography.labelMedium,
+                color = LocalGlassColors.current.content,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
     }
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {

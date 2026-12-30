@@ -92,6 +92,19 @@ class RootCommandTest {
     }
 
     @Test
+    fun mountVolume_scriptHasFallbackAndDiagnostics() {
+        val script = RootCommand.MountVolume("esp", "vfat").argv[2]
+        // 批 8：显式 fs 优先 + 自动探测兜底 + 失败诊断进输出（UI 可显示原因）。
+        assertEquals(true, script.contains("mount -t 'vfat' -o ro"))
+        assertEquals(true, script.contains("mount -o ro"))
+        assertEquals(true, script.contains("mount failed"))
+        assertEquals(true, script.contains("/proc/mounts"))
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.MountVolume("esp; id", "vfat")
+        }
+    }
+
+    @Test
     fun getpropOem_single_command_string_form() {
         // 单串命令形态：su -c 后整体作为命令串，跨 su/toybox 实现语义精确
         assertEquals(
