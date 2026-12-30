@@ -68,8 +68,10 @@ jobs:
           set -eu
           git clone -q https://github.com/dosfstools/dosfstools.git
           cd dosfstools/src
-          # mkfs.fat 源（据 src/Makefile.am mkfs_fat_SOURCES）；iconv 由 bionic libc 提供
-          "$CC" -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -I. -Iblkdev -o mkfs.fat \
+          # version.h 正常由 configure 生成；这里直接从模板替换占位符（版本串仅显示用）
+          sed -e 's/@PACKAGE_VERSION@/4.6.0/' -e 's/@RELEASE_DATE@/2025-01-01/' version.h.in > version.h
+          # HAVE_VASPRINTF / HAVE_SYS_SYSMACROS_H：跳过与 bionic 冲突的自带兜底；iconv 由 bionic libc 提供
+          "$CC" -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -DHAVE_VASPRINTF -DHAVE_SYS_SYSMACROS_H -I. -Iblkdev -o mkfs.fat \
             mkfs.fat.c common.c charconv.c device_info.c \
             blkdev/blkdev.c blkdev/linux_version.c
           file mkfs.fat
