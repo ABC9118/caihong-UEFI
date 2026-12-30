@@ -327,6 +327,23 @@
  *     nodata"); 6 consecutive nodata flips a 0.5 s heartbeat backoff (idle-
  *     read crash insurance); new counters oor=/evt=/nod=/bk= in the health
  *     line; IntDataLog cap 8->24, window-dump cap 8->12.
+ *   - v1.4.0.29 = one-notch headroom. v1428 confirmed the mechanism (32 clean
+ *     windows, nod=0/bk=0 - every gated INT-high read was a real contact, zero
+ *     heartbeat false-positives, delivery qovr=0/qpeak=0) and the user confirmed
+ *     touch is now responsive ("很跟手"). Push one notch further: touch-window
+ *     poll 4 -> 1 ms (per-frame read+push latency 4x lower; fw still reports at
+ *     ~6-8 ms so duplicate reads are filtered by the moved/refresh checks and
+ *     the Windows push rate stays at the fw report rate), gated-idle INT
+ *     sampling 250 -> 125 us (touchdown caught within ~125 us). Frame-count
+ *     thresholds scaled to the new cadence so real-time behaviour is unchanged:
+ *     TOUCH_STUCK_FRAMES 500->2000 (still 2 s - a genuinely stationary finger
+ *     must NOT be stuck-released at 0.5 s), TOUCH_STUCK_COOLDOWN 250->1000
+ *     (still 1 s), hold-refresh 5->20 frames (still ~20 ms), backoff quiet-run
+ *     125->500 iterations (still ~0.5 s). Side effect accepted: the 2-read
+ *     confirm now fires within a single fw frame (duplicate reads), so its
+ *     single-frame-noise protection degrades - the INT gate already blocks the
+ *     noise class it was built for (v1418 storm was pre-gating), and pd= tracks
+ *     any regression (v1428: pd=0001).
  */
 
 #include "wdm_arm64.h"
@@ -361,10 +378,11 @@
  * see the filter block). Kept for history - the v1424 forensics cite 1500. */
 #define TOUCH_PERSIST_JUMP 1500u
 /* v1.4.0.26 fw-stuck phantom safety net: a confirmed slot whose HID coords
- * stay bit-identical for TOUCH_STUCK_FRAMES (2 s at the 4 ms poll) is a latched
+  * stay bit-identical for TOUCH_STUCK_FRAMES (2 s, scaled with the poll rate)
+  * is a latched
  * fw frame, not a real finger (capacitive panels always carry micro-noise). */
-#define TOUCH_STUCK_FRAMES   500u
-#define TOUCH_STUCK_COOLDOWN 250u /* frames to ignore the slot after a stuck-release */
+#define TOUCH_STUCK_FRAMES   2000u /* v1.4.0.29: 500->2000 for the 1 ms poll (still 2 s) */
+#define TOUCH_STUCK_COOLDOWN 1000u /* v1.4.0.29: 250->1000 for the 1 ms poll (still 1 s) */
 #define POINT_DATA_LEN     108u
 #define POINT_CHECKSUM_LEN 65u
 
@@ -2191,7 +2209,12 @@ static VOID TouchThread(PVOID Ctx) {
          * >=250 consecutive fills (~2.4s untouched) -> 50ms: 5x fewer idle
          * EVENT_BUF reads while the panel is untouched. */
         {
-            ULONG pollMs = (E->IdleFrames >= 250u || E->FillRun >= 250u) ? 50u : 4u;
+            /* v1.4.0.29: 4 -> 1 ms touch-window poll (ExSetTimerResolution(1 ms)
+             * is already set at bring-up; KeDelayExecutionThread(1) lands ~1-2 ms).
+             * Per-frame read+push latency drops 4x. Duplicate reads of the ~6-8 ms
+             * fw frame are filtered by the moved/refresh checks below, so the
+             * Windows push rate stays at the fw report rate. */
+            ULONG pollMs = (E->IdleFrames >= 250u || E->FillRun >= 250u) ? 50u : 1u;
             /* v1.4.0.28: gated idle runs dense 250us INT sampling below -
              * skip the coarse delay so the dense window is not diluted. */
             BOOLEAN gatedDense = (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid && !E->IntBackoff);
@@ -2259,7 +2282,7 @@ static VOID TouchThread(PVOID Ctx) {
                  * the ~36-read crash threshold. Stop reading on INT-high;
                  * resume dense sampling after 125 quiet iterations (~0.5 s). */
                 E->IntQuietRun++;
-                if (E->IntQuietRun >= 125u) {
+                if (E->IntQuietRun >= 500u) { /* v1.4.0.29: 125->500 for the 1 ms poll (still ~0.5 s) */
                     E->IntBackoff = FALSE;
                     E->IntNoDataStreak = 0u;
                     E->IntQuietRun = 0u;
@@ -2272,14 +2295,16 @@ static VOID TouchThread(PVOID Ctx) {
              * misses short fw INT pulses - a tap or swipe start carries few,
              * sparse pulses and stayed invisible until a dense motion-phase
              * pulse happened to be hit (v1427: feedback started mid-swipe,
-             * taps often dead). Sample every ~250 us for up to 2 ms; a
-             * data-level edge falls through to the read below. The v1.4.0.21
-             * gating rationale is unchanged: idle reads still only happen on
-             * the INT data level, never on a timer. */
+             * taps often dead). v1.4.0.29: 250 -> 125 us samples (v1428 proved
+             * the mechanism: 32 windows, nod=0 - every INT-high read was a real
+             * contact, zero heartbeat false-positives); touchdown now caught
+             * within ~125 us. The v1.4.0.21 gating rationale is unchanged:
+             * idle reads still only happen on the INT data level, never on a
+             * timer. */
             BOOLEAN intHigh = FALSE;
             ULONG s;
-            for (s = 0u; s < 8u; s++) {
-                KeStallExecutionProcessor(250u);
+            for (s = 0u; s < 16u; s++) {
+                KeStallExecutionProcessor(125u);
                 BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
                 if (lvl != E->IntIdleLevel) { intHigh = TRUE; break; }
             }
@@ -2769,9 +2794,11 @@ static VOID TouchThread(PVOID Ctx) {
                    5th frame (~20 ms at the 4 ms poll). The old every-frame
                    push ran ~250 reports/s per finger and saturated the HID
                    read pipeline (2026-12-29 log tail: 6 ms READ_REPORT
-                   churn). Releases below always push. */
+                   churn). Releases below always push. v1.4.0.29: threshold
+                   5 -> 20 frames to keep the same ~20 ms cadence at the 1 ms
+                   poll. */
                 BOOLEAN moved = (nowX[s] != E->PushX[s]) || (nowY[s] != E->PushY[s]);
-                BOOLEAN refresh = (loopIter - E->PushFrame[s]) >= 5u;
+                BOOLEAN refresh = (loopIter - E->PushFrame[s]) >= 20u;
                 if (!fresh && !moved && !refresh) continue;
                 if (!fresh && !moved) {
                     /* No-move refresh push: phantom-suspect stats, so the
@@ -3138,7 +3165,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.28 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.29 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
