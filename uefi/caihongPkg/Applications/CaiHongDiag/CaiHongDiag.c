@@ -74,7 +74,15 @@
 //
 #include "UsbReplayTables.h"
 
-#define DIAG_VERSION  "3.5-stage3-iter3.54-u1replay"
+#define DIAG_VERSION  "3.6-stage3-iter3.55-rpmhprobe"
+
+//
+// Path A RPMH 探针（iter3.55）：AArch64 CurrentEL 读出（CurrentEl.S，
+// MRS CurrentEL）。返回原始寄存器值；[3:2]=当前 EL（0b01=EL1 raw 0x4，
+// 0b10=EL2 raw 0x8）。裁决语义见 [6y] 段。C 侧声明惯例同 PlatformSec.c
+// 的 extern UINT32 ChProbeRead32（ASM_PFX 在 AARCH64 为裸符号）。
+//
+extern UINTN CaiHongReadCurrentEl (VOID);
 
 //
 // 导出区（证据 dt-live）：
@@ -295,6 +303,33 @@ STATIC CONST struct {
   { "DWC3_DCTL",       0x0A60C704 },
   { "QMP_base",        0x088E8000 },
   { "eUSB2_base",      0x088E3000 },
+};
+
+//
+// iter3.55 [6y] Path A RPMH 探针目标表。地址 = DT 实时导出 20261218 reg
+// 字节逐字解码（2026-12-30 复核）：soc/rsc@17a00000 三 DRV 各 0x10000；
+// reserved-memory：aop_cmd_db_region 0x81C60000/0x20000、
+// aop_tme_uefi_merged_region 0x81C80000/0x740000、
+// xbl_aop_merged_region 0x81A00000/0x260000（均 no-map 保留 RAM）。
+// RSC 只读不写：RSC TCS 寄存器含状态/清除语义，no-op 写回原值亦可能
+// 有副作用（W1C 清状态位），证据链不需要它冒险。保留 RAM 区读+no-op 写
+// （写回原值 = 零状态改变）；若页表未映射则同步异常，上屏末行定位区域。
+//
+// 顺序 = 置信度高到低：UEFI_Log 0x81CE4000 本就在 TME 区内且被本驱动写
+// （阳性实证）-> cmd-db/xbl_aop 相邻保留区 -> RSC MMIO 最不确定（0x17 段
+// 有 GICD 先例但 RSC 未验证）。异常即终止执行，不确定项放最后，冻结时
+// 已获取信息保留最多。
+STATIC CONST struct {
+  CONST CHAR8 *Name;
+  UINT32       Addr;
+  BOOLEAN      Write;
+} mYProbeTargets[] = {
+  { "aop tme-uefi",   0x81C80000, TRUE  },
+  { "aop cmd-db",     0x81C60000, TRUE  },
+  { "xbl_aop merged", 0x81A00000, TRUE  },
+  { "RSC drv-0",      0x17A00000, FALSE },
+  { "RSC drv-1",      0x17A10000, FALSE },
+  { "RSC drv-2",      0x17A20000, FALSE },
 };
 
 //
@@ -2106,6 +2141,149 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     }
   }
 
+  // ---------- 6y. Path A RPMH 探针（CurrentEL 裁决 + RSC/cmd-db/TME 活性，用户值守） ----------
+  //   背景（DT 实时导出 20261218 裁决，2026-12-30）：sm8650 USB PHY 时钟无
+  //   RPMH/TME 路径——soc 下 30+ 个 qcom,gdsc@ GCC 直写节点（安卓内核直接
+  //   写），rsc@17a00000 的 rpmh-regulator-* 均为 PMIC 稳压器。故本节不指望
+  //   救活 UEFI 原生 PHY init，价值 = 证据链补全 + EL 模型裁决：
+  //   (1) CurrentEL（MRS，CurrentEl.S）：DXE=EL1 => GCC 墙为 EL1 专属，
+  //       Windows 内核（EL2）可直写 GCC => Path B（Windows 侧 PHY 驱动，
+  //       rm9 配方逐字）可行；DXE=EL2 => 墙非 EL 基，Path B 存疑。
+  //   (2) 保留 RAM 区读+no-op 写（写回原值；TME 区有 UEFI_Log 0x81CE4000
+  //       阳性对照）；RSC 三 DRV 只读（TCS 状态寄存器不写）。
+  //   每项先上屏再读/写，冻结取证同 [6w]；不写 GCC/TCSR（已知锁死）。
+  {
+    UINTN         El;
+    UINTN         ElVal;
+    UINTN         y;
+    UINTN         w;
+    UINT32        V[4];
+    UINT32        Rb;
+    CONST CHAR16 *ElTxt;
+    CONST CHAR8  *ElTxtA;
+
+    Banner("PATH A RPMH PROBE (CurrentEL + RSC/cmd-db/TME)");
+    Line(L"[6y] PATH A RPMH PROBE: CurrentEL + RSC/cmd-db/TME adjudication\n");
+    LogAscii("[6y] PATH A RPMH PROBE\n");
+
+    // (1) CurrentEL 决定性测量（MRS；CurrentEl.S）
+    El    = CaiHongReadCurrentEl ();
+    ElVal = (El >> 2) & 0x3;
+    if (ElVal == 1) {
+      ElTxt  = L"EL1 (GCC wall = EL1-specific)";
+      ElTxtA = "EL1 (GCC wall = EL1-specific)";
+    } else if (ElVal == 2) {
+      ElTxt  = L"EL2 (GCC wall NOT EL-based)";
+      ElTxtA = "EL2 (GCC wall NOT EL-based)";
+    } else {
+      ElTxt  = L"EL?(unexpected raw value)";
+      ElTxtA = "EL?(unexpected raw value)";
+    }
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6y] CurrentEL raw=");
+    FmtHex32(Hex, (UINT32)El);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  = ");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), ElTxt);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+    Line(Tmp);
+    LogAscii("  [6y] CurrentEL raw=");
+    LogHex32N((UINT32)El);
+    LogAscii("  = ");
+    LogAscii(ElTxtA);
+    LogAscii("\n");
+
+    // 阳性对照：QSCRATCH HS_PHY_CTRL（[6w] 已证可读可写）——探针机制活性
+    Rb = Rd32 (0x0A6F8810U);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6y] CTRL QSCRATCH HS_PHY_CTRL=");
+    FmtHex32(Hex, Rb);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  (probe-alive control)\n");
+    Line(Tmp);
+    LogAscii("  [6y] CTRL QSCRATCH HS_PHY_CTRL=");
+    LogHex32N(Rb);
+    LogAscii(" (probe-alive control)\n");
+
+    // (2) 各区域：4 字读（先上屏再读 = 冻结取证）；Write=TRUE 加 no-op 写
+    for (y = 0; y < sizeof(mYProbeTargets) / sizeof(mYProbeTargets[0]); y++) {
+      CHAR16 NameW[48];
+      UINTN  k;
+      NameW[0] = L'\0';
+      for (k = 0; mYProbeTargets[y].Name[k] != '\0' && k < 40; k++) {
+        NameW[k] = (CHAR16)mYProbeTargets[y].Name[k];
+      }
+      NameW[k] = L'\0';
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6y] READ ");
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), NameW);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" @");
+      FmtHex32(Hex, mYProbeTargets[y].Addr);
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+              mYProbeTargets[y].Write ? L" + no-op write...\n" : L" (read-only)\n");
+      Line(Tmp);
+      LogAscii("  [6y] READ ");
+      LogAscii(mYProbeTargets[y].Name);
+      LogAscii(" @");
+      LogHex32(mYProbeTargets[y].Addr);
+      LogAscii(mYProbeTargets[y].Write ? " + no-op write\n" : " (read-only)\n");
+
+      for (w = 0; w < 4; w++) {
+        V[w] = Rd32 (mYProbeTargets[y].Addr + (UINTN)w * 4);
+      }
+      Tmp[0] = L'\0';
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [6y]   w0..w3 =");
+      for (w = 0; w < 4; w++) {
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" ");
+        FmtHex32(Hex, V[w]);
+      }
+      StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"\n");
+      Line(Tmp);
+      LogAscii("    [6y]   w0..w3 =");
+      for (w = 0; w < 4; w++) {
+        LogAscii(" ");
+        LogHex32N(V[w]);
+      }
+      LogAscii("\n");
+
+      if (mYProbeTargets[y].Write) {
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [6y]   no-op write w0 back (orig)...");
+        Line(Tmp);
+        LogAscii("    [6y]   no-op write w0 back (orig)... ");
+        Wr32 (mYProbeTargets[y].Addr, V[0]);
+        Rb = Rd32 (mYProbeTargets[y].Addr);
+        Tmp[0] = L'\0';
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    [6y]   -> readback=");
+        FmtHex32(Hex, Rb);
+        StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+                (Rb == V[0]) ? L"  WRITE-OK\n" : L"  VALUE-CHANGED?!\n");
+        Line(Tmp);
+        LogAscii("    [6y]   -> readback=");
+        LogHex32N(Rb);
+        LogAscii((Rb == V[0]) ? " WRITE-OK\n" : " VALUE-CHANGED?!\n");
+      }
+    }
+    gBS->Stall (400);
+    PageMaybe ();
+
+    // 裁决（拍照标记 + EL 结论复述；区域可达性 = 上方各 READ 行全部出现）
+    ShotTag("RPMH PROBE verdict");
+    if (ElVal == 1) {
+      Line(L"  VERDICT: DXE=EL1 => GCC wall EL1-specific (Android kernel EL2 writes fine)\n");
+      Line(L"  Path B viable: Windows kernel (EL2) runs rm9 GCC recipe verbatim\n");
+      LogAscii("  VERDICT: DXE=EL1 => GCC wall EL1-specific\n");
+      LogAscii("  Path B viable: Win kernel (EL2) rm9 recipe verbatim\n");
+    } else if (ElVal == 2) {
+      Line(L"  VERDICT: DXE=EL2 => wall NOT EL-based => Path B suspect\n");
+      Line(L"  (Android kernel also EL2-NS yet writes GCC: look for XPU master config)\n");
+      LogAscii("  VERDICT: DXE=EL2 => wall NOT EL-based => Path B suspect\n");
+    } else {
+      Line(L"  VERDICT: CurrentEL unexpected raw value -- inspect raw line above\n");
+      LogAscii("  VERDICT: CurrentEL unexpected\n");
+    }
+    Line(L"  (all [6y] READ lines printed = regions accessible from DXE; fault = last line)\n");
+    LogAscii("  (all READ lines printed = accessible; fault = last line on screen)\n");
+  }
+
   // ---------- 7. 外设段 ----------
   Banner("PERIPHERAL REGISTER WINDOWS");
   Line(L"[7] PERIPHERAL REGISTER DUMPS (deferred iter3.6 - pending live decode verify)\n");
@@ -2139,7 +2317,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
   Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB flush)\n");
   Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
-  Line(L"  [6w]/[6x] wrote USB regs (adjudication+PHY replay); RAM-only, no flash change.\n");
+  Line(L"  [6w]/[6x]/[6y] wrote regs (adjudication+replay+RPMH-probe no-op); RAM-only.\n");
 
   if (mLogCursor != NULL) {
     LogAscii("END\n");
