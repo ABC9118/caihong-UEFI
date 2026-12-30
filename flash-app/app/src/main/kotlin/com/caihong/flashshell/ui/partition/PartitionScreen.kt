@@ -1210,7 +1210,7 @@ private fun BackupDestinationDialog(
 
 private sealed interface PartitionFormatState {
     data object Idle : PartitionFormatState
-    data object Running : PartitionFormatState
+    data class Running(val alias: String) : PartitionFormatState
     data class Done(val alias: String) : PartitionFormatState
     data class Failed(val alias: String, val message: String) : PartitionFormatState
 }
@@ -1238,7 +1238,7 @@ private fun rememberPartitionFormatController(): PartitionFormatController {
         val diskPath = "/dev/block/${row.disk}"
         val backupPath = "${context.filesDir}/gpt-backup.img"
         val deviceName = row.physicalTarget
-        state = PartitionFormatState.Running
+        state = PartitionFormatState.Running(alias)
         scope.launch {
             val format = withContext(Dispatchers.IO) {
                 runCatching {
