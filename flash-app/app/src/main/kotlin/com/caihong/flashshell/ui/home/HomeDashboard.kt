@@ -177,7 +177,8 @@ private fun DeploymentStatusCard(
                 .size(76.dp)
                 .alpha(0.08f),
         )
-        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+        // 内边距与同页其余卡片统一为 22dp（批 5 对齐）。
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WindowsMark(color = AtlasColors.StatusInk, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -258,7 +259,8 @@ private fun AndroidSystemCard(
     }
 
     GlasmioCard(modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp)) {
+        // 内边距与同页其余卡片统一为 22dp（批 5 对齐）。
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(8.dp)
@@ -473,7 +475,8 @@ private fun WindowsStorageCard(
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                // 环大小有层级（主 138/辅 92），底对齐让标签与用量文字共基线。
+                verticalAlignment = Alignment.Bottom,
             ) {
                 CapacityGauge(
                     label = stringResource(R.string.home_capacity_windows),

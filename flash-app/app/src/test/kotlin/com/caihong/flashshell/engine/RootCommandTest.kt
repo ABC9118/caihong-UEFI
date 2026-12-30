@@ -20,6 +20,7 @@ class RootCommandTest {
             RootCommand.ReadProcPartitions,
             RootCommand.GetpropOem,
             RootCommand.ReadVolumeUsage("esp"),
+            RootCommand.ReadUefiBootEntries,
         ).forEach {
             assertEquals("su", it.argv.first())
         }
@@ -28,12 +29,24 @@ class RootCommandTest {
     @Test
     fun readVolumeUsage_isQuotedMountPointAndRejectsInjection() {
         assertEquals(
-            listOf("su", "-c", "df -B1 '/data/local/tmp/caihong-mounts/esp'"),
+            listOf("su", "-c", "df -P -k '/data/local/tmp/caihong-mounts/esp'"),
             RootCommand.ReadVolumeUsage("esp").argv,
         )
         assertThrows(IllegalArgumentException::class.java) {
             RootCommand.ReadVolumeUsage("esp; id")
         }
+    }
+
+    @Test
+    fun readUefiBootEntries_is_readonly_efivars_script() {
+        val script = RootCommand.ReadUefiBootEntries.argv[2]
+        // 只读语义守卫：仅枚举 efivars，无写入/卸载类命令。
+        assertEquals(true, script.contains("/sys/firmware/efi/efivars"))
+        assertEquals(true, script.contains("NOEFIVARS"))
+        assertEquals(true, script.contains("BootOrder"))
+        assertEquals(true, script.contains("cat"))
+        assertEquals(false, script.contains("rm "))
+        assertEquals(false, script.contains("dd "))
     }
 
     @Test

@@ -240,6 +240,12 @@
     <string name="manage_gpt_summary">通过 sgdisk 读取分区表</string>
     <string name="manage_uefi_title">UEFI 启动项</string>
     <string name="manage_uefi_summary">只读查看固件启动项，不写入变量</string>
+    <string name="manage_uefi_no_runtime">设备端无 UEFI 变量运行时</string>
+    <string name="manage_uefi_read_failed">无法读取 UEFI 变量</string>
+    <string name="manage_uefi_order_group">启动顺序</string>
+    <string name="manage_uefi_entries_group">全部启动条目</string>
+    <string name="manage_uefi_rest_group">未列入启动顺序</string>
+    <string name="manage_uefi_empty">未发现启动条目</string>
     <string name="manage_gpt_backup_summary_short">此版本尚未接入备份与恢复工具</string>
     <string name="manage_gpt_backup">GPT 备份引导</string>
     <string name="manage_gpt_backup_summary">一切雕刻之前先备份：gptwrite --backup（主表+备份表，2 × 10 MiB）→ 校验 sha256 → adb pull 到电脑存档。恢复=gptwrite --restore（root）。v0.2 仅只读引导；执行随刷写通道批落地。</string>

@@ -240,6 +240,12 @@
     <string name="manage_gpt_summary">Read the partition table with sgdisk</string>
     <string name="manage_uefi_title">UEFI boot entries</string>
     <string name="manage_uefi_summary">Inspect firmware boot entries without writing variables</string>
+    <string name="manage_uefi_no_runtime">No UEFI variable runtime on this device</string>
+    <string name="manage_uefi_read_failed">Unable to read UEFI variables</string>
+    <string name="manage_uefi_order_group">Boot order</string>
+    <string name="manage_uefi_entries_group">All boot entries</string>
+    <string name="manage_uefi_rest_group">Not in boot order</string>
+    <string name="manage_uefi_empty">No boot entries found</string>
     <string name="manage_gpt_backup_summary_short">Backup and restore tools are not wired in this build</string>
     <string name="manage_gpt_backup">GPT backup guide</string>
     <string name="manage_gpt_backup_summary">Backup before any carve: gptwrite --backup (primary + backup table, 2 × 10 MiB) → verify sha256 → adb pull to PC. Restore = gptwrite --restore (root). v0.2 = read-only guide; execution ships with the flash channel.</string>

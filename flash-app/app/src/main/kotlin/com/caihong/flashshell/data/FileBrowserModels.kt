@@ -101,9 +101,9 @@ object FileBrowserMath {
         }.distinctBy { it.alias }.toList()
 
     /**
-     * df -B1 输出解析：取末列与挂载点一致的数据行（列序 fs、size、used、avail、
-     * use%、mount）。行缺失、列不齐或数值不合理时返回 null，调用方按「暂不可读」
-     * 如实回落，不伪造容量。
+     * df -P -k 输出解析（列为 KiB，产出换算字节）：取末列与挂载点一致的数据行
+     * （列序 fs、size、used、avail、use%、mount）。行缺失、列不齐或数值不合理时
+     * 返回 null，调用方按「暂不可读」如实回落，不伪造容量。
      */
     fun parseDfBytes(text: String, mountPath: String): VolumeUsage? {
         val line = text.lineSequence()
@@ -117,10 +117,11 @@ object FileBrowserMath {
             }
             ?: return null
         val tokens = line.split(dfWhitespace)
-        val total = tokens[1].toLongOrNull() ?: return null
-        val used = tokens[2].toLongOrNull() ?: return null
-        if (total <= 0L || used < 0L || used > total) return null
-        return VolumeUsage(usedBytes = used, totalBytes = total)
+    val totalKib = tokens[1].toLongOrNull() ?: return null
+    val usedKib = tokens[2].toLongOrNull() ?: return null
+    if (totalKib <= 0L || usedKib < 0L || usedKib > totalKib) return null
+    // -k 输出为 KiB；toybox 不支持 -B，字节口径在此换算。
+    return VolumeUsage(usedBytes = usedKib * 1024L, totalBytes = totalKib * 1024L)
     }
 
     private val dfWhitespace = Regex("\\s+")

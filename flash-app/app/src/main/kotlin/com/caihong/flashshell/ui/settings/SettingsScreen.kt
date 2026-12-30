@@ -11,6 +11,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
@@ -32,7 +34,6 @@ import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
@@ -125,14 +126,20 @@ private fun DownloadGroup(
     Column(Modifier.fillMaxWidth()) {
         AtlasSectionLabel(stringResource(R.string.group_download))
         GlasmioGroupedList {
-            GlasmioPreferenceEntry(
-                title = { Text(stringResource(R.string.pref_mirror_mode)) },
-                description = stringResource(R.string.mirror_default),
+            // 批 5 对齐：前两行与延迟行统一为带图标的 AtlasActionRow（不可点），
+            // 三行文字起始位置一致。
+            AtlasActionRow(
+                title = stringResource(R.string.pref_mirror_mode),
+                summary = stringResource(R.string.mirror_default),
+                icon = Icons.Default.Language,
+                tone = AtlasColors.Info,
                 showTopSeparator = false,
             )
-            GlasmioPreferenceEntry(
-                title = { Text(stringResource(R.string.pref_mirrors)) },
-                description = stringResource(R.string.mirror_direct),
+            AtlasActionRow(
+                title = stringResource(R.string.pref_mirrors),
+                summary = stringResource(R.string.mirror_direct),
+                icon = Icons.Default.List,
+                tone = AtlasColors.Other,
             )
             AtlasActionRow(
                 title = stringResource(R.string.pref_mirror_test_title),

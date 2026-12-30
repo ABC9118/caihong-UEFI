@@ -62,6 +62,7 @@ import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
+import com.caihong.flashshell.ui.manage.ManageUefiScreen
 import com.caihong.flashshell.ui.partition.PartitionScreen
 import com.caihong.flashshell.ui.settings.SettingsScreen
 import com.caihong.flashshell.ui.shell.RootGate
@@ -324,7 +325,13 @@ fun ShellApp() {
                     // Windows 部署深推向导/Linux·macOS 入口预留
                     DeployScreen(onStartWindows = { openFlashWizard() })
                 }
-                Screen.Manage.name -> ManageScreen(manageScope)
+                Screen.Manage.name -> if (entryKey.contains('#')) {
+                    // Manage#uefi=UEFI 启动项只读详情（批 5）；返回键自动继承
+                    // detail 形态（header leading backAction）。
+                    ManageUefiScreen()
+                } else {
+                    ManageScreen(manageScope, ::navigate)
+                }
                 Screen.Settings.name -> SettingsScreen(
                     darkTheme = darkTheme,
                     onDarkThemeChange = ::updateDarkTheme,

@@ -47,12 +47,13 @@ class FileBrowserModelsTest {
     fun parseDfBytes_reads_used_total_from_mounted_row() {
         val usage = FileBrowserMath.parseDfBytes(
             """
-            Filesystem 1B-blocks Used Available Use% Mounted on
-            /dev/block/loop0 1073741824 536870912 536870912 50% /data/local/tmp/caihong-mounts/esp
+            Filesystem 1K-blocks Used Available Use% Mounted on
+            /dev/block/loop0 1048576 524288 524288 50% /data/local/tmp/caihong-mounts/esp
             """.trimIndent(),
             "/data/local/tmp/caihong-mounts/esp",
         )
-        assertEquals(VolumeUsage(536870912L, 1073741824L), usage)
+        // -k 列为 KiB，产出换算字节。
+        assertEquals(VolumeUsage(524288L * 1024L, 1048576L * 1024L), usage)
     }
 
     @Test
@@ -60,7 +61,7 @@ class FileBrowserModelsTest {
         val mount = "/data/local/tmp/caihong-mounts/windows"
         assertNull(
             FileBrowserMath.parseDfBytes(
-                "Filesystem 1B-blocks Used Available Use% Mounted on",
+                "Filesystem 1K-blocks Used Available Use% Mounted on",
                 mount,
             ),
         )

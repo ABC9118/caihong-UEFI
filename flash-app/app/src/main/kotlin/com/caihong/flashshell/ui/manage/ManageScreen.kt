@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
  * （ShellApp 的 manage.scope GlasmioMenu），页面只读 scope，不再放内嵌分段控件。
  */
 @Composable
-fun ManageScreen(scope: Int) {
+fun ManageScreen(scope: Int, onNavigate: (String) -> Unit) {
     var rootSummary by remember { mutableStateOf<String?>(null) }
     var gptSummary by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -142,7 +142,8 @@ private fun AndroidActions(
                 tone = colors.secondaryContent,
                 trailing = stringResource(R.string.manage_read_only),
                 showTopSeparator = false,
-                onClick = null,
+                // 批 5：激活只读详情（Manage tab 内 push，ShellApp '#' 前缀路由）。
+                onClick = { onNavigate(UEFI_DETAIL_KEY) },
             )
             AtlasActionRow(
                 title = stringResource(R.string.manage_gpt_backup),
@@ -181,3 +182,6 @@ private fun WindowsActions() {
         }
     }
 }
+
+/** UEFI 启动项详情的 detail 路由键（Manage tab 内 push）。 */
+private const val UEFI_DETAIL_KEY = "Manage#uefi"

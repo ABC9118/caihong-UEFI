@@ -72,11 +72,16 @@ fun DeployScreen(onStartWindows: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    WindowsDeployPanel(
-                        onStartWindows = onStartWindows,
-                        reading = reading,
-                        modifier = Modifier.weight(0.58f),
-                    )
+                    // 右列卡片上方有 AtlasSectionLabel；左列补同样式空占位（与真实
+                    // 标签同字体度量），两卡顶边对齐。
+                    Column(Modifier.weight(0.58f)) {
+                        AtlasSectionLabel(text = " ")
+                        WindowsDeployPanel(
+                            onStartWindows = onStartWindows,
+                            reading = reading,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     OtherMethodsPanel(Modifier.weight(0.42f))
                 }
             } else {

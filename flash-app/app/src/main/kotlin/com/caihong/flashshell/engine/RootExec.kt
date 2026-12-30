@@ -63,14 +63,21 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
-    /** 已挂载卷的真实容量：df -B1 读挂载点；路径由挂载点派生，不接受调用方传入。 */
+    /** 已挂载卷的真实容量：df -P -k 读挂载点（KiB，解析处换算字节）；toybox df
+     *  不支持 -B，路径由挂载点派生，不接受调用方传入。 */
     data class ReadVolumeUsage(val alias: String) : RootCommand(
-        listOf("su", "-c", "df -B1 ${shQuote(volumeMountPoint(alias))}"),
+        listOf("su", "-c", "df -P -k ${shQuote(volumeMountPoint(alias))}"),
     ) {
         init {
             require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
         }
     }
+
+    /** UEFI 启动项只读枚举：efivars 的 BootOrder + Boot####；无 UEFI 运行时的
+     *  设备回 NOEFIVARS，UI 如实回落，零写入。 */
+    data object ReadUefiBootEntries : RootCommand(
+        listOf("su", "-c", uefiBootEntriesScript()),
+    )
 
     /** 清理进程重启前遗留的应用内挂载点。 */
     object CleanupStaleVolumeMounts : RootCommand(
@@ -272,7 +279,11 @@ private fun mountVolumeScript(alias: String, fsType: String): String {
     val mountPoint = volumeMountPoint(alias)
     val command = when (fs) {
         "vfat", "exfat" -> "mount -t ${shQuote(fs)} -o ro ${shQuote(device)} \"\$d\""
-        "ntfs" -> "ntfs-3g -o ro ${shQuote(device)} \"\$d\""
+        // NTFS 内核模块优先（ntfs3 → ntfs）；ntfs-3g 是 FUSE 用户态程序，原生
+        // Android 不存在，只作末位兜底。
+        "ntfs" -> "mount -t ntfs3 -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
+            "mount -t ntfs -o ro ${shQuote(device)} \"\$d\" 2>/dev/null || " +
+            "ntfs-3g -o ro ${shQuote(device)} \"\$d\""
         "ext4" -> "mount -t ext4 -o ro,noload ${shQuote(device)} \"\$d\""
         else -> "exit 2"
     }
@@ -290,6 +301,18 @@ private fun unmountVolumeScript(alias: String): String {
         "umount \"\$d\" 2>/dev/null || umount -l \"\$d\" 2>/dev/null; rc=\$?; " +
         "rmdir \"\$d\" 2>/dev/null; exit \$rc"
 }
+
+/** UEFI 启动项只读脚本：逐变量输出 ===<label> 节头 + 文件原始内容（首 4 字节为
+ *  属性头，解析处跳过）。efivars 数据为 ASCII/小整数，<0x80 字节经 readText 一一
+ *  解码，NUL 保留为 \u0000；启动项名 UTF-16LE，去 \u0000 即可读。 */
+private fun uefiBootEntriesScript(): String =
+    "d=/sys/firmware/efi/efivars; " +
+        "[ -d \"\$d\" ] || { echo NOEFIVARS; exit 0; }; " +
+        "for f in \"\$d\"/BootOrder \"\$d\"/Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]; do " +
+        "[ -e \"\$f\" ] || continue; " +
+        "printf '===%s\\n' \"\$(basename \"\$f\")\"; " +
+        "cat \"\$f\" 2>/dev/null; " +
+        "printf '\\n'; done"
 
 private fun listDirectoryScript(path: String): String =
     "find -L ${shQuote(path)} -mindepth 1 -maxdepth 1 -print0 2>/dev/null | " +
