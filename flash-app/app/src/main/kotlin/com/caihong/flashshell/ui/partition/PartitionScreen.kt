@@ -49,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,9 +125,11 @@ private fun PartitionListScreen(
     onNavigate: (String) -> Unit,
 ) {
     // 刷新走顶栏动作（批 6）：LocalShellRefreshTick 递增触发全新读取；
-    // 轨道面板的失败重试按钮保留（上下文语义，仅 !live 态显示）。
-    val refreshTick = LocalShellRefreshTick.current
-    val reading = rememberPartitionReading(refreshTick)
+    // 轨道面板的失败重试按钮保留（上下文语义，仅 !live 态显示）——本地
+    // manualTick 与壳级 tick 求和作读取键，任一方递增都触发重读。
+    val shellTick = LocalShellRefreshTick.current
+    var manualTick by remember { mutableIntStateOf(0) }
+    val reading = rememberPartitionReading(shellTick + manualTick)
     val wide = LocalConfiguration.current.screenWidthDp >= 900
     var selectedId by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -159,7 +162,7 @@ private fun PartitionListScreen(
                                 selectedId = it
                             }
                         },
-                        onRefresh = { refreshTick++ },
+                        onRefresh = { manualTick++ },
                         backup = backup,
                     )
                 }
@@ -170,7 +173,7 @@ private fun PartitionListScreen(
             reading = reading,
             query = query,
             onQueryChange = { query = it },
-            onRefresh = { refreshTick++ },
+            onRefresh = { manualTick++ },
             onOpenPartition = { onNavigate(PartitionGroups.detailKeyOf(it)) },
         )
     }
