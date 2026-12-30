@@ -52,7 +52,9 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T1 build v1.4.0.18 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
+findstr /c:"T1 build v1.4.0.19 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG
+findstr /c:"T1 fdfe direct reflash" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_DIRECT_RECOVER_19 || echo SYS_MISSING_DIRECT_RECOVER_19
+findstr /c:"T1 susp first" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_SUSPECT_LOG_19 || echo SYS_MISSING_SUSPECT_LOG_19
 findstr /c:"LOG WRAPPED: oldest half dropped" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_WRAP_FIX_18_OK || echo SYS_MISSING_WRAP_FIX_18_BUG
 findstr /c:"T1 STARVE reflash" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_STARVE_REFLASH || echo SYS_MISSING_STARVE_REFLASH
 findstr /c:"T1 win fd=" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_WIN_STATS || echo SYS_MISSING_WIN_STATS

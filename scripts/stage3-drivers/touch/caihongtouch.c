@@ -196,6 +196,21 @@
  *     and only escalate to the OPLUS crc cure + full reflash when the probe
  *     expires. Recovery cooldown cut 500 -> 100 frames; starvation trip
  *     128 -> 64 fd frames per 256-window (real==0 guard unchanged).
+ *   - v1.4.0.19 = crash eradication, reference-style. The v1418 boot (first
+ *     with working logging: 512K buffer + wrap-freeze fix) proved the staged
+ *     cure dead: all 24 fd/fe crash cycles ended with REK rb=0 and a no-op
+ *     crc-cure before the reflash that worked - ~150 wasted iters each - and
+ *     HUAXING fw noise contact blocks rode idle "real" frames into ~8558
+ *     phantom HID reports (~40/s) while the system died at t=230 s mid a
+ *     healthy window. This build: (1) tb710touch-style direct recovery -
+ *     0xFE single frame or >10 FD frames -> snapshot + immediate full
+ *     reflash (the x11 rule armed 24/24 in v1418); the fd run now persists
+ *     across fill frames (the [FD x10][fill x1] lock class cures too) and
+ *     the cooldown only arms after a FAILED reflash; (2) contact persistence
+ *     filter - >=2 consecutive frames in, >=2 absent frames out, before any
+ *     push, plus rate-limited suspect logs (id/xy/byte5) so systematic noise
+ *     is identifiable from the next boot; (3) IOCTL flush gate 250 ms -> 1 s
+ *     to cut the ESP FAT write storm.
  */
 
 #include "wdm_arm64.h"
@@ -222,6 +237,10 @@
 #define TOUCH_FW_MAX_X       21199u
 #define TOUCH_FW_MAX_Y       29999u
 #define TOUCH_MAX_FINGERS  10u
+/* v1.4.0.19 persistence filter: a candidate contact must appear down on
+ * >=2 consecutive frames within this HID-space jump window before its
+ * first push (a fast flick moves ~120 units/frame; 1500 is generous). */
+#define TOUCH_PERSIST_JUMP 1500u
 #define POINT_DATA_LEN     108u
 #define POINT_CHECKSUM_LEN 65u
 
@@ -576,9 +595,15 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          StarveFill;     /* v1.4.0.16 0xFF fill frames in the open window */
     ULONG          StarveWindows;  /* v1.4.0.16 completed 256-frame windows */
     ULONG          StarveReflashes; /* v1.4.0.16 starvation-triggered reflashes */
-    ULONG          RekProbe;       /* v1.4.0.17 armed ReK-probe countdown (frames) */
-    ULONG          RekClean;       /* v1.4.0.17 non-fd/fe frames seen during the probe */
-    ULONG          RekTries;       /* v1.4.0.17 ReK probe attempts */
+    BOOLEAN        Confirmed[TOUCH_MAX_FINGERS]; /* v1.4.0.19 persistence filter: slot confirmed down */
+    ULONG          CandRun[TOUCH_MAX_FINGERS];   /* v1.4.0.19 consecutive down frames of the candidate */
+    USHORT         CandX[TOUCH_MAX_FINGERS];     /* v1.4.0.19 candidate coords (HID space) */
+    USHORT         CandY[TOUCH_MAX_FINGERS];
+    ULONG          AbsentRun[TOUCH_MAX_FINGERS]; /* v1.4.0.19 consecutive absent frames; release needs >=2 */
+    ULONG          PhantomDrop;                  /* v1.4.0.19 candidate contacts dropped before confirmation */
+    ULONG          HoldRefresh;                  /* v1.4.0.19 no-move held refresh pushes (phantom suspects) */
+    ULONG          HoldRefreshLog;               /* v1.4.0.19 rate-limited hold-refresh log count */
+    ULONG          SuspLogCount;                 /* v1.4.0.19 first-sighting suspect log count (cap 16) */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -853,15 +878,17 @@ static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
 /* v1.4.0.18: HIDCLASS/mshidkmdf internal-IOCTL traffic arrives as a storm
  * (~150 lines/s during the v1417 boot). Every line used to rewrite the whole
  * log file; with the 512K buffer that would be tens of MB/s of FAT32 writes.
- * Gate IOCTL-driven flushes to >=250 ms - the lines still land in the buffer
- * and ride along with the next flush (IOCTL, PnP, or any T1/crash marker,
- * which stay unthrottled so the death sequence is always persisted). */
+ * v1.4.0.19: gate raised 250 ms -> 1 s - the v1418 boot logged ~8992 IOCTL
+ * entries and the ESP FAT write storm is a death suspect; the lines still
+ * land in the buffer and ride along with the next flush (IOCTL, PnP, or any
+ * T1/crash marker, which stay unthrottled so the death sequence is always
+ * persisted). */
 static VOID TouchIoctlLogFlush(PTOUCH_DEV_EXT E) {
     ULONGLONG freq = (ULONGLONG)g_TouchQpcFreq.QuadPart;
     ULONGLONG now;
     if (freq == 0ULL) freq = 19200000ULL;
     now = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart;
-    if (E->LastIoctlFlushQpc != 0ULL && (now - E->LastIoctlFlushQpc) < (freq / 4ULL)) {
+    if (E->LastIoctlFlushQpc != 0ULL && (now - E->LastIoctlFlushQpc) < freq) {
         return;
     }
     E->LastIoctlFlushQpc = now;
@@ -1714,28 +1741,6 @@ static BOOLEAN VerifyPointChecksum(const UCHAR *pt) {
     return (sum == pt[POINT_CHECKSUM_LEN]);
 }
 
-/* v1.4.0.17: unconditional 2-byte host-command form {cmd, 0x00} at
- * EVENT_MAP_HOST_CMD + fw-clear readback poll. Same shape as the gated
- * NvtHostCmd2WithRb (TOUCH_T1_NOISE=0 keeps that one out of the build);
- * the OPLUS SM8650 NT36532_noflash driver sends its whole command dialect
- * (0x53/0x51/0x7D/0x7E/0x7F+) through exactly this channel. */
-static BOOLEAN NvtSendHostCmd2(PTOUCH_DEV_EXT E, UCHAR cmd) {
-    UCHAR buf[3];
-    ULONG i;
-    if (!NvtSetPage(E, NVT_HOST_CMD_ADDR)) return FALSE;
-    buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
-    buf[1] = cmd;
-    buf[2] = 0x00u;
-    if (!NvtSpiWrite(E, buf, 3u)) return FALSE;
-    for (i = 0; i < 20u; i++) {
-        memset(buf, 0, sizeof(buf));
-        buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
-        if (NvtSpiRead(E, buf, 2u) && buf[1] == 0x00u) return TRUE; /* fw consumed + cleared */
-        DelayMs(1);
-    }
-    return FALSE;
-}
-
 /* Read one register through the page scheme and log "tag=0xvv". Read-only;
  * used for crash-state forensics. */
 static VOID NvtSnapReg(PTOUCH_DEV_EXT E, PCSTR tag, ULONG addr) {
@@ -1764,49 +1769,6 @@ static VOID NvtCrashSnapshot(PTOUCH_DEV_EXT E, ULONG iter) {
     NvtSnapReg(E, "crc", NVT_CRC_ERR_FLAG_ADDR);
     NvtSnapReg(E, "ph1f", NVT_PHASE_ADDR_MAP1F);
     NvtSnapReg(E, "ph3f", NVT_PHASE_ADDR_MAP3F);
-    LogAppendStr(E, "\r\n");
-    LogFlushToFile(E);
-}
-
-/* OPLUS nvt_stop_crc_reboot + nvt_esd_reverse_phase port: double swrst_sif
- * 0xAA, clear the crc_err_flag, and force the IC out of phase III (write 0x00
- * to the phase register when it reads 0xA5). Only ever called on the crash
- * path, when the fw is already spewing fd/fe. */
-static VOID NvtCrcLoopCure(PTOUCH_DEV_EXT E, ULONG iter) {
-    UCHAR buf[4];
-    ULONG i;
-    LogAppendStr(E, "T1 crc-cure @iter="); LogAppendHex(E, iter, 4);
-    NvtWriteAddr(E, NVT_SWRST_SIF_ADDR, 0xAAu);
-    NvtWriteAddr(E, NVT_SWRST_SIF_ADDR, 0xAAu);
-    DelayMs(1);
-    NvtSetPage(E, NVT_CRC_ERR_FLAG_ADDR);
-    memset(buf, 0, sizeof(buf));
-    buf[0] = (UCHAR)(NVT_CRC_ERR_FLAG_ADDR & 0x7Fu);
-    buf[1] = 0xA5u;
-    (VOID)NvtSpiWrite(E, buf, 2u);
-    memset(buf, 0, sizeof(buf));
-    buf[0] = (UCHAR)(NVT_CRC_ERR_FLAG_ADDR & 0x7Fu);
-    if (NvtSpiRead(E, buf, 2u) && buf[1] == 0xA5u) {
-        LogAppendStr(E, " crcflag=stuck");
-        for (i = 0; i < 2u; i++) {
-            ULONG paddr = (i == 0u) ? NVT_PHASE_ADDR_MAP1F : NVT_PHASE_ADDR_MAP3F;
-            memset(buf, 0, sizeof(buf));
-            buf[0] = (UCHAR)(paddr & 0x7Fu);
-            NvtSetPage(E, paddr);
-            if (NvtSpiRead(E, buf, 2u) && buf[1] == 0xA5u) {
-                buf[1] = 0x00u;
-                (VOID)NvtSpiWrite(E, buf, 2u);
-                memset(buf, 0, sizeof(buf));
-                buf[0] = (UCHAR)(paddr & 0x7Fu);
-                if (NvtSpiRead(E, buf, 2u)) {
-                    LogAppendStr(E, " ph"); LogAppendHex(E, (i == 0u) ? 1u : 3u, 1);
-                    LogAppendStr(E, "->0x"); LogAppendHex(E, buf[1], 2);
-                }
-            }
-        }
-    } else {
-        LogAppendStr(E, " crcflag=clr");
-    }
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
 }
@@ -2094,22 +2056,6 @@ static VOID TouchThread(PVOID Ctx) {
                           : ((pt[1] == 0xFFu) ? 3u : 2u);
                 StarveNote(E, cls, loopIter);
             }
-            /* v1.4.0.17: ReK probe verdict - >=3 clean (non-fd/fe) frames
-               inside the armed 24-frame window = the fw took the 0x23
-               recalibration and resumed reporting. The locked
-               [FD x10][fill x1] cadence yields at most 2 clean frames per
-               window, so it cannot fake a cure. */
-            if (E->RekProbe > 0u && pt[1] != 0xFDu && pt[1] != 0xFEu) {
-                E->RekClean++;
-                if (E->RekClean >= 3u) {
-                    E->RekProbe = 0u;
-                    E->FdFeCooldown = 100u;
-                    LogAppendStr(E, "T1 REK CURE ok clean="); LogAppendHex(E, E->RekClean, 2);
-                    LogAppendStr(E, " pt1="); LogAppendHex(E, pt[1], 2);
-                    LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4);
-                    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
-                }
-            }
         }
 
         if (E->PostReflashProbe) {
@@ -2120,12 +2066,13 @@ static VOID TouchThread(PVOID Ctx) {
         }
         if (E->FdFeCooldown > 0u) E->FdFeCooldown--; /* v1.4.0.15 recovery cooldown */
 
-        /* WDT/ESD recovery signatures - consecutive-frame thresholds aligned to
-         * Lenovo TB710FU patch 9 (R3; same IC family): 0x77 needs >=3 consecutive
-         * frames (a single noisy frame is not WDT); 0xFD/0xFE need >10; before a
-         * 0xFE-triggered recovery the ACI error register 0x1FB605 is cleared with
-         * 0xA5 (write path gated TOUCH_T1_NOISE; semantics on the caihong HUAXING
-         * fw = T1 后复测). */
+        /* WDT/ESD recovery signatures. v1.4.0.19: aligned to tb710touch
+         * 933-939 (0x77/0xFE single frame = WDT signature -> immediate
+         * reflash). 0xFE now reflashes on the FIRST frame (see the fd/fe
+         * path below); 0x77 keeps the >=3-consecutive rule (a single noisy
+         * 0x77 frame is not WDT; 0x77 never appeared in the v1418 session).
+         * The ACI error register 0x1FB605 clear (0xA5) write path stays
+         * gated TOUCH_T1_NOISE. */
         if (pt[1] == 0x77u) {
             E->Wdt77Run++;
             if (E->Wdt77Run >= 3u) {
@@ -2137,20 +2084,25 @@ static VOID TouchThread(PVOID Ctx) {
             badRun = 0;
             continue;
         }
-        /* v1.4.0.15: 0xFD/0xFE crash recovery RESTORED (the v1.4.0.11 ESD
-           path, reclassified). The v1.4.0.14 forensics killed the arming-tick
-           theory: ticks fired on cadence with fwinfo 'ok', yet the fw emitted
-           zero contact frames all session - it degraded FF(idle) -> FD(crash
-           spew) within ~2 s of loop start and stayed there while the dump-tail
-           counter kept ticking (fw alive but stuck). v1.4.0.11, the only
-           working build, cured exactly this state with a full fw reflash after
-           >10 consecutive FD/FE frames (10 recoveries per session);
-           v1.4.0.12-14 removed the cure and touch died on the first crash.
-           The reference Windows driver for this IC family uses the same rule
-           (7x FD/FE = fw crash -> reflash). Like v1.4.0.11 the frames are
-           consumed here before the checksum gate; FD bytes inside otherwise
-           valid frames still reach the parser's id31 slot skip. The cooldown
-           and result logging keep a genuinely dead fw from reflash-looping. */
+        /* v1.4.0.19: reference-style DIRECT recovery (tb710touch 933-939:
+           a 0xFE frame IS the WDT signature -> immediate NvtBootAndFlash,
+           no probe/cooldown/ladder). The v1.4.0.17 staged cure proved dead
+           on the v1418 boot: REK cmd23 rb=0 on 24/24 cycles and the crc-cure
+           a no-op 24/24 (snap rst=0xA3 crc=0x00 every time) - every cycle
+           burned ~150 iters on the ladder before reaching the reflash that
+           actually worked. New rules:
+           - 0xFE single frame -> snapshot + immediate reflash (reference).
+             FE never appears in healthy traffic on this fw (v1418: zero FE
+             frames all session; every fd/fe run was a genuine crash), so a
+             single FE frame cannot false-trigger.
+           - 0xFD accumulates WdtFdFeRun; >10 -> snapshot + immediate reflash
+             (the proven v1.4.0.11 x11 cure - v1418 armed it 24/24). The run
+             now persists across FF fill frames and resets only on valid
+             frames (below), so the [FD x10][fill x1] cadence that defeated
+             the old consecutive rule (the v1.4.0.15/16 lock class, and what
+             STARVE exists for) also cures.
+           - Cooldown no longer gates recovery; it only arms after a FAILED
+           reflash so a genuinely dead fw cannot be reflash-looped. */
         if (pt[1] == 0xFDu || pt[1] == 0xFEu) {
             E->Wdt77Run = 0;
             E->FillRun = 0;
@@ -2167,47 +2119,28 @@ static VOID TouchThread(PVOID Ctx) {
                 for (ULONG k = 1u; k <= POINT_DATA_LEN; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
                 LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
-            /* v1.4.0.17: staged cure. Stage 1 (below) snapshots the crash
-               state and arms the ReK probe; stage 2 = probe expired ->
-               OPLUS crc-loop cure + the proven full reflash. The old
-               immediate-reflash behavior is preserved as the escalation. */
-            if (E->RekProbe > 0u) {
-                E->RekProbe--;
-                if (E->RekProbe == 0u) {
-                    LogAppendStr(E, "T1 REK probe expired, escalating\r\n");
-                    LogFlushToFile(E);
-                    NvtCrcLoopCure(E, loopIter);
-                    E->FdFeReflashes++;
-                    LogAppendStr(E, "T1 fdfe crash escalate reflash #"); LogAppendHex(E, E->FdFeReflashes, 2);
-                    LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
-                    TLOG("NT36532 fd/fe crash: ReK failed, crc cure + reflash\n");
-                    if (NvtBootAndFlash(E)) {
-                        LogAppendStr(E, "T1 fdfe reflash ok\r\n");
-                    } else {
-                        LogAppendStr(E, "T1 fdfe reflash FAIL\r\n");
-                    }
-                    LogFlushToFile(E);
-                    E->FdFeCooldown = 100u;
-                    E->PostReflashProbe = 1u;
-                }
-                continue;
-            }
-            if (E->WdtFdFeRun > 10u) {
+            if ((pt[1] == 0xFEu || E->WdtFdFeRun > 10u) && E->FdFeCooldown == 0u) {
                 E->WdtFdFeRun = 0;
-                if (E->FdFeCooldown == 0u) {
-                    E->RekTries++;
-                    NvtCrashSnapshot(E, loopIter);
-                    LogAppendStr(E, "T1 REK probe #"); LogAppendHex(E, E->RekTries, 2);
-                    LogAppendStr(E, " cmd=23 rb="); LogAppendHex(E, NvtSendHostCmd2(E, NVT_CMD_REK) ? 1u : 0u, 1);
-                    LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
-                    E->RekClean = 0u;
-                    E->RekProbe = 24u;
+                NvtCrashSnapshot(E, loopIter);
+                E->FdFeReflashes++;
+                LogAppendStr(E, "T1 fdfe direct reflash #"); LogAppendHex(E, E->FdFeReflashes, 2);
+                LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                TLOG("NT36532 fd/fe crash: direct reflash\n");
+                if (NvtBootAndFlash(E)) {
+                    LogAppendStr(E, "T1 fdfe reflash ok\r\n");
+                    E->PostReflashProbe = 1u;
+                } else {
+                    LogAppendStr(E, "T1 fdfe reflash FAIL, cooldown 100\r\n");
+                    E->FdFeCooldown = 100u;
                 }
+                LogFlushToFile(E);
             }
             continue;
         }
         E->Wdt77Run = 0;
-        E->WdtFdFeRun = 0;
+        /* v1.4.0.19: WdtFdFeRun is NOT reset here anymore - it persists
+           across fill/bad frames and resets only on valid frames (below),
+           so the [FD x10][fill x1] cadence accumulates past the x11 rule. */
 
         {
             BOOLEAN csumOk = VerifyPointChecksum(pt);
@@ -2279,6 +2212,7 @@ static VOID TouchThread(PVOID Ctx) {
         }
         badRun = 0;
         E->FillRun = 0; /* v1.4.0.14: a valid frame restarts the idle cadence */
+        E->WdtFdFeRun = 0; /* v1.4.0.19: only a valid frame clears the fd/fe crash run */
         /* v1.4.0.14 frame forensics: dump the first four valid frames in
            full, so coordinate layout questions never need another boot. */
         if (E->DumpCnt[3] < 4u) {
@@ -2369,12 +2303,49 @@ static VOID TouchThread(PVOID Ctx) {
         /* Build Hybrid-Mode list: currently down + just released.
            frameSkip (full id=30 status frame): NO release-diff - the frame
            carries no contact state, so the held-finger diff must not run
-           (the mass-release fix; see the parse-loop note above). */
+           (the mass-release fix; see the parse-loop note above).
+           v1.4.0.19 persistence filter: the v1418 boot pushed ~8558 HID
+           reports (~40/s) while idle - HUAXING fw noise contact blocks
+           (id 1-10, evt 1/2, valid coords) riding idle "real" frames,
+           re-pushed by the held-finger throttle until the fw crashed and
+           the system died. A contact now needs >=2 consecutive frames
+           (same slot, coords within TOUCH_PERSIST_JUMP) before its first
+           push and >=2 consecutive absent frames before its release
+           (~8 ms extra at the 4 ms poll, imperceptible). Single-frame
+           noise is dropped (PhantomDrop counter); systematic noise that
+           survives the filter is exposed by the rate-limited "susp first"
+           / "hold-refresh" suspect logs (id/xy/byte5) for the next filter
+           pass. */
         struct { UCHAR tip; UCHAR id; USHORT x; USHORT y; } ev[TOUCH_MAX_FINGERS];
         ULONG evCnt = 0;
         if (!frameSkip)
         for (ULONG s = 0; s < TOUCH_MAX_FINGERS; s++) {
             if (nowDown[s]) {
+                E->AbsentRun[s] = 0u;
+                BOOLEAN fresh = FALSE;
+                if (!E->Confirmed[s]) {
+                    ULONG dx = (nowX[s] >= E->CandX[s]) ? (nowX[s] - E->CandX[s]) : (E->CandX[s] - nowX[s]);
+                    ULONG dy = (nowY[s] >= E->CandY[s]) ? (nowY[s] - E->CandY[s]) : (E->CandY[s] - nowY[s]);
+                    if (E->CandRun[s] == 0u || dx > TOUCH_PERSIST_JUMP || dy > TOUCH_PERSIST_JUMP) {
+                        E->CandX[s] = nowX[s];
+                        E->CandY[s] = nowY[s];
+                        E->CandRun[s] = 1u;
+                        if (E->SuspLogCount < 16u) {
+                            E->SuspLogCount++;
+                            LogAppendTime(E);
+                            LogAppendStr(E, " T1 susp first id="); LogAppendHex(E, (UCHAR)(s + 1u), 1);
+                            LogAppendStr(E, " x="); LogAppendHex(E, nowX[s], 4);
+                            LogAppendStr(E, " y="); LogAppendHex(E, nowY[s], 4);
+                            LogAppendStr(E, " b5="); LogAppendHex(E, pt[1u + 6u * s + 5u], 2);
+                            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                        }
+                        continue;
+                    }
+                    E->CandRun[s]++;
+                    if (E->CandRun[s] < 2u) continue;
+                    E->Confirmed[s] = TRUE;
+                    fresh = TRUE;
+                }
                 /* v1.4.0.12: held fingers re-report only on movement or every
                    5th frame (~20 ms at the 4 ms poll). The old every-frame
                    push ran ~250 reports/s per finger and saturated the HID
@@ -2382,7 +2353,22 @@ static VOID TouchThread(PVOID Ctx) {
                    churn). Releases below always push. */
                 BOOLEAN moved = (nowX[s] != E->PushX[s]) || (nowY[s] != E->PushY[s]);
                 BOOLEAN refresh = (loopIter - E->PushFrame[s]) >= 5u;
-                if (!moved && !refresh) continue;
+                if (!fresh && !moved && !refresh) continue;
+                if (!fresh && !moved) {
+                    /* No-move refresh push: phantom-suspect stats, so the
+                       next boot can tell held fingers from systematic noise. */
+                    E->HoldRefresh++;
+                    if (E->HoldRefreshLog < 8u) {
+                        E->HoldRefreshLog++;
+                        LogAppendTime(E);
+                        LogAppendStr(E, " T1 hold-refresh #"); LogAppendHex(E, E->HoldRefresh, 4);
+                        LogAppendStr(E, " id="); LogAppendHex(E, (UCHAR)(s + 1u), 1);
+                        LogAppendStr(E, " x="); LogAppendHex(E, nowX[s], 4);
+                        LogAppendStr(E, " y="); LogAppendHex(E, nowY[s], 4);
+                        LogAppendStr(E, " b5="); LogAppendHex(E, pt[1u + 6u * s + 5u], 2);
+                        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+                    }
+                }
                 E->PushX[s] = nowX[s];
                 E->PushY[s] = nowY[s];
                 E->PushFrame[s] = loopIter;
@@ -2391,12 +2377,21 @@ static VOID TouchThread(PVOID Ctx) {
                 ev[evCnt].x   = nowX[s];
                 ev[evCnt].y   = nowY[s];
                 evCnt++;
-            } else if (prevDown[s]) {
-                ev[evCnt].tip = 0u;
-                ev[evCnt].id  = (UCHAR)s;
-                ev[evCnt].x   = prevX[s];
-                ev[evCnt].y   = prevY[s];
-                evCnt++;
+            } else if (E->Confirmed[s]) {
+                E->AbsentRun[s]++;
+                if (E->AbsentRun[s] >= 2u) {
+                    ev[evCnt].tip = 0u;
+                    ev[evCnt].id  = (UCHAR)s;
+                    ev[evCnt].x   = prevX[s];
+                    ev[evCnt].y   = prevY[s];
+                    evCnt++;
+                    E->Confirmed[s] = FALSE;
+                    E->CandRun[s] = 0u;
+                    E->AbsentRun[s] = 0u;
+                }
+            } else if (E->CandRun[s] != 0u) {
+                E->CandRun[s] = 0u; /* single-frame noise: dropped, never pushed */
+                E->PhantomDrop++;
             }
         }
 
@@ -2570,6 +2565,8 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, "/"); LogAppendHex(E, E->FlashFailCount, 2);
             LogAppendStr(E, " idle="); LogAppendHex(E, E->IdleFrames, 4);
             LogAppendStr(E, " ac="); LogAppendHex(E, E->OnAc ? 1u : 0u, 1);
+            LogAppendStr(E, " pd="); LogAppendHex(E, E->PhantomDrop, 4);
+            LogAppendStr(E, " hr="); LogAppendHex(E, E->HoldRefresh, 4);
 #if TOUCH_T1_PEN
             LogAppendStr(E, " pen="); LogAppendHex(E, E->PenFrames, 4);
             LogAppendStr(E, "/"); LogAppendHex(E, E->PenSamples, 4);
@@ -2707,7 +2704,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.18 live-package enabled log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.19 live-package enabled direct-recover persist-filter log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");

@@ -221,7 +221,7 @@ if (Test-Path -LiteralPath $SetupApiLog) {
     Add-Log 'no setupapi.dev.log yet (pre-enable)'
 }
 
-Add-Log 'stage: install v1.4.0.18 package'
+Add-Log 'stage: install v1.4.0.19 package'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
 Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
 
