@@ -166,6 +166,18 @@
  *     routing), keeps the ticks/dumps/throttle, and adds a 500-frame
  *     cooldown after each recovery attempt, a post-reflash first-frame
  *     probe, and iter stamps on every forensic dump.
+ *   - v1.4.0.16 = starvation-window rescue + wrapping log. The v1.4.0.15
+ *     boot proved touch returns after each fd/fe reflash cure but then dies
+ *     for good: the fw can lock into a periodic [FD x10][fill x1] placeholder
+ *     cadence in which WdtFdFeRun resets every 11th frame, the >10-consecutive
+ *     rule never fires and no rescue ever happens again (the v1415 log end sat
+ *     inside exactly this pattern). Every polled frame is now classified into
+ *     a 256-frame window (fd/fe / real / fill); a window with >=50% fd/fe and
+ *     zero real frames triggers the same reflash cure (shared 500-frame
+ *     cooldown + post-reflash probe). The 64K log buffer also wraps (keeps the
+ *     newest 48K behind a marker) and each flush truncates the ESP file, so
+ *     the death tail is never lost again (v1.4.0.15 hit the cap and dropped
+ *     everything after it).
  */
 
 #include "wdm_arm64.h"
@@ -518,6 +530,12 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          FdFeReflashes;  /* v1.4.0.15 fd/fe crash-recovery reflashes */
     ULONG          FdFeCooldown;   /* v1.4.0.15 frames to skip after a recovery */
     ULONG          PostReflashProbe; /* v1.4.0.15 first-frame probe after reflash */
+    ULONG          StarveIdx;      /* v1.4.0.16 frames classified in the open window */
+    ULONG          StarveFd;       /* v1.4.0.16 fd/fe frames in the open window */
+    ULONG          StarveReal;     /* v1.4.0.16 non-placeholder frames in the open window */
+    ULONG          StarveFill;     /* v1.4.0.16 0xFF fill frames in the open window */
+    ULONG          StarveWindows;  /* v1.4.0.16 completed 256-frame windows */
+    ULONG          StarveReflashes; /* v1.4.0.16 starvation-triggered reflashes */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -624,8 +642,22 @@ static PDEVICE_OBJECT GetNextDev(PDEVICE_OBJECT DevObj) {
 }
 
 /* ---- Boot log (PASSIVE_LEVEL; ESP path supplied by the live harness) ---- */
+/* v1.4.0.16: when the 64K buffer fills, keep the newest 48K behind a wrap
+ * marker instead of dropping every later line - the v1.4.0.15 boot hit the
+ * cap and lost the death tail that way. Caller holds E->Lock. */
+static VOID LogCompactLocked(PTOUCH_DEV_EXT E) {
+    static const CHAR kMarker[] = "\r\n=== LOG WRAPPED: newest 48K kept ===\r\n";
+    const ULONG mlen = (ULONG)(sizeof(kMarker) - 1u);
+    const ULONG keep = (ULONG)sizeof(E->LogBuf) - mlen - 1u;
+    memmove(E->LogBuf + mlen, E->LogBuf + (sizeof(E->LogBuf) - keep), keep);
+    memcpy(E->LogBuf, kMarker, mlen);
+    E->LogLen = mlen + keep;
+    E->LogBuf[E->LogLen] = 0;
+}
+
 static VOID LogAppendStr(PTOUCH_DEV_EXT E, PCSTR s) {
     KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+    if (E->LogLen + 1 >= sizeof(E->LogBuf)) LogCompactLocked(E);
     while (*s && E->LogLen + 1 < sizeof(E->LogBuf)) {
         E->LogBuf[E->LogLen++] = *s++;
     }
@@ -636,6 +668,7 @@ static VOID LogAppendStr(PTOUCH_DEV_EXT E, PCSTR s) {
 static VOID LogAppendHex(PTOUCH_DEV_EXT E, ULONG v, ULONG digits) {
     static const CHAR hex[] = "0123456789ABCDEF";
     KIRQL oldIrql = KeAcquireSpinLockRaiseToDpc(&E->Lock);
+    if (E->LogLen + digits + 1 >= sizeof(E->LogBuf)) LogCompactLocked(E);
     for (LONG i = (LONG)digits - 1; i >= 0; i--) {
         if (E->LogLen + 1 < sizeof(E->LogBuf)) {
             E->LogBuf[E->LogLen++] = hex[(v >> (i * 4)) & 0xFu];
@@ -750,6 +783,14 @@ static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
         NTSTATUS ws = ZwWriteFile(h, NULL, NULL, NULL, &iosb, E->LogSnapshot, len, NULL, NULL);
         E->LogWriteSt = ws;
         (VOID)ZwFlushBuffersFile(h, &iosb);   /* make the step marker survive a hard crash (900E dump) */
+        /* v1.4.0.16: truncate stale bytes past len - after a log wrap the
+         * buffer shrinks and the file would otherwise keep the old tail. */
+        {
+            IO_STATUS_BLOCK iosbTrunc;
+            FILE_END_OF_FILE_INFORMATION eofi;
+            eofi.EndOfFile.QuadPart = (LONGLONG)len;
+            (VOID)ZwSetInformationFile(h, &iosbTrunc, &eofi, sizeof(eofi), FileEndOfInformation);
+        }
         ZwClose(h);
     }
     KeSetEvent(&E->LogLock, IO_NO_INCREMENT, FALSE);
@@ -1601,6 +1642,47 @@ static BOOLEAN VerifyPointChecksum(const UCHAR *pt) {
     return (sum == pt[POINT_CHECKSUM_LEN]);
 }
 
+/* v1.4.0.16 starvation rescue: classify every polled frame into a 256-frame
+ * window; fd >= 50% with zero real frames = the fw spews placeholders with no
+ * contact data. The v1.4.0.15 boot showed such a [FD x10][fill x1] cadence
+ * defeats the >10-consecutive rule (WdtFdFeRun resets every 11th frame), so
+ * touch locked dead with no rescue ever firing again. Reflash with the same
+ * cure + cooldown + post-reflash probe as the x11 path. */
+#define STARVE_WIN     256u
+#define STARVE_FD_TRIP 128u
+
+static VOID StarveNote(PTOUCH_DEV_EXT E, UCHAR cls, ULONG iter) {
+    if (cls == 1u) E->StarveFd++;
+    else if (cls == 2u) E->StarveReal++;
+    else E->StarveFill++;
+    E->StarveIdx++;
+    if (E->StarveIdx < STARVE_WIN) return;
+    E->StarveIdx = 0;
+    E->StarveWindows++;
+    LogAppendStr(E, "T1 win fd="); LogAppendHex(E, E->StarveFd, 3);
+    LogAppendStr(E, " fill="); LogAppendHex(E, E->StarveFill, 3);
+    LogAppendStr(E, " real="); LogAppendHex(E, E->StarveReal, 3);
+    LogAppendStr(E, " w="); LogAppendHex(E, E->StarveWindows, 4);
+    LogAppendStr(E, " @iter="); LogAppendHex(E, iter, 4);
+    if (E->StarveFd >= STARVE_FD_TRIP && E->StarveReal == 0u && E->FdFeCooldown == 0u) {
+        E->StarveReflashes++;
+        LogAppendStr(E, " T1 STARVE reflash #"); LogAppendHex(E, E->StarveReflashes, 2);
+        if (NvtBootAndFlash(E)) {
+            LogAppendStr(E, " ok\r\n");
+        } else {
+            LogAppendStr(E, " FAIL\r\n");
+        }
+        E->FdFeCooldown = 500u;
+        E->PostReflashProbe = 1u;
+    } else {
+        LogAppendStr(E, "\r\n");
+    }
+    LogFlushToFile(E);
+    E->StarveFd = 0;
+    E->StarveReal = 0;
+    E->StarveFill = 0;
+}
+
 static VOID TouchThread(PVOID Ctx) {
     PTOUCH_DEV_EXT E = (PTOUCH_DEV_EXT)Ctx;
     UCHAR pt[POINT_DATA_LEN + 4u];
@@ -1619,7 +1701,7 @@ static VOID TouchThread(PVOID Ctx) {
     KeQueryPerformanceCounter(&freq);
     if (freq.QuadPart <= 0) freq.QuadPart = 19200000LL;
 
-    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.15 start\r\n");
+    LogAppendStr(E, "caihong NT36532 touch driver v1.4.0.16 start\r\n");
     LogFlushToFile(E);
     E->LastDownKpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart; /* doze arming baseline */
 
@@ -1832,6 +1914,14 @@ static VOID TouchThread(PVOID Ctx) {
                     NvtSetPage(E, NVT_EVENT_BUF_ADDR);
                 }
                 continue;
+            }
+            /* v1.4.0.16: starvation-window classification of every frame that
+               reads back: 1 = fd/fe crash placeholder, 2 = real data,
+               3 = 0xFF idle fill. */
+            {
+                UCHAR cls = (pt[1] == 0xFDu || pt[1] == 0xFEu) ? 1u
+                          : ((pt[1] == 0xFFu) ? 3u : 2u);
+                StarveNote(E, cls, loopIter);
             }
         }
 
@@ -2410,7 +2500,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.15 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.16 live-package enabled log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
