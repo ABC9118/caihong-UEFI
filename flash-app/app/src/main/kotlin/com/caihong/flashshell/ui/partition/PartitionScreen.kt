@@ -1,12 +1,6 @@
 package com.caihong.flashshell.ui.partition
 
-import android.content.Context
-import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.view.HapticFeedbackConstants
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -42,12 +36,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +64,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -74,6 +73,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
+import com.caihong.flashshell.data.FileBrowserMath
+import com.caihong.flashshell.data.FileBrowserRepository
+import com.caihong.flashshell.data.FileEntry
 import com.caihong.flashshell.data.HomeBandMath
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
@@ -957,120 +959,218 @@ private data class PartitionBackupController(
     val start: (PartitionRow) -> Unit,
 )
 
-private data class PendingBackup(val alias: String, val expectedBytes: Long)
-
 @Composable
 private fun rememberPartitionBackupController(): PartitionBackupController {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     var state by remember { mutableStateOf<PartitionBackupState>(PartitionBackupState.Idle) }
-    var pending by remember { mutableStateOf<PendingBackup?>(null) }
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(PartitionBackupNaming.MIME),
-    ) { uri ->
-        val target = pending
-        pending = null
-        if (uri == null || target == null) {
-            state = PartitionBackupState.Idle
-        } else {
-            state = PartitionBackupState.Running(target.alias)
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    backupToUserDestination(context, uri, target)
-                }
-                state = if (result is RootResult.Ok) {
-                    // 备份结果触觉（批 4）：成功 CONFIRM（API 30+，minSdk 31 无需守卫）、
-                    // 失败 LongPress。
-                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    PartitionBackupState.Done(target.alias)
-                } else {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    PartitionBackupState.Failed(target.alias)
-                }
+    var pickerRow by remember { mutableStateOf<PartitionRow?>(null) }
+
+    fun runBackup(partition: PartitionRow, dirPath: String, fileName: String) {
+        val alias = partition.byName ?: partition.name
+        state = PartitionBackupState.Running(alias)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                backupToPath(alias, "$dirPath/$fileName", partition.sizeBytes)
+            }
+            state = if (result is RootResult.Ok) {
+                // 备份结果触觉（批 4）：成功 CONFIRM（API 30+，minSdk 31 无需守卫）、
+                // 失败 LongPress。
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                PartitionBackupState.Done(alias)
+            } else {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                PartitionBackupState.Failed(alias)
             }
         }
     }
-    return PartitionBackupController(state) { row ->
+
+    val pickerTarget = pickerRow
+    if (pickerTarget != null) {
+        BackupDestinationDialog(
+            row = pickerTarget,
+            onDismiss = { pickerRow = null },
+            onConfirm = { dirPath, fileName ->
+                pickerRow = null
+                runBackup(pickerTarget, dirPath, fileName)
+            },
+        )
+    }
+    return PartitionBackupController(state) { partition ->
         if (state !is PartitionBackupState.Running) {
-            val target = PendingBackup(row.byName ?: row.name, row.sizeBytes)
-            pending = target
-            picker.launch(PartitionBackupNaming.suggestedName(target.alias))
+            pickerRow = partition
         }
     }
 }
 
-private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
-    context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.DISPLAY_NAME),
-        null,
-        null,
-        null,
-    )?.use { cursor ->
-        if (!cursor.moveToFirst()) return@use null
-        val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (column >= 0) cursor.getString(column) else null
-    }
-}.getOrNull()
-
-/** 供应商上报的目标文件大小；-1 表示该供应商不提供 SIZE 列。 */
-private fun queryContentSize(context: Context, uri: Uri): Long = runCatching {
-    context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.SIZE),
-        null,
-        null,
-        null,
-    )?.use { cursor ->
-        val column = cursor.getColumnIndex(OpenableColumns.SIZE)
-        if (!cursor.moveToFirst() || column < 0 || cursor.isNull(column)) -1L
-        else cursor.getLong(column)
-    } ?: -1L
-}.getOrDefault(-1L)
-
 /**
- * SAF 路径选择后的备份流程：dd 之前先把扩展名强制成 `.img`（供应商自动改名时
- * 用 renameDocument 改回，修不了就立刻失败，不浪费整盘传输），再 raw dd 写入
- * 用户选定位置，最后校验大小；任何失败都删除半成品，不留下错误后缀或空文件。
+ * 直写备份到应用内浏览器选定路径（批 7）：dd of= 直写；失败或体积不符删除
+ * 半成品（同旧 SAF 流口径）；体积从父目录列表回读，读不到则信任 dd 退出码。
  */
-private fun backupToUserDestination(
-    context: Context,
-    uri: Uri,
-    target: PendingBackup,
-): RootResult {
-    val resolver = context.contentResolver
-    val desired = PartitionBackupNaming.suggestedName(target.alias)
-    if (!PartitionBackupNaming.hasImgSuffix(queryDisplayName(context, uri).orEmpty())) {
-        runCatching { DocumentsContract.renameDocument(resolver, uri, desired) }
-    }
-    val fixedName = queryDisplayName(context, uri).orEmpty()
-    if (!PartitionBackupNaming.hasImgSuffix(fixedName)) {
-        runCatching { resolver.delete(uri, null, null) }
-        return RootResult.Failed("destination is not *.img: $fixedName")
-    }
-    val backup = backupPartition(context, uri, target.alias)
+private fun backupToPath(alias: String, destPath: String, expectedBytes: Long): RootResult {
+    val backup = RootExec.run(RootCommand.BackupByNameTo(alias, destPath))
     if (backup !is RootResult.Ok) {
-        runCatching { resolver.delete(uri, null, null) }
+        FileBrowserRepository.delete(listOf(destPath))
         return backup
     }
-    val size = queryContentSize(context, uri)
-    if (!PartitionBackupNaming.backupSizeAccepted(size, target.expectedBytes)) {
-        runCatching { resolver.delete(uri, null, null) }
-        return RootResult.Failed(
-            "backup size rejected: actual=$size expected=${target.expectedBytes}",
-        )
+    val parent = FileBrowserMath.parentPath(destPath) ?: return backup
+    val listing = RootExec.run(RootCommand.ListDirectory(parent))
+    if (listing is RootResult.Ok) {
+        val actual = FileBrowserMath.parseDirectoryListing(listing.stdout)
+            .firstOrNull { it.path == destPath }?.sizeBytes ?: -1L
+        if (!PartitionBackupNaming.backupSizeAccepted(actual, expectedBytes)) {
+            FileBrowserRepository.delete(listOf(destPath))
+            return RootResult.Failed(
+                "backup size rejected: actual=$actual expected=$expectedBytes",
+            )
+        }
     }
     return backup
 }
 
-private fun backupPartition(context: Context, uri: Uri, alias: String): RootResult {
-    val output = runCatching { context.contentResolver.openOutputStream(uri, "w") }
-        .getOrNull()
-        ?: return RootResult.Failed("cannot open backup destination")
-    return runCatching {
-        output.use { RootExec.backup(RootCommand.BackupByName(alias), it) }
-    }.getOrElse { RootResult.Failed(it.message ?: "backup failed") }
+/**
+ * 备份位置选择（批 7，用户裁定）：弹出自家文件管理器的目录浏览（内部存储为根），
+ * 确认目标后后台按 `<分区名>.img` 导出（重名自动递增）。
+ */
+@Composable
+private fun BackupDestinationDialog(
+    row: PartitionRow,
+    onDismiss: () -> Unit,
+    onConfirm: (dirPath: String, fileName: String) -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    var path by remember { mutableStateOf(FileBrowserMath.InternalStorageRoot) }
+    var entries by remember { mutableStateOf<List<FileEntry>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val alias = row.byName ?: row.name
+    val dirs = entries?.filter { it.isDirectory }.orEmpty()
+    val suggested = PartitionBackupNaming.uniqueDisplayName(
+        alias,
+        entries?.map { it.name }?.toSet().orEmpty(),
+    )
+    val atRoot = FileBrowserMath.normalizeAbsolutePath(path) ==
+        FileBrowserMath.normalizeAbsolutePath(FileBrowserMath.InternalStorageRoot)
+
+    LaunchedEffect(path) {
+        val result = withContext(Dispatchers.IO) { FileBrowserRepository.listDirectory(path) }
+        when (result) {
+            is RootResult.Ok -> {
+                entries = FileBrowserMath.parseDirectoryListing(result.stdout)
+                error = null
+            }
+            is RootResult.Denied -> {
+                entries = emptyList()
+                error = result.message
+            }
+            is RootResult.Failed -> {
+                entries = emptyList()
+                error = result.message.lineSequence().firstOrNull { it.isNotBlank() }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.partition_backup_pick_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val parent = FileBrowserMath.parentPath(
+                                FileBrowserMath.normalizeAbsolutePath(path),
+                            )
+                            if (parent != null) path = parent
+                        },
+                        enabled = !atRoot,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowUp,
+                            contentDescription = stringResource(R.string.files_up),
+                            tint = colors.content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = path,
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = colors.secondaryContent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.partition_backup_will_save, suggested),
+                    style = GlasmioTheme.typography.bodySmall,
+                    color = colors.secondaryContent,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(240.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        entries == null -> CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.secondaryContent,
+                        )
+                        error != null -> Text(
+                            text = error.orEmpty(),
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = AtlasColors.Danger,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        dirs.isEmpty() -> Text(
+                            text = stringResource(R.string.files_empty_folder),
+                            style = GlasmioTheme.typography.bodyMedium,
+                            color = colors.secondaryContent,
+                        )
+                        else -> LazyColumn(Modifier.fillMaxWidth()) {
+                            items(dirs) { dir ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { path = dir.path }
+                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = AtlasColors.Info,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        text = dir.name,
+                                        style = GlasmioTheme.typography.bodyMedium,
+                                        color = colors.content,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(path, suggested) }) {
+                Text(stringResource(R.string.partition_backup_save_here))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

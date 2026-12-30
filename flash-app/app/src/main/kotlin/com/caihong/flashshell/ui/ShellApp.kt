@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -104,9 +105,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
-import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioTooltip
 
@@ -307,9 +306,9 @@ fun ShellApp() {
             SfIcon(if (darkTheme) "sun.max" else "moon", null)
         }
     }
-    // 管理范围回退动作（仅非 TopTabs 布局）：顶栏布局下范围切换已改挂在胶囊右侧的
-    // GlasmioSegmentedControl；底栏/侧栏布局没有顶栏胶囊，退回头部菜单（上游
-    // GlasmioHeaderAction menuAnchor + GlasmioMenu，GlasmioNavigationBackMenu 同范式）。
+    // 管理范围动作（批 7 全布局统一）：管理页激活时顶栏出现滑块图标，点击弹出
+    // 上游 GlasmioMenu（GlasmioHeaderAction menuAnchor 锚定，原 TopTabs 胶囊旁
+    // GlasmioSegmentedControl hack 撤下——用户裁定改弹出式）。
     val manageScopeAction = GlasmioHeaderAction(
         key = "manage.scope",
         visualKey = "slider.horizontal.3",
@@ -380,12 +379,15 @@ fun ShellApp() {
                         Modifier.fillMaxSize()
                             .background(LocalGlassColors.current.groupedBackground),
                     ) {
-                        if (currentKey == "Flash#wizard") {
-                            FlashWizardScreen(
-                                onFinish = { finishFlashWizard() },
-                                onCancel = navigateBack,
-                            )
-                        } else {
+                        val wizardOpen = currentKey == "Flash#wizard"
+                        // 部署过渡（批 7）：向导整屏自右侧滑入/右缘滑出（减弱动效退化为
+                        // 纯淡入淡出）；壳脚手架原地淡出，导航状态仍住壳级不丢。
+                        AnimatedVisibility(
+                            visible = !wizardOpen,
+                            enter = if (reducedMotion) fadeIn(tween(160)) else fadeIn(tween(220)),
+                            exit = if (reducedMotion) fadeOut(tween(120)) else fadeOut(tween(160)),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
                             GlasmioAdaptiveNavigationScaffold(
                         state = adaptiveNavigation,
                         contentBackdrop = navigationBackdrop,
@@ -420,11 +422,9 @@ fun ShellApp() {
                                         GlasmioHeaderGroup(
                                             "primary",
                                             buildList {
-                                                if (isManageRoot &&
-                                                    navigationLayout != GlasmioNavigationLayout.TopTabs
-                                                ) {
-                                                    add(manageScopeAction)
-                                                }
+                                                // 批 7：范围切换图标全布局统一挂顶栏（管理页
+                                                // 激活时出现），点击弹上游 GlasmioMenu。
+                                                if (isManageRoot) add(manageScopeAction)
                                                 if (hasPageRefresh) add(refreshAction)
                                                 add(themeToggleAction)
                                             },
@@ -453,47 +453,6 @@ fun ShellApp() {
                                             sidebarToggleLabel = stringResource(R.string.nav_sidebar_toggle),
                                             modifier = Modifier.widthIn(max = capped),
                                         )
-                                        // 管理范围切换（用户裁定 2026-12-29）：选中管理 tab 后
-                                        // 在顶栏胶囊右缘展开上游 GlasmioSegmentedControl（苹果式
-                                        // 上下文展开）；偏移按胶囊自然宽度计算，tab bar 保持居中不动。
-                                        AnimatedVisibility(
-                                            visible = selectedRoot == Screen.Manage.name,
-                                            // 减弱动效（批 4）：去掉横滑，仅淡入。
-                                            enter = if (reducedMotion) {
-                                                fadeIn(tween(160))
-                                            } else {
-                                                fadeIn(tween(160)) +
-                                                    slideInHorizontally(tween(240)) { -it }
-                                            },
-                                            exit = fadeOut(tween(120)),
-                                            modifier = Modifier
-                                                .align(Alignment.CenterStart)
-                                                .padding(
-                                                    start = (maxWidth + minOf(
-                                                        GlasmioTabBarDefaults.preferredWidth(
-                                                            tabItems,
-                                                            showsSidebar = true,
-                                                        ),
-                                                        capped,
-                                                    )) / 2 + 12.dp,
-                                                ),
-                                        ) {
-                                            GlasmioSegmentedControl(
-                                                items = listOf(
-                                                    0 to stringResource(R.string.manage_scope_android),
-                                                    1 to stringResource(R.string.manage_scope_windows),
-                                                ),
-                                                selected = manageScope,
-                                                onSelected = {
-                                                    if (it != manageScope) {
-                                                        view.performHapticFeedback(
-                                                            HapticFeedbackConstants.VIRTUAL_KEY,
-                                                        )
-                                                    }
-                                                    manageScope = it
-                                                },
-                                            )
-                                        }
                                     }
                                 }
                             } else null,
@@ -559,19 +518,37 @@ fun ShellApp() {
                         }
                     }
                         }
+                        AnimatedVisibility(
+                            visible = wizardOpen,
+                            enter = if (reducedMotion) {
+                                fadeIn(tween(180))
+                            } else {
+                                fadeIn(tween(160)) + slideInHorizontally(tween(280)) { it }
+                            },
+                            exit = if (reducedMotion) {
+                                fadeOut(tween(120))
+                            } else {
+                                fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { it }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            FlashWizardScreen(
+                                onFinish = { finishFlashWizard() },
+                                onCancel = navigateBack,
+                            )
+                        }
                         if (searchOpen) {
                             UnifiedSearchDialog(
                                 onDismiss = { searchOpen = false },
                                 onResult = ::openSearchResult,
                             )
                         }
-                        // 管理范围回退菜单（非 TopTabs 布局）：锚在头部 manage.scope 动作上
-                        // （menuAnchorState 用触发器布局定位）；顶栏布局下范围切换在胶囊右侧，
-                        // 此菜单不展开。
+                        // 管理范围菜单（批 7 全布局统一）：锚在头部 manage.scope 动作上
+                        // （menuAnchorState 用触发器布局定位）；管理页激活时顶栏出现滑块
+                        // 图标，点击弹出安卓/Windows 切换。
                         GlasmioMenu(
                             expanded = manageScopeMenuExpanded &&
-                                selectedRoot == Screen.Manage.name &&
-                                navigationLayout != GlasmioNavigationLayout.TopTabs,
+                                selectedRoot == Screen.Manage.name,
                             onExpandedChange = { manageScopeMenuExpanded = it },
                             itemCount = 2,
                             menuAnchorState = manageScopeMenuAnchor,

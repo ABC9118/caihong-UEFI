@@ -217,6 +217,42 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
+    /**
+     * 直写备份到应用内浏览器选定的文件路径（批 7）：dd of= 直写（替代旧 SAF
+     * 流出口），路径 shell 引用、禁换行；体积校验与半成品清理由调用方负责。
+     */
+    data class BackupByNameTo(val alias: String, val destPath: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "dd if=/dev/block/by-name/$alias bs=4M of=${shQuote(destPath)} conv=sparse",
+        ),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(destPath.none { it == '\n' || it == '\r' }) { "invalid backup destination" }
+        }
+    }
+
+    /**
+     * 分享预处理（批 7）：把源文件复制到应用缓存目录并把属主交给应用 uid
+     * （FileProvider 方可读取）；uid 为进程自身 applicationInfo.uid。
+     */
+    data class PrepareShare(val srcPath: String, val destPath: String, val appUid: Int) : RootCommand(
+        listOf(
+            "su", "-c",
+            "mkdir -p ${shQuote(destPath.substringBeforeLast('/'))} && " +
+                "cp ${shQuote(srcPath)} ${shQuote(destPath)} && " +
+                "chown $appUid:$appUid ${shQuote(destPath)} && " +
+                "chmod 644 ${shQuote(destPath)}",
+        ),
+    ) {
+        init {
+            require(appUid > 0) { "invalid app uid" }
+            require(srcPath.none { it == '\n' || it == '\r' }) { "invalid source path" }
+            require(destPath.none { it == '\n' || it == '\r' }) { "invalid destination path" }
+        }
+    }
+
     /** 分区尺寸只读后备：部分 ROM 阻止 app 域直接读取 proc 时由已授权 root 读同一文件。 */
     object ReadProcPartitions : RootCommand(listOf("su", "-c", "cat /proc/partitions"))
 

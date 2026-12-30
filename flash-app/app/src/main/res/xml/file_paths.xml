@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 批 7 分享出口：FileProvider 仅暴露 cache/share/（ACTION_SEND 临时读授权），
+     不暴露应用私有目录其他面。 -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

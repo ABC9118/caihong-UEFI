@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.files
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -65,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.BrowserTarget
 import com.caihong.flashshell.data.FileBrowserMath
@@ -75,6 +77,8 @@ import com.caihong.flashshell.data.FileEntryKind
 import com.caihong.flashshell.data.MountableVolume
 import com.caihong.flashshell.data.MountableVolumeKind
 import com.caihong.flashshell.data.VolumeMountState
+import com.caihong.flashshell.engine.RootCommand
+import com.caihong.flashshell.engine.RootExec
 import com.caihong.flashshell.engine.RootResult
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPageHeader
@@ -87,6 +91,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,8 +100,10 @@ import kotlinx.coroutines.withContext
  * 文件分页（批 6 双栏重设计，参照 OpenManager 双栏范式——仅设计参考，无代码取自其 GPLv3 源）：
  * 宽幅=左右两个独立 FilePane（各 weight 1f），窄幅=上下堆叠。每 pane 自带位置 chip 行
  * （内部存储/系统根/可挂载卷）+目录浏览+选择/搜索/文件操作；剪贴板提升到 FilesScreen
- * 共享——A pane 复制、B pane 粘贴直接可用。卷 chip 点击=挂载后打开（挂载中显 spinner）；
- * chip 为自绘胶囊——上游 0.1.7 无"动态位置列表+挂载态"控件，此为唯一自绘面。
+ * 共享——A pane 复制、B pane 粘贴直接可用；选择栏另有"复制/移动到他栏"快速动作与
+ * 单文件分享（批 7）。卷 chip 内独立"挂载"按钮触发挂载（点位置不自动挂载，用户
+ * 裁定 2026-12-30），已挂载态点击=打开。chip 为自绘胶囊——上游 0.1.7 无"动态位置
+ * 列表+挂载态"控件，此为唯一自绘面。
  * 顶栏刷新（LocalShellRefreshTick）=重扫卷列表；pane 内刷新=重读当前目录。
  */
 @Composable
@@ -110,6 +117,19 @@ fun FilesScreen() {
     var volumeError by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var clipboard by remember { mutableStateOf<FileClipboard?>(null) }
+    val internalTitle = stringResource(R.string.files_internal_storage)
+
+    fun internalTarget() = BrowserTarget(
+        id = "device:internal",
+        title = internalTitle,
+        rootPath = FileBrowserMath.InternalStorageRoot,
+        readOnly = false,
+    )
+
+    // 双栏目标提升到页级（批 7）：选择栏"复制/移动到他栏"要读对面栏当前目录；
+    // 各 pane 位置切换经 onTargetChange 写回。
+    var leftTarget by remember { mutableStateOf(internalTarget()) }
+    var rightTarget by remember { mutableStateOf(internalTarget()) }
 
     fun loadVolumes() {
         if (refreshing) return
@@ -171,12 +191,18 @@ fun FilesScreen() {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         FilePane(
+                            target = leftTarget,
+                            onTargetChange = { leftTarget = it },
+                            otherTarget = rightTarget,
                             volumes = volumes,
                             clipboard = clipboard,
                             onClipboardChange = { clipboard = it },
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                         FilePane(
+                            target = rightTarget,
+                            onTargetChange = { rightTarget = it },
+                            otherTarget = leftTarget,
                             volumes = volumes,
                             clipboard = clipboard,
                             onClipboardChange = { clipboard = it },
@@ -189,12 +215,18 @@ fun FilesScreen() {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         FilePane(
+                            target = leftTarget,
+                            onTargetChange = { leftTarget = it },
+                            otherTarget = rightTarget,
                             volumes = volumes,
                             clipboard = clipboard,
                             onClipboardChange = { clipboard = it },
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                         FilePane(
+                            target = rightTarget,
+                            onTargetChange = { rightTarget = it },
+                            otherTarget = leftTarget,
                             volumes = volumes,
                             clipboard = clipboard,
                             onClipboardChange = { clipboard = it },
@@ -214,6 +246,9 @@ fun FilesScreen() {
  */
 @Composable
 private fun FilePane(
+    target: BrowserTarget,
+    onTargetChange: (BrowserTarget) -> Unit,
+    otherTarget: BrowserTarget,
     volumes: List<MountableVolume>?,
     clipboard: FileClipboard?,
     onClipboardChange: (FileClipboard?) -> Unit,
@@ -238,7 +273,6 @@ private fun FilePane(
         readOnly = true,
     )
 
-    var target by remember { mutableStateOf(internalTarget()) }
     var mountingAlias by remember { mutableStateOf<String?>(null) }
     var path by remember(target.id, target.rootPath) { mutableStateOf(target.rootPath) }
     var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
@@ -306,32 +340,33 @@ private fun FilePane(
     }
 
     fun openVolume(volume: MountableVolume, mountPath: String) {
-        target = BrowserTarget(
-            id = "volume:${volume.alias}",
-            title = volume.label,
-            rootPath = mountPath,
-            readOnly = true,
-            volumeAlias = volume.alias,
+        onTargetChange(
+            BrowserTarget(
+                id = "volume:${volume.alias}",
+                title = volume.label,
+                rootPath = mountPath,
+                readOnly = true,
+                volumeAlias = volume.alias,
+            ),
         )
     }
 
-    fun openOrMountVolume(volume: MountableVolume) {
+    /** 已挂载卷 chip 点击=打开（批 7：挂载改 chip 内独立按钮，点位置不再自动挂载）。 */
+    fun openMountedVolume(volume: MountableVolume) {
         val state = VolumeSessionStore.stateOf(volume.alias)
-        when {
-            state is VolumeMountState.Mounted -> openVolume(volume, state.mountPath)
-            state is VolumeMountState.Unmounted || state is VolumeMountState.Failed -> {
-                if (FileBrowserMath.isSupportedMountFs(volume.fsType)) {
-                    scope.launch {
-                        mountingAlias = volume.alias
-                        val mounted = VolumeSessionStore.mount(volume)
-                        mountingAlias = null
-                        if (mounted is VolumeMountState.Mounted) {
-                            openVolume(volume, mounted.mountPath)
-                        }
-                    }
-                }
+        if (state is VolumeMountState.Mounted) openVolume(volume, state.mountPath)
+    }
+
+    /** chip 内挂载按钮：挂载成功后打开（VolumeSessionStore 进程级共享）。 */
+    fun mountAndOpenVolume(volume: MountableVolume) {
+        if (!FileBrowserMath.isSupportedMountFs(volume.fsType)) return
+        scope.launch {
+            mountingAlias = volume.alias
+            val mounted = VolumeSessionStore.mount(volume)
+            mountingAlias = null
+            if (mounted is VolumeMountState.Mounted) {
+                openVolume(volume, mounted.mountPath)
             }
-            else -> Unit
         }
     }
 
@@ -339,7 +374,7 @@ private fun FilePane(
         val alias = target.volumeAlias ?: return
         scope.launch {
             VolumeSessionStore.unmount(alias)
-            if (target.volumeAlias == alias) target = internalTarget()
+            if (target.volumeAlias == alias) onTargetChange(internalTarget())
         }
     }
 
@@ -368,6 +403,45 @@ private fun FilePane(
             query = ""
         } else {
             toggleSelection(entry)
+        }
+    }
+
+    /** 分享（批 7）：root 复制到缓存 share/ 并移交属主，FileProvider 临时授权发出。 */
+    fun shareEntry(entry: FileEntry) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            val shareDir = File(context.cacheDir, "share")
+            val dest = File(shareDir, entry.name)
+            val result = withContext(Dispatchers.IO) {
+                RootExec.run(
+                    RootCommand.PrepareShare(
+                        entry.path,
+                        dest.absolutePath,
+                        context.applicationInfo.uid,
+                    ),
+                )
+            }
+            busy = false
+            if (result is RootResult.Ok) {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    dest,
+                )
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    context.startActivity(
+                        Intent.createChooser(send, context.getString(R.string.files_share)),
+                    )
+                }
+            } else {
+                showNotice(errorText(result, context), true)
+            }
         }
     }
 
@@ -402,18 +476,21 @@ private fun FilePane(
                 icon = Icons.Default.Storage,
                 iconTint = AtlasColors.Android,
                 selected = target.id == "device:internal",
-                onClick = { target = internalTarget() },
+                onClick = { onTargetChange(internalTarget()) },
             )
             LocationChip(
                 label = systemTitle,
                 icon = Icons.Default.Folder,
                 iconTint = colors.secondaryContent,
                 selected = target.id == "device:system",
-                onClick = { target = systemTarget() },
+                onClick = { onTargetChange(systemTarget()) },
             )
             for (volume in volumes.orEmpty()) {
                 val state = VolumeSessionStore.stateOf(volume.alias)
                 val supported = FileBrowserMath.isSupportedMountFs(volume.fsType)
+                val mounted = state is VolumeMountState.Mounted
+                val mountBusy = state is VolumeMountState.Mounting ||
+                    state is VolumeMountState.Unmounting
                 LocationChip(
                     label = if (supported) {
                         volume.label
@@ -431,13 +508,19 @@ private fun FilePane(
                         MountableVolumeKind.Linux -> AtlasColors.Linux
                     },
                     selected = target.volumeAlias == volume.alias,
-                    enabled = supported &&
-                        state !is VolumeMountState.Mounting &&
-                        state !is VolumeMountState.Unmounting,
-                    mounting = mountingAlias == volume.alias ||
-                        state is VolumeMountState.Mounting ||
-                        state is VolumeMountState.Unmounting,
-                    onClick = { openOrMountVolume(volume) },
+                    // 批 7（用户裁定）：chip 本体不点击即挂载——未挂载态由 chip 内
+                    // 独立"挂载"按钮触发；已挂载态点击=打开。
+                    mounting = mountingAlias == volume.alias || mountBusy,
+                    onMount = if (!mounted && supported && !mountBusy) {
+                        { mountAndOpenVolume(volume) }
+                    } else {
+                        null
+                    },
+                    onClick = if (mounted) {
+                        { openMountedVolume(volume) }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -536,6 +619,52 @@ private fun FilePane(
                         TextButton(onClick = { deleteConfirm = true }) {
                             Text(stringResource(R.string.files_delete))
                         }
+                    }
+                }
+            }
+        }
+        // 跨栏快速操作（批 7）：复制/移动到他栏 + 单文件分享；目标栏只读时禁写入面。
+        AnimatedVisibility(visible = selectedPaths.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        val sources = selectedEntries.map { it.path }
+                        if (sources.isNotEmpty()) {
+                            runOperation(context.getString(R.string.files_copied, sources.size)) {
+                                FileBrowserRepository.copy(sources, otherTarget.rootPath)
+                            }
+                        }
+                    },
+                    enabled = !busy && !otherTarget.readOnly,
+                ) {
+                    Text(stringResource(R.string.files_copy_to_other))
+                }
+                if (!readOnly) {
+                    TextButton(
+                        onClick = {
+                            val sources = selectedEntries.map { it.path }
+                            if (sources.isNotEmpty()) {
+                                runOperation(
+                                    context.getString(R.string.files_moved_other, sources.size),
+                                ) {
+                                    FileBrowserRepository.move(sources, otherTarget.rootPath)
+                                }
+                            }
+                        },
+                        enabled = !busy && !otherTarget.readOnly,
+                    ) {
+                        Text(stringResource(R.string.files_move_to_other))
+                    }
+                }
+                if (selectedEntries.size == 1) {
+                    TextButton(
+                        onClick = { shareEntry(selectedEntries.first()) },
+                        enabled = !busy,
+                    ) {
+                        Text(stringResource(R.string.files_share))
                     }
                 }
             }
@@ -797,16 +926,20 @@ private fun FilePane(
     }
 }
 
-/** 位置 chip（自绘胶囊）：图标+标签，选中=Info 着色，挂载/卸载中=spinner 替图标。 */
+/**
+ * 位置 chip（自绘胶囊）：图标+标签，选中=Info 着色，挂载/卸载中=spinner 替图标。
+ * onClick=null 时本体不可点（未挂载卷）；onMount 非空时尾部挂"挂载"小按钮
+ * （批 7：挂载必须显式点击，点位置不触发）。
+ */
 @Composable
 private fun LocationChip(
     label: String,
     icon: ImageVector,
     iconTint: Color,
     selected: Boolean,
-    enabled: Boolean = true,
     mounting: Boolean = false,
-    onClick: () -> Unit,
+    onMount: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalGlassColors.current
     Row(
@@ -816,11 +949,18 @@ private fun LocationChip(
                 if (selected) {
                     AtlasColors.Info.copy(alpha = 0.16f)
                 } else {
-                    colors.content.copy(alpha = if (enabled) 0.05f else 0.03f)
+                    colors.content.copy(
+                        alpha = if (onClick != null || onMount != null) 0.05f else 0.03f,
+                    )
                 },
             )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
+            .padding(
+                start = 12.dp,
+                end = if (onMount != null) 6.dp else 12.dp,
+                top = 7.dp,
+                bottom = 7.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (mounting) {
@@ -846,6 +986,20 @@ private fun LocationChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (onMount != null) {
+            Spacer(Modifier.width(2.dp))
+            Text(
+                text = stringResource(R.string.files_mount),
+                style = GlasmioTheme.typography.labelMedium,
+                color = AtlasColors.Info,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .clickable(onClick = onMount)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
     }
 }
 

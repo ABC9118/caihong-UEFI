@@ -17,6 +17,8 @@ class RootCommandTest {
             RootCommand.SgdiskPrintDisk("/dev/block/sde"),
             RootCommand.ListBlockByName,
             RootCommand.BackupByName("boot_a"),
+            RootCommand.BackupByNameTo("boot_a", "/tmp/boot_a.img"),
+            RootCommand.PrepareShare("/sdcard/a.img", "/data/local/tmp/a.img", 10123),
             RootCommand.ReadProcPartitions,
             RootCommand.GetpropOem,
             RootCommand.ReadVolumeUsage("esp"),
@@ -34,6 +36,46 @@ class RootCommandTest {
         )
         assertThrows(IllegalArgumentException::class.java) {
             RootCommand.ReadVolumeUsage("esp; id")
+        }
+    }
+
+    @Test
+    fun backupByNameTo_quotesDestinationAndRejectsInjection() {
+        val command = RootCommand.BackupByNameTo(
+            "userdata",
+            "/storage/emulated/0/Download/userdata.img",
+        )
+        assertEquals("su", command.argv.first())
+        val script = command.argv[2]
+        assertEquals(true, script.contains("dd if=/dev/block/by-name/userdata"))
+        assertEquals(
+            true,
+            script.contains("of='/storage/emulated/0/Download/userdata.img'"),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.BackupByNameTo("boot_a\nid", "/tmp/x.img")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.BackupByNameTo("boot_a", "/tmp/x\n.img")
+        }
+    }
+
+    @Test
+    fun prepareShare_copiesChownsAndRejectsBadUid() {
+        val command = RootCommand.PrepareShare(
+            "/sdcard/a.img",
+            "/data/user/0/com.caihong.flashshell/cache/share/a.img",
+            10123,
+        )
+        val script = command.argv[2]
+        assertEquals(
+            true,
+            script.contains("cp '/sdcard/a.img' '/data/user/0/com.caihong.flashshell/cache/share/a.img'"),
+        )
+        assertEquals(true, script.contains("chown 10123:10123"))
+        assertEquals(true, script.contains("chmod 644"))
+        assertThrows(IllegalArgumentException::class.java) {
+            RootCommand.PrepareShare("/sdcard/a.img", "/data/x", 0)
         }
     }
 

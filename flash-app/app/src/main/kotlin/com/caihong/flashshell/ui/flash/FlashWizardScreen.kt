@@ -1,5 +1,6 @@
 package com.caihong.flashshell.ui.flash
 
+import android.content.Context
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -29,10 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
+import com.caihong.flashshell.data.MirrorSites
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.ui.designsystem.StaggerItem
@@ -173,12 +176,28 @@ fun FlashWizardScreen(
             }
 
             WizardStep.Source -> item(key = "source") {
+                // 镜像站选择（批 7）：读设置页持久化的选中站（默认直连）。
+                val context = LocalContext.current
+                val mirrorSite = remember(context) {
+                    MirrorSites.byId(
+                        context.getSharedPreferences("caihong_ui", Context.MODE_PRIVATE)
+                            .getString("mirror_site", null),
+                    )
+                }
                 StaggerItem(0) {
                     GlasmioCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             GlasmioCardTitle(stringResource(R.string.mirror_source))
-                            GlassReadoutRow(stringResource(R.string.mirror_default), stringResource(R.string.mirror_default), colors)
-                            GlassReadoutRow(stringResource(R.string.mirror_direct), stringResource(R.string.mirror_direct), colors)
+                            GlassReadoutRow(
+                                stringResource(R.string.mirror_source),
+                                stringResource(MirrorSites.labelResId(mirrorSite)),
+                                colors,
+                            )
+                            GlassReadoutRow(
+                                stringResource(R.string.mirror_site_url),
+                                mirrorSite.baseUrl,
+                                colors,
+                            )
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = stringResource(R.string.wiz_source_placeholder),

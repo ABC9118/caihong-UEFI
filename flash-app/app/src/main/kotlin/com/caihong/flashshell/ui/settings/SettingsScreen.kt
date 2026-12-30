@@ -1,5 +1,7 @@
 package com.caihong.flashshell.ui.settings
 
+import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -7,7 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
@@ -17,23 +24,33 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
+import com.caihong.flashshell.data.MirrorSites
 import com.caihong.flashshell.engine.MirrorProbe
 import com.caihong.flashshell.ui.designsystem.AtlasActionRow
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
@@ -49,6 +66,14 @@ fun SettingsScreen(
     keepScreenOn: Boolean,
     onKeepScreenOnChange: (Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("caihong_ui", Context.MODE_PRIVATE)
+    }
+    // 镜像站选择（批 7）：持久化在壳 SharedPreferences（与主题/常亮同库）。
+    var mirrorSiteId by remember { mutableStateOf(prefs.getString("mirror_site", null)) }
+    var mirrorPickerOpen by remember { mutableStateOf(false) }
+    val mirrorSite = MirrorSites.byId(mirrorSiteId)
     var mirrorSummary by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
     val mirrorIdle = stringResource(R.string.probe_mirror_idle)
@@ -59,7 +84,7 @@ fun SettingsScreen(
     fun mirrorTest() {
         coroutineScope.launch {
             val result = withContext(Dispatchers.IO) {
-                MirrorProbe.test("https://github.com")
+                MirrorProbe.test(mirrorSite.baseUrl)
             }
             mirrorSummary = when (result) {
                 is MirrorProbe.Result.Ok -> mirrorOkFmt.format(result.millis, result.code)
@@ -85,6 +110,10 @@ fun SettingsScreen(
                             DownloadGroup(
                                 mirrorSummary = mirrorSummary ?: mirrorIdle,
                                 onMirrorTest = ::mirrorTest,
+                                mirrorSiteLabel = stringResource(
+                                    MirrorSites.labelResId(mirrorSite),
+                                ),
+                                onChangeMirror = { mirrorPickerOpen = true },
                             )
                             Spacer(Modifier.height(18.dp))
                             InterfaceGroup(
@@ -103,6 +132,10 @@ fun SettingsScreen(
                         DownloadGroup(
                             mirrorSummary = mirrorSummary ?: mirrorIdle,
                             onMirrorTest = ::mirrorTest,
+                            mirrorSiteLabel = stringResource(
+                                MirrorSites.labelResId(mirrorSite),
+                            ),
+                            onChangeMirror = { mirrorPickerOpen = true },
                         )
                         InterfaceGroup(
                             darkTheme = darkTheme,
@@ -116,18 +149,31 @@ fun SettingsScreen(
             }
         }
     }
+    if (mirrorPickerOpen) {
+        MirrorSiteDialog(
+            selectedId = mirrorSiteId,
+            onPick = { id ->
+                mirrorSiteId = id
+                prefs.edit().putString("mirror_site", id).apply()
+                mirrorPickerOpen = false
+            },
+            onDismiss = { mirrorPickerOpen = false },
+        )
+    }
 }
 
 @Composable
 private fun DownloadGroup(
     mirrorSummary: String,
     onMirrorTest: () -> Unit,
+    mirrorSiteLabel: String,
+    onChangeMirror: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         AtlasSectionLabel(stringResource(R.string.group_download))
         GlasmioGroupedList {
-            // 批 5 对齐：前两行与延迟行统一为带图标的 AtlasActionRow（不可点），
-            // 三行文字起始位置一致。
+            // 批 5 对齐：前两行与延迟行统一为带图标的 AtlasActionRow，三行文字
+            // 起始位置一致；镜像站行批 7 起可点（选择对话框）。
             AtlasActionRow(
                 title = stringResource(R.string.pref_mirror_mode),
                 summary = stringResource(R.string.mirror_default),
@@ -137,9 +183,11 @@ private fun DownloadGroup(
             )
             AtlasActionRow(
                 title = stringResource(R.string.pref_mirrors),
-                summary = stringResource(R.string.mirror_direct),
+                summary = mirrorSiteLabel,
                 icon = Icons.Default.List,
                 tone = AtlasColors.Other,
+                status = stringResource(R.string.mirror_site_change),
+                onClick = onChangeMirror,
             )
             AtlasActionRow(
                 title = stringResource(R.string.pref_mirror_test_title),
@@ -152,6 +200,66 @@ private fun DownloadGroup(
             )
         }
     }
+}
+
+/** 镜像站选择（批 7）：白名单目录单选，点击即应用并持久化。 */
+@Composable
+private fun MirrorSiteDialog(
+    selectedId: String?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pref_mirrors)) },
+        text = {
+            Column {
+                for (site in MirrorSites.all) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onPick(site.id) }
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(MirrorSites.labelResId(site)),
+                            style = GlasmioTheme.typography.bodyMedium,
+                            color = colors.content,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = site.baseUrl,
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (site.id == selectedId) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = AtlasColors.Info,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

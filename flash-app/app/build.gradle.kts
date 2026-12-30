@@ -77,6 +77,9 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
 
     implementation("androidx.activity:activity-compose:1.13.1")
+    // 批 7 分享出口：FileProvider（androidx.core.content）显式补齐——不赌 activity
+    // 传递面；authority=applicationId.fileprovider，仅暴露 cache share/ 目录。
+    implementation("androidx.core:core-ktx:1.13.1")
     // material3 1.4.0：Glasmio 以 material3 为宿主文本件基线（其 .module api
     // 导出 1.4.0），宿主同线保留。window-size-class 不再显式钉（coui 时代为补
     // JB 排除剪刀差；Glasmio 纯 androidx 系无此问题，随 material3 传递解析）。

@@ -130,6 +130,9 @@
     <string name="partition_backup_running">Backing up…</string>
     <string name="partition_backup_done">Backup complete</string>
     <string name="partition_backup_failed">Backup failed · Retry</string>
+    <string name="partition_backup_pick_title">Choose backup location</string>
+    <string name="partition_backup_save_here">Save here</string>
+    <string name="partition_backup_will_save">Will save as %1$s</string>
     <string name="partition_byname_path">by-name path</string>
 
     <!-- files -->
@@ -155,6 +158,10 @@
     <string name="files_refresh">Refresh</string>
     <string name="page_refresh">Refresh</string>
     <string name="files_up">Up one level</string>
+    <string name="files_copy_to_other">Copy to other pane</string>
+    <string name="files_move_to_other">Move to other pane</string>
+    <string name="files_moved_other">Moved %1$d to other pane</string>
+    <string name="files_share">Share</string>
     <string name="files_copy">Copy</string>
     <string name="files_cut">Cut</string>
     <string name="files_paste">Paste</string>
@@ -275,6 +282,15 @@
     <string name="pref_mirror_test_title">Mirror latency</string>
     <string name="pref_mirror_test_summary">Measure connection time to GitHub</string>
     <string name="pref_mirror_test_action">Test</string>
+    <string name="mirror_site_direct">GitHub Direct</string>
+    <string name="mirror_site_ghproxy">GHProxy</string>
+    <string name="mirror_site_ghproxy_net">GHProxy.net</string>
+    <string name="mirror_site_gh_proxy">GH-Proxy</string>
+    <string name="mirror_site_ghfast">GHFast</string>
+    <string name="mirror_site_kkgithub">KKGitHub</string>
+    <string name="mirror_site_gitclone">GitClone</string>
+    <string name="mirror_site_change">Change</string>
+    <string name="mirror_site_url">Address</string>
     <string name="pref_autospeed">Auto speed test</string>
     <string name="pref_screen_on">Keep screen on while flashing</string>
     <string name="pref_screen_on_summary">Keep the display awake across the app</string>
