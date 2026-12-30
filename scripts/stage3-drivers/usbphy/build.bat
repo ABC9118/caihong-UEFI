@@ -18,8 +18,9 @@ for /f "delims=" %%v in ('dir /b /ad /o-n "%W10%\Include" 2^>nul') do (
 if not defined WV ( echo [ERR] WDK km headers not found under %W10% - install WDK & exit /b 1 )
 echo [cfg] WDK=%WV%
 
-set "GATE=/D USBPHY_WRITE_SEQ=0"
-if /i "%~1"=="write" set "GATE=/D USBPHY_WRITE_SEQ=1"
+rem plain clang driver (not clang-cl): defines are -D, not /D
+set "GATE=-D USBPHY_WRITE_SEQ=0"
+if /i "%~1"=="write" set "GATE=-D USBPHY_WRITE_SEQ=1"
 echo [cfg] gate=%GATE%
 
 rem [drift-guard] replay tables must stay byte-identical to the UEFI-side copy

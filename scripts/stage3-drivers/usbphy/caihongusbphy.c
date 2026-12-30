@@ -63,7 +63,7 @@ typedef ULONG_PTR UINTN;
 
 //
 // Build gate: 0 = read-only probe (default, zero write risk), 1 = full rm9 write
-// sequence. Flip in build.bat (/D USBPHY_WRITE_SEQ=1) once the probe confirms the
+// sequence. Flip in build.bat (-D USBPHY_WRITE_SEQ=1) once the probe confirms the
 // regions are EL2-readable and the GDSC state is sane.
 //
 #ifndef USBPHY_WRITE_SEQ
