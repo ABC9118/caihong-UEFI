@@ -57,7 +57,7 @@ jobs:
               -I. -Ipopt -Iuuid -c "$f" -o "obj/$(basename "$f" .cc).o"
           done
           for f in $C_SRC; do
-            "$CC" -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -I. -Ipopt -Iuuid -c "$f" -o "obj/$(basename "$f" .c).o"
+            "$CC" -std=gnu11 -O2 -D_FILE_OFFSET_BITS=64 -DHAVE_STPCPY -I. -Ipopt -Iuuid -c "$f" -o "obj/$(basename "$f" .c).o"
           done
           "$CXX" obj/*.o -static -o sgdisk
           file sgdisk
