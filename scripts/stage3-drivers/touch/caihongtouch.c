@@ -243,6 +243,20 @@
  *     the INT line is broken. The gate disarms on any valid frame and on every
  *     crash signature (fd/fe, 0x77, fwinfo-fail) so recovery stays fast.
  *     Health line gains int=/fb= counters.
+ *   - v1.4.0.22 = INT pull-up + slower fallback. The v1421 boot proved the
+ *     keeper-configured INT line (GPIO162 CFG=0x3) never pulsed on touch: the
+ *     3 logged "int data" (line HIGH) events all landed on FD crash frames, and
+ *     the touch at iter 10C3 was caught by a 300 ms FALLBACK read, not by INT.
+ *     Root cause: NT36532 INT is open-drain active-low (idle released, data
+ *     pulled low; live DT irq-gpio 0x2002 = falling edge confirms idle HIGH),
+ *     but CFG=0x3 (keeper, no pull-up) holds the released line LOW, so idle and
+ *     data are indistinguishable and INT never fires. Fix: CFG 0x3 -> 0x2
+ *     (pull-up) so the released line reads HIGH (matching Android), making idle
+ *     HIGH / data LOW readable. Also slow the fallback 300 ms -> 1 s: the v1421
+ *     fallback reads were still idle EVENT_BUF reads killing the fw (crash after
+ *     ~44 idle reads); at 1 s the fw survives 36-255 s of idle and first-tap
+ *     latency stays <=1 s if INT stays broken. Polarity-agnostic sampling is
+ *     unchanged (it will now log idle=1 ones=08 when the pull-up lands).
  */
 
 #include "wdm_arm64.h"
@@ -639,10 +653,10 @@ typedef struct _TOUCH_DEV_EXT {
     BOOLEAN        IntGated;         /* v1.4.0.21: idle reads gated by the INT line (Android model) */
     BOOLEAN        IntIdleValid;     /* v1.4.0.21: boot-sampled INT idle level is valid */
     ULONG          IntIdleLevel;     /* v1.4.0.21: majority-sampled INT idle level (0/1) */
-    ULONGLONG      IntFallbackQpc;   /* v1.4.0.21: QPC when the 300 ms idle fallback timer armed */
+    ULONGLONG      IntFallbackQpc;   /* v1.4.0.22: QPC when the 1 s idle fallback timer armed */
     ULONG          IntDataIters;     /* v1.4.0.21: iterations where INT showed the data level */
     ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 8) */
-    ULONG          FallbackReads;    /* v1.4.0.21: 300 ms fallback reads while INT idle */
+    ULONG          FallbackReads;    /* v1.4.0.22: 1 s fallback reads while INT idle */
     ULONG          FallbackLog;      /* v1.4.0.21: rate-limited fallback log count (cap 8) */
     ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 32) */
     KEVENT         LogLock;
@@ -1029,8 +1043,15 @@ static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
     LogAppendStr(E, "bb t7: cs high\r\n"); LogFlushToFile(E);
 
     if (E->Gpio162Base != NULL) {
-        /* INT pin: plain input, CFG=0x3 (pull field 0b11=keeper; polled mode - the bring-up thread never consumes the INT line) */
-        WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x03u);
+        /* INT pin: plain input, CFG=0x2 (pull field 0b10=pull-up). v1.4.0.22:
+           the NT36532 INT is open-drain active-low (idle released, data pulled
+           low; live DT irq-gpio 0x2002 = falling edge => idle HIGH), so the
+           released line NEEDS a pull-up to read HIGH. v1.4.0.21 used 0x3
+           (keeper, no pull-up) which held the released line LOW - idle and data
+           were indistinguishable and INT never fired on touch (v1421: the 3
+           logged line-HIGH events all landed on FD crash frames; touch was
+           caught by the fallback read instead). 0x2 makes idle read HIGH. */
+        WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x02u);
     }
     LogAppendStr(E, "bb t8: g162 int cfg\r\n"); LogFlushToFile(E);
     BbDelay(E);
@@ -2083,7 +2104,7 @@ static VOID TouchThread(PVOID Ctx) {
            arms (30 consecutive fill frames = panel idle proven), a read
            happens only when the line differs from that idle level
            (polarity-agnostic - live DT falling-edge vs factory DSDT
-           ActiveHigh disagree, so measure), and a 300 ms fallback read keeps
+           ActiveHigh disagree, so measure), and a 1 s fallback read keeps
            touch alive if the INT line is broken. Gpio162Base==NULL or an
            un-sampled idle level -> always read (old behavior). */
         if (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid) {
@@ -2107,7 +2128,7 @@ static VOID TouchThread(PVOID Ctx) {
                 if (qpcFreq == 0ULL) qpcFreq = 19200000ULL;
                 if (E->IntFallbackQpc == 0ULL) {
                     E->IntFallbackQpc = nowQpc;
-                } else if ((nowQpc - E->IntFallbackQpc) >= (qpcFreq * 3ULL / 10ULL)) {
+                } else if ((nowQpc - E->IntFallbackQpc) >= qpcFreq) { /* v1.4.0.22: 1 s (was 300 ms) */
                     E->IntFallbackQpc = nowQpc;
                     E->FallbackReads++;
                     if (E->FallbackLog < 8u) {
@@ -2836,7 +2857,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.21 live-package enabled direct-recover persist-filter notick int-gate log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.22 live-package enabled direct-recover persist-filter notick int-gate pullup log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
