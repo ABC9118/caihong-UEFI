@@ -269,6 +269,18 @@
  *     ~36-read fw-crash threshold. Fix: remove the fallback entirely - when INT
  *     is idle, skip the read with no timer. Idle reads drop to the 30-fill arm
  *     burst alone (< 36), so the fw survives idle; INT catches every touch.
+  *   - v1.4.0.24 = robust gate re-arm. The v1423 boot proved pure INT-gating cut
+  *     the crashes 14 -> 3, but touch STILL failed: after every touch the gate
+  *     never re-armed, so fast-mode idle reads kept piling onto the crash
+  *     threshold. Root cause: the FillRun>=30 re-arm was defeated by idle
+  *     heartbeat frames (valid-csum FF + id=0 no-contact markers) that route
+  *     through the valid-frame path and reset FillRun to 0, and the gate was
+  *     disarmed on EVERY valid frame (not just real contacts). Fix: (1) a new
+  *     FastIdleRun counter that counts every fast-mode read and resets ONLY on
+  *     a real contact (anyDown) or a crash signature, re-arming the gate at
+  *     >=30 straight through the heartbeat interleaving; (2) the gate is now
+  *     disarmed only on anyDown (real contact), so id=0 heartbeats no longer
+  *     knock it off. Both arm paths share NvtArmIntGate (8x majority vote).
  */
 
 #include "wdm_arm64.h"
@@ -671,6 +683,7 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          FallbackReads;    /* v1.4.0.23: fallback removed, stays 0 (forensic confirmation) */
     ULONG          FallbackLog;      /* v1.4.0.23: unused (fallback removed) */
     ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 32) */
+    ULONG          FastIdleRun;      /* v1.4.0.24: fast-mode reads since last real contact; re-arms the INT gate at >=30 (immune to idle-heartbeat FillRun resets) */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1892,6 +1905,36 @@ static VOID StarveNote(PTOUCH_DEV_EXT E, UCHAR cls, ULONG iter) {
     E->StarveFill = 0;
 }
 
+/* v1.4.0.24: sample the INT idle level (8x majority vote) and arm the
+ * idle-read gate. Shared by the initial arm (FillRun>=30) and the robust
+ * post-touch re-arm (FastIdleRun>=30). Polarity-agnostic majority vote over
+ * ~40 ms rejects single-sample noise; sets IntIdleValid so the gate block
+ * can skip idle EVENT_BUF reads (the fw-crash source). */
+static VOID NvtArmIntGate(PTOUCH_DEV_EXT E, PCSTR tag, ULONG iter) {
+    ULONG ones = 0;
+    for (ULONG s = 0; s < 8u; s++) {
+        ones += (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u);
+        DelayMs(5);
+    }
+    E->IntIdleLevel = (ones >= 4u) ? 1u : 0u;
+    E->IntIdleValid = TRUE;
+    E->IntGated = TRUE;
+    E->IntFallbackQpc = 0ULL;
+    if (E->IntGateLog < 32u) {
+        E->IntGateLog++;
+        LogAppendStr(E, "T1 int gate on (");
+        LogAppendStr(E, tag);
+        LogAppendStr(E, ") @iter=");
+        LogAppendHex(E, iter, 4);
+        LogAppendStr(E, " idle=");
+        LogAppendHex(E, E->IntIdleLevel, 1);
+        LogAppendStr(E, " ones=");
+        LogAppendHex(E, ones, 2);
+        LogAppendStr(E, "\r\n");
+        LogFlushToFile(E);
+    }
+}
+
 static VOID TouchThread(PVOID Ctx) {
     PTOUCH_DEV_EXT E = (PTOUCH_DEV_EXT)Ctx;
     UCHAR pt[POINT_DATA_LEN + 4u];
@@ -2107,6 +2150,19 @@ static VOID TouchThread(PVOID Ctx) {
         }
 
         E->HealthTicks++; /* v1.4.0.21: count every iteration (gated skips included) */
+        /* v1.4.0.24: robust gate re-arm. The old FillRun>=30 arm was defeated
+         * by idle heartbeat frames (valid-csum FF + id=0 markers) that route
+         * through the valid-frame path and reset FillRun, so after a touch the
+         * gate never re-armed and fast-mode idle reads crashed the fw (v1423:
+         * 3 crashes, every one right after a touch window). FastIdleRun counts
+         * every fast-mode read and resets ONLY on a real contact (anyDown) or a
+         * crash signature, so it accumulates straight through the heartbeat
+         * interleaving. At >=30 idle reads (~120 ms untouched) re-sample the
+         * INT idle level and re-arm the gate. */
+        if (E->Gpio162Base != NULL && !E->IntGated && E->FastIdleRun >= 30u) {
+            NvtArmIntGate(E, "rearm", loopIter);
+            E->FastIdleRun = 0;
+        }
         /* v1.4.0.21: INT-gated idle reads (Android model). v1420 forensics:
            the fw dies from the IDLE EVENT_BUF read count (36-255 consecutive
            idle reads = crash, variable; real touch data keeps it alive), and
@@ -2145,6 +2201,11 @@ static VOID TouchThread(PVOID Ctx) {
                 continue;
             }
         }
+
+        /* v1.4.0.24: this iteration reached the read (gate off, or INT showed
+         * the data level). Count it toward the re-arm threshold; gated-skip
+         * iterations (INT idle -> continue) never get here. */
+        E->FastIdleRun++;
 
         /* Read 108-byte touch frame from EVENT_BUF_ADDR (offset 0x00) */
         memset(pt, 0, sizeof(pt));
@@ -2196,6 +2257,7 @@ static VOID TouchThread(PVOID Ctx) {
          * gated TOUCH_T1_NOISE. */
         if (pt[1] == 0x77u) {
             E->IntGated = FALSE; /* v1.4.0.21: WDT signature -> fast mode until the next idle proven */
+            E->FastIdleRun = 0;  /* v1.4.0.24: WDT = not idle; restart the re-arm count */
             E->Wdt77Run++;
             if (E->Wdt77Run >= 3u) {
                 TLOG("NT36532 WDT 0x77 x%u, reflashing\n", E->Wdt77Run);
@@ -2230,6 +2292,7 @@ static VOID TouchThread(PVOID Ctx) {
             E->FillRun = 0;
             badRun = 0;
             E->IntGated = FALSE; /* v1.4.0.21: crash signature -> fast mode until the next idle proven */
+            E->FastIdleRun = 0;  /* v1.4.0.24: crash = not idle; restart the re-arm count */
             E->WdtFdFeRun++;
             if (E->WdtFdFeRun == 1u) {
                 LogAppendStr(E, "T1 fdfe run start pt1="); LogAppendHex(E, pt[1], 2);
@@ -2295,28 +2358,12 @@ static VOID TouchThread(PVOID Ctx) {
                        idle level by majority vote and arm the gate. Sampling
                        here (not at boot) avoids the pre-fw-download and
                        reset-pulse ambiguity: the IC is booted, the fw is
-                       alive, and 30 fills prove no contact. */
+                       alive, and 30 fills prove no contact.
+                       v1.4.0.24: this FillRun arm is now the INITIAL-arm
+                       fallback; the robust post-touch re-arm lives above the
+                       gate block (FastIdleRun>=30) and normally fires first. */
                     if (E->Gpio162Base != NULL && !E->IntGated && E->FillRun >= 30u) {
-                        ULONG ones = 0;
-                        for (ULONG s = 0; s < 8u; s++) {
-                            ones += (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u);
-                            DelayMs(5);
-                        }
-                        E->IntIdleLevel = (ones >= 4u) ? 1u : 0u;
-                        E->IntIdleValid = TRUE;
-                        E->IntGated = TRUE;
-                        E->IntFallbackQpc = 0ULL;
-                        if (E->IntGateLog < 32u) {
-                            E->IntGateLog++;
-                            LogAppendStr(E, "T1 int gate on @iter=");
-                            LogAppendHex(E, loopIter, 4);
-                            LogAppendStr(E, " idle=");
-                            LogAppendHex(E, E->IntIdleLevel, 1);
-                            LogAppendStr(E, " ones=");
-                            LogAppendHex(E, ones, 2);
-                            LogAppendStr(E, "\r\n");
-                            LogFlushToFile(E);
-                        }
+                        NvtArmIntGate(E, "fill", loopIter);
                     }
                     /* v1.4.0.14 frame forensics: dump the first two FF frames
                        byte-for-byte; the FD/FE dumps moved to the crash path
@@ -2334,6 +2381,7 @@ static VOID TouchThread(PVOID Ctx) {
                 if (badRun >= 30u) {
                     badRun = 0;
                     E->IntGated = FALSE; /* v1.4.0.21: fwinfo-fail reflash -> fast mode */
+                    E->FastIdleRun = 0;  /* v1.4.0.24: fw dead = not idle; restart the re-arm count */
                     if (!NvtGetFwInfo(E)) {
                         TLOG("NT36532 FW dead (csum fail), reflashing\n");
                         SeReinit(E, E->SclkDiv);
@@ -2348,18 +2396,11 @@ static VOID TouchThread(PVOID Ctx) {
         badRun = 0;
         E->FillRun = 0; /* v1.4.0.14: a valid frame restarts the idle cadence */
         E->WdtFdFeRun = 0; /* v1.4.0.19: only a valid frame clears the fd/fe crash run */
-        /* v1.4.0.21: a valid frame = touch active -> fast polling (fw alive,
-           responsive); the gate re-arms after 30 more idle fills. */
-        if (E->IntGated) {
-            E->IntGated = FALSE;
-            if (E->IntGateLog < 32u) {
-                E->IntGateLog++;
-                LogAppendStr(E, "T1 int gate off @iter=");
-                LogAppendHex(E, loopIter, 4);
-                LogAppendStr(E, "\r\n");
-                LogFlushToFile(E);
-            }
-        }
+        /* v1.4.0.24: the gate disarm moved BELOW the contact parse and is now
+         * conditioned on anyDown (a REAL contact). Disarming on every valid
+         * frame - including the id=0 idle heartbeat markers - was the v1423
+         * re-arm bug: heartbeats kept knocking the gate off faster than it
+         * could re-arm. */
         /* v1.4.0.14 frame forensics: dump the first four valid frames in
            full, so coordinate layout questions never need another boot. */
         if (E->DumpCnt[3] < 4u) {
@@ -2444,6 +2485,22 @@ static VOID TouchThread(PVOID Ctx) {
                 anyDown = TRUE;
                 nowX[slot] = hx;
                 nowY[slot] = hy;
+            }
+        }
+
+        /* v1.4.0.24: disarm the gate ONLY on a real contact (anyDown). Idle
+         * heartbeat frames (id=0 markers, valid-csum FF) have anyDown==FALSE
+         * and must NOT disarm the gate. A real touch disarms -> fast polling
+         * for responsiveness; the gate re-arms via FastIdleRun once the
+         * contact ends. */
+        if (E->IntGated && anyDown) {
+            E->IntGated = FALSE;
+            if (E->IntGateLog < 32u) {
+                E->IntGateLog++;
+                LogAppendStr(E, "T1 int gate off @iter=");
+                LogAppendHex(E, loopIter, 4);
+                LogAppendStr(E, "\r\n");
+                LogFlushToFile(E);
             }
         }
 
@@ -2704,7 +2761,7 @@ static VOID TouchThread(PVOID Ctx) {
          * bring-up poll) - 15000 valid-decode frames was unreachable in
          * crash-heavy sessions (fill/FD frames skip this block), so pd/hr
          * never landed in the log. */
-        if (anyDown) E->IdleFrames = 0; else E->IdleFrames++;
+        if (anyDown) { E->IdleFrames = 0; E->FastIdleRun = 0; } else E->IdleFrames++;
         if (E->HealthTicks >= 2500u) {
             E->HealthTicks = 0;
             LogAppendStr(E, "T1 health: skip="); LogAppendHex(E, E->FrameSkipCount, 4);
@@ -2856,7 +2913,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.23 live-package enabled direct-recover persist-filter notick int-gate pullup nofallback log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.24 live-package enabled direct-recover persist-filter notick int-gate pullup nofallback gate-rearm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
