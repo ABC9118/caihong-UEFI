@@ -68,7 +68,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.2-stage3-iter3.51-usb"
+#define DIAG_VERSION  "3.3-stage3-iter3.52-usbfix"
 
 //
 // 导出区（证据 dt-live）：
@@ -189,8 +189,8 @@ STATIC CONST REG_WINDOW mPeriphWindows[] = {
 //   （XPU 墙纪律：CaiHongUsbPhy iter3.47 崩溃根因=写 GDSC/TCSR/PHY）。
 //
 STATIC CONST REG_WINDOW mUsbWindows[] = {
-  { "DWC3 core 0xC110-0xC1FF (GCTL/GSNPSID/GSTS/GEVT)", 0x0A6C110, 0x100, "dt-live+sysfs-live+mmap" },
-  { "DWC3 USB2/3 PHY cfg 0xC200-0xC2FF",                0x0A6C200, 0x100, "dt-live+shawude-read-points" },
+  { "DWC3 core 0x0A60C110/0x100 (GCTL area)",            0x0A60C110, 0x100, "s23urs-verified base + dt-live dwc3 reg" },
+  { "DWC3 USB2/3 PHY cfg 0x0A60C200/0x100",              0x0A60C200, 0x100, "dt-live+shawude (offset unverified)" },
   { "QSCRATCH 0x0A6F8800 (HS_PHY_CTRL@+0x10/SS@+0x30)", 0x0A6F8800, 0x100, "rm9-usbreplay+dt(tcsr_dyn_en_dis@0x01FC6000)" },
   { "eUSB2 HS PHY @0x088E3000/0x154",                   0x088E3000, 0x154, "dt-live(eusb2_phy_base)+rm9-mUrEusb2" },
   { "QMP SS PHY @0x088E8000/0x100",                     0x088E8000, 0x100, "dt-live+rm9-mUrQmp" },
@@ -1731,24 +1731,20 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     DumpWindow(&mUsbWindows[i]);
   }
   {
-    // [6a] DWC3 核心裁决行（shawude 读点 + DWC3 databook）：
-    //   GSNPSID@0xC120：0x5533D001 系=Synopsys DWC3 核心健康；0xFFFFFFFF=窗口
-    //   未解码（XPU/时钟类，与 ITS@0x1714000C/ECAM+0x8 同类）→ U1/U2 序列冻结。
-    //   GCTL@0xC110 PRTCAPDIR[13:12]：0=Device/1=Host/2=OTG（活体基线=Device）。
-    //   GSTS@0xC160：当前模式位（databook 语义，逐位解码留真机读数后）。
-    UINT32 Gsnpsid = Rd32 (0x0A6C120);
-    UINT32 Gctl    = Rd32 (0x0A6C110);
-    UINT32 Gsts    = Rd32 (0x0A6C160);
-    UINT32 Prtcap  = (Gctl >> 12) & 0x3U;
-    ShotTag("[6a] DWC3 GSNPSID/GCTL/GSTS verdict");
-    Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  GSNPSID=");
-    FmtHex32(Hex, Gsnpsid);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
-            (Gsnpsid == 0xFFFFFFFFU) ? L"  WINDOW-UNDECODED (XPU/clk class)\n"
-                                     : L"  (DWC3 core ID read OK)\n");
-    Line(Tmp);
+    // [6a] DWC3 核心裁决行（iter3.52 地址修正 + s23urs 已验证偏移）：
+    //   根因：iter3.51 把 DWC3 窗口基址误写成 0x0A6C1xx（漏一个 0），落在 USB 区
+    //   0x0A600000-0x0A700000 之外的低端受保护内存 → 同步外部异常 → 整机卡死
+    //   （用户拍照 20261230：Synchronous Exception at 0x199CB6C，卡在 [6] 窗口1）。
+    //   正确基址 0x0A600000（s23urs_seq.h S23URS_PA_DWC3 / URS_MIGRATION_PLAN），
+    //   GCTL=0x0A60C110、DCTL=0x0A60C704、DSTS=0x0A60C70C 取自可正常工作的
+    //   WoA 驱动 s23urs.c（同款高通 USB IP）。丢弃未经证实的 GSNPSID@0xC120/
+    //   GSTS@0xC160（仅见于调研草稿，s23urs 用 DSTS@0xC70C 取状态，无 GSTS）。
+    //   0xFFFFFFFF=窗口未解码（域未上电/XPU）；能读出有效值=域已上电，U1/U2 解冻。
+    UINT32 Gctl   = Rd32 (0x0A60C110);
+    UINT32 Dctl   = Rd32 (0x0A60C704);
+    UINT32 Dsts   = Rd32 (0x0A60C70C);
+    UINT32 Prtcap = (Gctl >> 12) & 0x3U;
+    ShotTag("[6a] DWC3 GCTL/DCTL/DSTS verdict (s23urs-verified offsets)");
     Tmp[0] = L'\0';
     StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  GCTL=");
     FmtHex32(Hex, Gctl);
@@ -1757,18 +1753,25 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     FmtHex32(Hex, Prtcap);
     StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
     StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
-            L"  (0=Device 1=Host 2=OTG; live baseline=Device)\n");
+            (Gctl == 0xFFFFFFFFU) ? L"  WINDOW-UNDECODED (domain off/XPU)\n"
+                                  : L"  (0=Device 1=Host 2=OTG; live baseline=Device)\n");
     Line(Tmp);
     Tmp[0] = L'\0';
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  GSTS=");
-    FmtHex32(Hex, Gsts);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  DCTL=");
+    FmtHex32(Hex, Dctl);
     StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
-    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  (DWC3 GSTS; mode bits per databook)\n");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  (DWC3 device control; s23urs@0x0A60C704)\n");
     Line(Tmp);
-    LogAscii("  USB6a GSNPSID="); LogHex32(Gsnpsid);
-    LogAscii(" GCTL="); LogHex32(Gctl);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  DSTS=");
+    FmtHex32(Hex, Dsts);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  (DWC3 device status; s23urs@0x0A60C70C)\n");
+    Line(Tmp);
+    LogAscii("  USB6a GCTL="); LogHex32(Gctl);
     LogAscii(" PRTCAPDIR="); LogHex32(Prtcap);
-    LogAscii(" GSTS="); LogHex32(Gsts);
+    LogAscii(" DCTL="); LogHex32(Dctl);
+    LogAscii(" DSTS="); LogHex32(Dsts);
     LogAscii("\n");
   }
   PageMaybe();
