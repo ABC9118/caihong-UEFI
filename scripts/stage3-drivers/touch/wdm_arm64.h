@@ -383,8 +383,11 @@ NTKERNELAPI NTSTATUS ZwFlushBuffersFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSt
 NTKERNELAPI NTSTATUS ZwOpenKey(HANDLE *KeyHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes);
 NTKERNELAPI NTSTATUS ZwQueryValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName, ULONG KeyValueInformationClass, PVOID KeyValueInformation, ULONG Length, PULONG ResultLength);
 NTKERNELAPI NTSTATUS ZwSetValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName, ULONG TitleIndex, ULONG Type, PVOID Data, ULONG DataSize);
-/* v1.4.0.16: file truncation for the wrapping boot log (ESP FAT32). */
-#define FileEndOfFileInformation 20u
+/* v1.4.0.16: file truncation for the wrapping boot log (ESP FAT32).
+ * v1.4.0.18: the native class is 19 (FILE_END_OF_FILE_INFORMATION); 20 is
+ * FILE_ALTERNATE_NAME_INFORMATION, so every truncate was rejected and the
+ * ESP log kept its max-ever size with a stale tail. */
+#define FileEndOfFileInformation 19u
 typedef struct _FILE_END_OF_FILE_INFORMATION {
     LARGE_INTEGER EndOfFile;
 } FILE_END_OF_FILE_INFORMATION;

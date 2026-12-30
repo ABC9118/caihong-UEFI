@@ -324,7 +324,10 @@
 
 #define MAX_PENDING_IRPS          16u
 #define REPORT_QUEUE_CAP          64u
-#define TOUCH_LOG_CAP             65536u
+/* v1.4.0.18: 64K wrapped and then froze after the first fill (see
+ * LogCompactLocked); 512K gives the crash forensics room to breathe and,
+ * with the IOCTL flush gate below, keeps the ESP write rate sane. */
+#define TOUCH_LOG_CAP             524288u
 
 #define TLOG(...) DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "CAIHONGTOUCH: " __VA_ARGS__)
 
@@ -608,6 +611,7 @@ typedef struct _TOUCH_DEV_EXT {
 
     NTSTATUS       LogCreateSt;
     NTSTATUS       LogWriteSt;
+    ULONGLONG      LastIoctlFlushQpc; /* v1.4.0.18: IOCTL-storm flush gate stamp (0 = never) */
     BOOLEAN        LogPathReady;
     WCHAR          LogPath[260];
     CHAR           LogBuf[TOUCH_LOG_CAP];
@@ -682,14 +686,24 @@ static PDEVICE_OBJECT GetNextDev(PDEVICE_OBJECT DevObj) {
 }
 
 /* ---- Boot log (PASSIVE_LEVEL; ESP path supplied by the live harness) ---- */
-/* v1.4.0.16: when the 64K buffer fills, keep the newest 48K behind a wrap
- * marker instead of dropping every later line - the v1.4.0.15 boot hit the
- * cap and lost the death tail that way. Caller holds E->Lock. */
+/* v1.4.0.18: the v1.4.0.16 compact set LogLen = cap-1, but every append gate
+ * is "LogLen + 1 < cap", so after the FIRST wrap nothing could ever append
+ * again: each later append re-ran compact, shifting the buffer one byte left
+ * and stuffing one NUL at the tail. The v1417 ESP log showed exactly that
+ * erosion - ~12K of text ground down by ~53K compacts, a 53K NUL tail, and
+ * every T1/download/crash line eaten before the next flush. The new compact
+ * drops the oldest half (copying only the live text extent, never the
+ * terminator byte) and leaves cap/2 of free room, so appends resume and the
+ * next compact comes ~cap/2 bytes later - amortized O(1), no DISPATCH-level
+ * memmove storms. Caller holds E->Lock. */
 static VOID LogCompactLocked(PTOUCH_DEV_EXT E) {
-    static const CHAR kMarker[] = "\r\n=== LOG WRAPPED: newest 48K kept ===\r\n";
+    static const CHAR kMarker[] = "\r\n=== LOG WRAPPED: oldest half dropped ===\r\n";
     const ULONG mlen = (ULONG)(sizeof(kMarker) - 1u);
-    const ULONG keep = (ULONG)sizeof(E->LogBuf) - mlen - 1u;
-    memmove(E->LogBuf + mlen, E->LogBuf + (sizeof(E->LogBuf) - keep), keep);
+    const ULONG cap  = (ULONG)sizeof(E->LogBuf);
+    const ULONG keep = (cap / 2u) - mlen - 1u;
+    const ULONG end  = E->LogLen; /* live text extent; LogBuf[end] is the NUL */
+    if (end < keep + mlen + 1u) return; /* defensive: the gates never hit this */
+    memmove(E->LogBuf + mlen, E->LogBuf + (end - keep), keep);
     memcpy(E->LogBuf, kMarker, mlen);
     E->LogLen = mlen + keep;
     E->LogBuf[E->LogLen] = 0;
@@ -834,6 +848,24 @@ static VOID LogFlushToFile(PTOUCH_DEV_EXT E) {
         ZwClose(h);
     }
     KeSetEvent(&E->LogLock, IO_NO_INCREMENT, FALSE);
+}
+
+/* v1.4.0.18: HIDCLASS/mshidkmdf internal-IOCTL traffic arrives as a storm
+ * (~150 lines/s during the v1417 boot). Every line used to rewrite the whole
+ * log file; with the 512K buffer that would be tens of MB/s of FAT32 writes.
+ * Gate IOCTL-driven flushes to >=250 ms - the lines still land in the buffer
+ * and ride along with the next flush (IOCTL, PnP, or any T1/crash marker,
+ * which stay unthrottled so the death sequence is always persisted). */
+static VOID TouchIoctlLogFlush(PTOUCH_DEV_EXT E) {
+    ULONGLONG freq = (ULONGLONG)g_TouchQpcFreq.QuadPart;
+    ULONGLONG now;
+    if (freq == 0ULL) freq = 19200000ULL;
+    now = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart;
+    if (E->LastIoctlFlushQpc != 0ULL && (now - E->LastIoctlFlushQpc) < (freq / 4ULL)) {
+        return;
+    }
+    E->LastIoctlFlushQpc = now;
+    LogFlushToFile(E);
 }
 
 static VOID DelayMs(ULONG ms) {
@@ -2675,7 +2707,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.17 live-package enabled log=");
+    LogAppendStr(E, "T1 build v1.4.0.18 live-package enabled log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
@@ -2911,6 +2943,10 @@ static NTSTATUS TouchAddDevice(PDRIVER_OBJECT DrvObj, PDEVICE_OBJECT FunctionalD
     KeInitializeEvent(&E->ThreadDone, NotificationEvent, TRUE);
     KeInitializeEvent(&E->LogLock, SynchronizationEvent, TRUE);
     KeInitializeEvent(&E->PendingIrpsDrained, NotificationEvent, TRUE);
+    /* v1.4.0.18: load LogPath/MapMode here so even the first PnP-enter lines
+     * land on the ESP; previously they hit the RAM-disk fallback because the
+     * path was only read later inside TouchStartHw. */
+    TouchRegLoadLogPath(E);
     TLOG("AddDevice FDO=%p\n", FunctionalDevObj);
     return STATUS_SUCCESS;
 }
@@ -3146,13 +3182,13 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
     LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
     LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
-    LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    LogAppendStr(E, "\r\n"); TouchIoctlLogFlush(E);
     NTSTATUS st = TouchInternalIoctlInner(DevObj, Irp);
     if (st != STATUS_PENDING) {
         LogAppendTime(E);
         LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
         LogAppendStr(E, " ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
-        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        LogAppendStr(E, "\r\n"); TouchIoctlLogFlush(E);
     }
     return st;
 }
