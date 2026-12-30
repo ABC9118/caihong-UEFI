@@ -54,7 +54,7 @@ jobs:
         run: |
           & ..\sign-package.ps1 -OutDir out -CertSubject 'CN=caihong-woa-touch-test' `
             -SignFiles 'caihongtouch.sys' -Inf 'caihongtouch.inf' `
-            -ExtraCopy 'install-touch.ps1,touch-install.cmd'
+            -ExtraCopy 'install-touch.ps1,touch-install.cmd,pe-touch-boot.cmd,pe-touch-live.ps1,pe-touch-watch.ps1'
 
       - name: Build caihongprobe (read-only register probe, ARM64)
         shell: cmd

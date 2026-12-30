@@ -51,6 +51,7 @@ typedef KSPIN_LOCK *PKSPIN_LOCK;
 #define STATUS_DEVICE_NOT_CONNECTED      ((NTSTATUS)0xC000009DL)
 #define STATUS_INVALID_BUFFER_SIZE       ((NTSTATUS)0xC0000206L)
 #define STATUS_TIMEOUT                   ((NTSTATUS)0x00000102L)
+#define STATUS_DELETE_PENDING            ((NTSTATUS)0xC0000056L)
 
 #define PASSIVE_LEVEL  0
 #define APC_LEVEL      1
@@ -71,7 +72,9 @@ typedef KSPIN_LOCK *PKSPIN_LOCK;
 #define THREAD_ALL_ACCESS 0x001FFFFFu
 #define GENERIC_WRITE     0x40000000u
 #define SYNCHRONIZE       0x00100000u
+#define KEY_READ          0x00020019u
 #define FILE_SHARE_READ   0x00000001u
+#define FILE_OPEN_IF      0x00000003u
 #define FILE_OVERWRITE_IF 0x00000005u
 #define FILE_SYNCHRONOUS_IO_NONALERT 0x00000020u
 #define FILE_ATTRIBUTE_NORMAL        0x00000080u
@@ -338,14 +341,19 @@ _Static_assert(offsetof(HID_XFER_PACKET, reportId)        == 0x0C, "HID_XFER_PAC
 /* Kernel imports from ntoskrnl.exe.
  * v1.3.0.0: contiguous-memory allocator + KeStall imports removed - the
  * bit-bang route never allocates DMA and never busy-stalls (timing goes
- * through KeDelayExecutionThread). */
+ * through KeDelayExecutionThread). v1.4.0.28: KeStallExecutionProcessor
+ * re-added ONLY for the gated-idle dense INT sampling (250 us polls); the
+ * SPI transport still never busy-stalls. */
 NTKERNELAPI PVOID    MmMapIoSpaceEx(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes, ULONG Protect);
 NTKERNELAPI VOID     MmUnmapIoSpace(PVOID BaseAddress, SIZE_T NumberOfBytes);
 
 NTKERNELAPI NTSTATUS KeDelayExecutionThread(CCHAR WaitMode, BOOLEAN Alertable, PLARGE_INTEGER Interval);
+NTKERNELAPI VOID     KeStallExecutionProcessor(ULONG MicroSeconds);
 NTKERNELAPI VOID     KeInitializeSpinLock(PKSPIN_LOCK SpinLock);
 NTKERNELAPI KIRQL    KeAcquireSpinLockRaiseToDpc(PKSPIN_LOCK SpinLock);
 NTKERNELAPI VOID     KeReleaseSpinLock(PKSPIN_LOCK SpinLock, KIRQL NewIrql);
+NTKERNELAPI VOID     KeAcquireSpinLockAtDpcLevel(PKSPIN_LOCK SpinLock);
+NTKERNELAPI VOID     KeReleaseSpinLockFromDpcLevel(PKSPIN_LOCK SpinLock);
 typedef struct _GUID {
     ULONG  Data1;
     USHORT Data2;
@@ -364,21 +372,33 @@ NTKERNELAPI NTSTATUS PoRegisterPowerSettingCallback(PDEVICE_OBJECT DeviceObject,
 NTKERNELAPI NTSTATUS PoUnregisterPowerSettingCallback(PVOID Handle);
 
 NTKERNELAPI ULONG    ExSetTimerResolution(ULONG DesiredTime, BOOLEAN SetResolution);
+typedef struct _OBJECT_TYPE *POBJECT_TYPE;
 NTKERNELAPI NTSTATUS PsCreateSystemThread(HANDLE *ThreadHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, PVOID ClientId, PKSTART_ROUTINE StartRoutine, PVOID StartContext);
-/* Opaque ntoskrnl data symbol (the POBJECT_TYPE instance), freestanding form. */
-extern PVOID PsThreadType;
+/* ntoskrnl exports a pointer to the thread object-type instance. */
+extern POBJECT_TYPE *PsThreadType;
 NTKERNELAPI NTSTATUS PsTerminateSystemThread(NTSTATUS ExitStatus);
-NTKERNELAPI NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, ULONG DesiredAccess, PVOID ObjectType, CCHAR AccessMode, PVOID *Object, PVOID HandleInformation);
+NTKERNELAPI NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, ULONG DesiredAccess, POBJECT_TYPE ObjectType, CCHAR AccessMode, PVOID *Object, PVOID HandleInformation);
 NTKERNELAPI VOID     ObfDereferenceObject(PVOID Object);
 NTKERNELAPI NTSTATUS ZwClose(HANDLE Handle);
 NTKERNELAPI NTSTATUS ZwCreateFile(HANDLE *FileHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess, ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength);
 NTKERNELAPI NTSTATUS ZwWriteFile(HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key);
 NTKERNELAPI NTSTATUS ZwFlushBuffersFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock);
 NTKERNELAPI NTSTATUS ZwOpenKey(HANDLE *KeyHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes);
+NTKERNELAPI NTSTATUS ZwQueryValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName, ULONG KeyValueInformationClass, PVOID KeyValueInformation, ULONG Length, PULONG ResultLength);
 NTKERNELAPI NTSTATUS ZwSetValueKey(HANDLE KeyHandle, PUNICODE_STRING ValueName, ULONG TitleIndex, ULONG Type, PVOID Data, ULONG DataSize);
+/* v1.4.0.16: file truncation for the wrapping boot log (ESP FAT32).
+ * v1.4.0.18: the native class is 19 (FILE_END_OF_FILE_INFORMATION); 20 is
+ * FILE_ALTERNATE_NAME_INFORMATION, so every truncate was rejected and the
+ * ESP log kept its max-ever size with a stale tail. */
+#define FileEndOfFileInformation 19u
+typedef struct _FILE_END_OF_FILE_INFORMATION {
+    LARGE_INTEGER EndOfFile;
+} FILE_END_OF_FILE_INFORMATION;
+NTKERNELAPI NTSTATUS ZwSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, ULONG FileInformationClass);
 
 NTKERNELAPI VOID     IofCompleteRequest(PIRP Irp, CCHAR PriorityBoost);
 NTKERNELAPI NTSTATUS IofCallDriver(PDEVICE_OBJECT DeviceObject, PIRP Irp);
+NTKERNELAPI VOID     IoAcquireCancelSpinLock(PKIRQL Irql);
 NTKERNELAPI VOID     IoReleaseCancelSpinLock(KIRQL Irql);
 NTKERNELAPI VOID     PoStartNextPowerIrp(PIRP Irp);
 NTKERNELAPI NTSTATUS PoCallDriver(PDEVICE_OBJECT DeviceObject, PIRP Irp);
