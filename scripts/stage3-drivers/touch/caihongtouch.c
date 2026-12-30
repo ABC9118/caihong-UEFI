@@ -257,6 +257,18 @@
  *     ~44 idle reads); at 1 s the fw survives 36-255 s of idle and first-tap
  *     latency stays <=1 s if INT stays broken. Polarity-agnostic sampling is
  *     unchanged (it will now log idle=1 ones=08 when the pull-up lands).
+ *   - v1.4.0.23 = pure INT-gating (fallback removed). The v1422 boot proved the
+ *     INT line WORKS: all 5 "int data" events landed on valid frames with an
+ *     immediate gate-off (INT HIGH = touch pending -> read -> valid frame). The
+ *     pull-up did NOT raise the idle level (still idle=0 ones=00), so the line
+ *     is NOT open-drain released - it is push-pull active-HIGH (idle driven LOW,
+ *     data driven HIGH); the v1.4.0.22 open-drain diagnosis was wrong, but the
+ *     polarity-agnostic gate handles it either way. The 14 remaining crashes all
+ *     landed right after a touch window (win fd=000 real>0 -> FD a few iters
+ *     later): the 30-fill arm burst + the 1 s fallback reads piled onto the
+ *     ~36-read fw-crash threshold. Fix: remove the fallback entirely - when INT
+ *     is idle, skip the read with no timer. Idle reads drop to the 30-fill arm
+ *     burst alone (< 36), so the fw survives idle; INT catches every touch.
  */
 
 #include "wdm_arm64.h"
@@ -653,11 +665,11 @@ typedef struct _TOUCH_DEV_EXT {
     BOOLEAN        IntGated;         /* v1.4.0.21: idle reads gated by the INT line (Android model) */
     BOOLEAN        IntIdleValid;     /* v1.4.0.21: boot-sampled INT idle level is valid */
     ULONG          IntIdleLevel;     /* v1.4.0.21: majority-sampled INT idle level (0/1) */
-    ULONGLONG      IntFallbackQpc;   /* v1.4.0.22: QPC when the 1 s idle fallback timer armed */
+    ULONGLONG      IntFallbackQpc;   /* v1.4.0.23: unused (fallback removed); kept for layout */
     ULONG          IntDataIters;     /* v1.4.0.21: iterations where INT showed the data level */
     ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 8) */
-    ULONG          FallbackReads;    /* v1.4.0.22: 1 s fallback reads while INT idle */
-    ULONG          FallbackLog;      /* v1.4.0.21: rate-limited fallback log count (cap 8) */
+    ULONG          FallbackReads;    /* v1.4.0.23: fallback removed, stays 0 (forensic confirmation) */
+    ULONG          FallbackLog;      /* v1.4.0.23: unused (fallback removed) */
     ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 32) */
     KEVENT         LogLock;
 
@@ -2103,14 +2115,14 @@ static VOID TouchThread(PVOID Ctx) {
            GPIO162: the idle level is sampled by majority vote when the gate
            arms (30 consecutive fill frames = panel idle proven), a read
            happens only when the line differs from that idle level
-           (polarity-agnostic - live DT falling-edge vs factory DSDT
-           ActiveHigh disagree, so measure), and a 1 s fallback read keeps
-           touch alive if the INT line is broken. Gpio162Base==NULL or an
-           un-sampled idle level -> always read (old behavior). */
+           (polarity-agnostic). v1.4.0.23: NO fallback read - the INT line is
+           proven working (v1422), and every fallback read is idle-read fw
+           poison that piles onto the ~36-read crash threshold. Gpio162Base==
+           NULL or an un-sampled idle level -> always read (old behavior). */
         if (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid) {
-            BOOLEAN doRead = TRUE;
             BOOLEAN intLevel = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
             if (intLevel != E->IntIdleLevel) {
+                /* INT shows the data level: a touch frame is pending -> read. */
                 E->IntDataIters++;
                 if (E->IntDataLog < 8u) {
                     E->IntDataLog++;
@@ -2121,30 +2133,17 @@ static VOID TouchThread(PVOID Ctx) {
                     LogAppendStr(E, "\r\n");
                     LogFlushToFile(E);
                 }
-                E->IntFallbackQpc = 0ULL; /* re-arm the fallback after activity */
             } else {
-                ULONGLONG nowQpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart;
-                ULONGLONG qpcFreq = (ULONGLONG)g_TouchQpcFreq.QuadPart;
-                if (qpcFreq == 0ULL) qpcFreq = 19200000ULL;
-                if (E->IntFallbackQpc == 0ULL) {
-                    E->IntFallbackQpc = nowQpc;
-                } else if ((nowQpc - E->IntFallbackQpc) >= qpcFreq) { /* v1.4.0.22: 1 s (was 300 ms) */
-                    E->IntFallbackQpc = nowQpc;
-                    E->FallbackReads++;
-                    if (E->FallbackLog < 8u) {
-                        E->FallbackLog++;
-                        LogAppendStr(E, "T1 int fallback #");
-                        LogAppendHex(E, E->FallbackLog, 2);
-                        LogAppendStr(E, " @iter=");
-                        LogAppendHex(E, loopIter, 4);
-                        LogAppendStr(E, "\r\n");
-                        LogFlushToFile(E);
-                    }
-                } else {
-                    doRead = FALSE;
-                }
+                /* v1.4.0.23: INT idle -> skip the read ENTIRELY (no fallback).
+                   v1422 proved the INT line works (5/5 int-data events landed on
+                   valid frames + gate-off), so the fallback read is redundant -
+                   and every fallback read is an idle EVENT_BUF read that piles
+                   onto the ~36-read fw-crash threshold (the v1422 crashes all
+                   landed right after a touch window: 30-fill arm burst + fallback
+                   reads crossed it). Pure INT-gating: zero idle reads after the
+                   30-fill burst, so the fw survives idle indefinitely. */
+                continue;
             }
-            if (!doRead) continue;
         }
 
         /* Read 108-byte touch frame from EVENT_BUF_ADDR (offset 0x00) */
@@ -2857,7 +2856,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.22 live-package enabled direct-recover persist-filter notick int-gate pullup log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.23 live-package enabled direct-recover persist-filter notick int-gate pullup nofallback log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
