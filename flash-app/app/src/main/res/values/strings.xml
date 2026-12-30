@@ -153,6 +153,8 @@
     <string name="files_search_hint">Search this folder</string>
     <string name="files_empty_folder">This folder is empty</string>
     <string name="files_refresh">Refresh</string>
+    <string name="page_refresh">Refresh</string>
+    <string name="files_up">Up one level</string>
     <string name="files_copy">Copy</string>
     <string name="files_cut">Cut</string>
     <string name="files_paste">Paste</string>

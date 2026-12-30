@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -82,13 +85,18 @@ internal fun HomeDashboard(reading: HomeReading) {
         ) {
             Box(Modifier.fillMaxWidth()) {
                 if (wide) {
+                    // 底边对齐（批 6）：量左列（状态卡+安卓卡）实测高度，Windows 卡
+                    // 高度跟随；左列 min 合计 410dp 恒成立，右卡内容不会被裁切。
+                    var leftColumnHeight by remember { mutableStateOf<Int?>(null) }
+                    val density = LocalDensity.current
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(
-                            modifier = Modifier.weight(0.38f),
+                            modifier = Modifier.weight(0.38f)
+                                .onGloballyPositioned { leftColumnHeight = it.size.height },
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             DeploymentStatusCard(
@@ -102,7 +110,13 @@ internal fun HomeDashboard(reading: HomeReading) {
                         }
                         WindowsStorageCard(
                             reading = reading,
-                            modifier = Modifier.weight(0.62f).heightIn(min = 410.dp),
+                            modifier = Modifier.weight(0.62f)
+                                .heightIn(min = 410.dp)
+                                .then(
+                                    leftColumnHeight?.let { h ->
+                                        Modifier.requiredHeight(with(density) { h.toDp() })
+                                    } ?: Modifier
+                                ),
                         )
                     }
                 } else {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,10 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
@@ -47,7 +49,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,12 +74,12 @@ import com.caihong.flashshell.data.FileEntry
 import com.caihong.flashshell.data.FileEntryKind
 import com.caihong.flashshell.data.MountableVolume
 import com.caihong.flashshell.data.MountableVolumeKind
-import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.data.VolumeMountState
 import com.caihong.flashshell.engine.RootResult
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPageHeader
 import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
+import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -85,26 +87,29 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
-import io.github.neoruaa.glasmio.ui.GlasmioButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * 文件分页（批 6 双栏重设计，参照 OpenManager 双栏范式——仅设计参考，无代码取自其 GPLv3 源）：
+ * 宽幅=左右两个独立 FilePane（各 weight 1f），窄幅=上下堆叠。每 pane 自带位置 chip 行
+ * （内部存储/系统根/可挂载卷）+目录浏览+选择/搜索/文件操作；剪贴板提升到 FilesScreen
+ * 共享——A pane 复制、B pane 粘贴直接可用。卷 chip 点击=挂载后打开（挂载中显 spinner）；
+ * chip 为自绘胶囊——上游 0.1.7 无"动态位置列表+挂载态"控件，此为唯一自绘面。
+ * 顶栏刷新（LocalShellRefreshTick）=重扫卷列表；pane 内刷新=重读当前目录。
+ */
 @Composable
 fun FilesScreen() {
-    val colors = LocalGlassColors.current
     val topPadding = LocalShellTopContentPadding.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val refreshTick = LocalShellRefreshTick.current
 
     var volumes by remember { mutableStateOf<List<MountableVolume>?>(null) }
     var volumeError by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf<BrowserTarget?>(null) }
     var clipboard by remember { mutableStateOf<FileClipboard?>(null) }
-
-    val internalTitle = stringResource(R.string.files_internal_storage)
-    val systemTitle = stringResource(R.string.files_system_root)
 
     fun loadVolumes() {
         if (refreshing) return
@@ -118,31 +123,13 @@ fun FilesScreen() {
         }
     }
 
-    fun mountAndOpen(volume: MountableVolume) {
-        scope.launch {
-            val state = VolumeSessionStore.mount(volume)
-            if (state is VolumeMountState.Mounted) {
-                target = BrowserTarget(
-                    id = "volume:${volume.alias}",
-                    title = volume.label,
-                    rootPath = state.mountPath,
-                    readOnly = true,
-                    volumeAlias = volume.alias,
-                )
-            }
-        }
-    }
-
-    fun unmountVolume(alias: String) {
-        scope.launch {
-            VolumeSessionStore.unmount(alias)
-            if (target?.volumeAlias == alias) target = null
-        }
-    }
-
     LaunchedEffect(Unit) {
         VolumeSessionStore.cleanupStaleOnce()
         loadVolumes()
+    }
+    // 顶栏刷新（批 6）：重扫卷列表；0=首次进入已由上方初始加载覆盖。
+    LaunchedEffect(refreshTick) {
+        if (refreshTick > 0) loadVolumes()
     }
 
     GlasmioPageBody(
@@ -157,17 +144,25 @@ fun FilesScreen() {
             AtlasPageHeader(
                 title = stringResource(R.string.files_title),
                 subtitle = stringResource(R.string.files_subtitle),
-                actions = {
-                    IconButton(onClick = ::loadVolumes, enabled = !refreshing) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.files_refresh),
-                            tint = colors.content,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                },
             )
+            if (volumeError != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = volumeError.orEmpty(),
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = AtlasColors.Danger,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = ::loadVolumes) {
+                        Text(stringResource(R.string.files_retry))
+                    }
+                }
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val wide = maxWidth >= 760.dp
                 if (wide) {
@@ -175,476 +170,87 @@ fun FilesScreen() {
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        VolumePane(
+                        FilePane(
                             volumes = volumes,
-                            volumeError = volumeError,
-                            refreshing = refreshing,
-                            target = target,
-                            internalTitle = internalTitle,
-                            systemTitle = systemTitle,
-                            onRefresh = ::loadVolumes,
-                            onOpenInternal = {
-                                target = BrowserTarget(
-                                    id = "device:internal",
-                                    title = internalTitle,
-                                    rootPath = FileBrowserMath.InternalStorageRoot,
-                                    readOnly = false,
-                                )
-                            },
-                            onOpenSystemRoot = {
-                                target = BrowserTarget(
-                                    id = "device:system",
-                                    title = systemTitle,
-                                    rootPath = FileBrowserMath.SystemRoot,
-                                    readOnly = true,
-                                )
-                            },
-                            onOpenMounted = { volume ->
-                                val state = VolumeSessionStore.stateOf(volume.alias)
-                                if (state is VolumeMountState.Mounted) {
-                                    target = BrowserTarget(
-                                        id = "volume:${volume.alias}",
-                                        title = volume.label,
-                                        rootPath = state.mountPath,
-                                        readOnly = true,
-                                        volumeAlias = volume.alias,
-                                    )
-                                }
-                            },
-                            onMount = ::mountAndOpen,
-                            onUnmount = { unmountVolume(it.alias) },
-                            modifier = Modifier.weight(0.34f).fillMaxHeight(),
+                            clipboard = clipboard,
+                            onClipboardChange = { clipboard = it },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
-                        val current = target
-                        if (current == null) {
-                            FileEmptyPane(
-                                modifier = Modifier.weight(0.66f).fillMaxHeight(),
-                            )
-                        } else {
-                            key(current.id, current.rootPath) {
-                                FileBrowserPane(
-                                    target = current,
-                                    clipboard = clipboard,
-                                    onClipboardChange = { clipboard = it },
-                                    onClose = { target = null },
-                                    onUnmount = current.volumeAlias?.let { alias ->
-                                        val action: () -> Unit = { unmountVolume(alias) }
-                                        action
-                                    },
-                                    modifier = Modifier.weight(0.66f).fillMaxHeight(),
-                                )
-                            }
-                        }
+                        FilePane(
+                            volumes = volumes,
+                            clipboard = clipboard,
+                            onClipboardChange = { clipboard = it },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
                     }
                 } else {
-                    val current = target
-                    if (current == null) {
-                        VolumePane(
-                            volumes = volumes,
-                            volumeError = volumeError,
-                            refreshing = refreshing,
-                            target = target,
-                            internalTitle = internalTitle,
-                            systemTitle = systemTitle,
-                            onRefresh = ::loadVolumes,
-                            onOpenInternal = {
-                                target = BrowserTarget(
-                                    id = "device:internal",
-                                    title = internalTitle,
-                                    rootPath = FileBrowserMath.InternalStorageRoot,
-                                    readOnly = false,
-                                )
-                            },
-                            onOpenSystemRoot = {
-                                target = BrowserTarget(
-                                    id = "device:system",
-                                    title = systemTitle,
-                                    rootPath = FileBrowserMath.SystemRoot,
-                                    readOnly = true,
-                                )
-                            },
-                            onOpenMounted = { volume ->
-                                val state = VolumeSessionStore.stateOf(volume.alias)
-                                if (state is VolumeMountState.Mounted) {
-                                    target = BrowserTarget(
-                                        id = "volume:${volume.alias}",
-                                        title = volume.label,
-                                        rootPath = state.mountPath,
-                                        readOnly = true,
-                                        volumeAlias = volume.alias,
-                                    )
-                                }
-                            },
-                            onMount = ::mountAndOpen,
-                            onUnmount = { unmountVolume(it.alias) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        key(current.id, current.rootPath) {
-                            FileBrowserPane(
-                                target = current,
-                                clipboard = clipboard,
-                                onClipboardChange = { clipboard = it },
-                                onClose = { target = null },
-                                onUnmount = current.volumeAlias?.let { alias ->
-                                    val action: () -> Unit = { unmountVolume(alias) }
-                                    action
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VolumePane(
-    volumes: List<MountableVolume>?,
-    volumeError: String?,
-    refreshing: Boolean,
-    target: BrowserTarget?,
-    internalTitle: String,
-    systemTitle: String,
-    onRefresh: () -> Unit,
-    onOpenInternal: () -> Unit,
-    onOpenSystemRoot: () -> Unit,
-    onOpenMounted: (MountableVolume) -> Unit,
-    onMount: (MountableVolume) -> Unit,
-    onUnmount: (MountableVolume) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGlassColors.current
-    val volumeList = volumes
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.content.copy(alpha = 0.045f))
-            .padding(12.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.files_devices),
-            style = GlasmioTheme.typography.labelLarge,
-            color = colors.secondaryContent,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(6.dp))
-        DeviceEntryRow(
-            title = internalTitle,
-            subtitle = stringResource(R.string.files_internal_storage_summary),
-            icon = Icons.Default.Storage,
-            selected = target?.id == "device:internal",
-            onClick = onOpenInternal,
-        )
-        DeviceEntryRow(
-            title = systemTitle,
-            subtitle = stringResource(R.string.files_system_root_summary),
-            icon = Icons.Default.Folder,
-            selected = target?.id == "device:system",
-            onClick = onOpenSystemRoot,
-        )
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.files_mountable),
-                style = GlasmioTheme.typography.labelLarge,
-                color = colors.secondaryContent,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.weight(1f))
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(15.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.secondaryContent,
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        when {
-            volumeError != null -> {
-                Text(
-                    text = volumeError,
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = AtlasColors.Danger,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TextButton(onClick = onRefresh) {
-                    Text(stringResource(R.string.files_retry))
-                }
-            }
-            volumeList == null -> {
-                Row(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.secondaryContent,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.files_loading_volumes),
-                        style = GlasmioTheme.typography.bodySmall,
-                        color = colors.secondaryContent,
-                    )
-                }
-            }
-            volumeList.isEmpty() -> {
-                Text(
-                    text = stringResource(R.string.files_no_volumes),
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = colors.secondaryContent,
-                    modifier = Modifier.padding(vertical = 10.dp),
-                )
-            }
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    items(volumeList.orEmpty(), key = { it.alias }) { volume ->
-                        VolumeRow(
-                            volume = volume,
-                            state = VolumeSessionStore.stateOf(volume.alias),
-                            selected = target?.volumeAlias == volume.alias,
-                            onOpen = { onOpenMounted(volume) },
-                            onMount = { onMount(volume) },
-                            onUnmount = { onUnmount(volume) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeviceEntryRow(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LocalGlassColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) AtlasColors.Info.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) AtlasColors.Info else colors.secondaryContent,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = GlasmioTheme.typography.bodyMedium,
-                color = colors.content,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = GlasmioTheme.typography.bodySmall,
-                color = colors.secondaryContent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (selected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = AtlasColors.Info,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun VolumeRow(
-    volume: MountableVolume,
-    state: VolumeMountState,
-    selected: Boolean,
-    onOpen: () -> Unit,
-    onMount: () -> Unit,
-    onUnmount: () -> Unit,
-) {
-    val colors = LocalGlassColors.current
-    val mounted = state is VolumeMountState.Mounted
-    val icon = when (volume.kind) {
-        MountableVolumeKind.Esp -> Icons.Default.Storage
-        MountableVolumeKind.Windows -> Icons.Default.Computer
-        MountableVolumeKind.Linux -> Icons.Default.Terminal
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) AtlasColors.Info.copy(alpha = 0.14f) else Color.Transparent)
-            .clickable(enabled = mounted, onClick = onOpen)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = when (volume.kind) {
-                MountableVolumeKind.Esp -> AtlasColors.Esp
-                MountableVolumeKind.Windows -> AtlasColors.Windows
-                MountableVolumeKind.Linux -> AtlasColors.Linux
-            },
-            modifier = Modifier.size(21.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = volume.label,
-                style = GlasmioTheme.typography.bodyMedium,
-                color = colors.content,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${volume.fsType.uppercase().ifBlank { "—" }} · " +
-                    PartitionMath.formatPartitionSize(volume.sizeBytes),
-                style = GlasmioTheme.typography.bodySmall,
-                color = colors.secondaryContent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (state is VolumeMountState.Failed) {
-                Text(
-                    text = state.message,
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = AtlasColors.Danger,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        when (state) {
-            VolumeMountState.Unmounted, is VolumeMountState.Failed -> {
-                if (FileBrowserMath.isSupportedMountFs(volume.fsType)) {
-                    GlasmioButton(
-                        onClick = onMount,
-                        modifier = Modifier.height(36.dp),
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = stringResource(
-                                if (state is VolumeMountState.Failed) R.string.files_retry
-                                else R.string.files_mount,
-                            ),
-                            style = GlasmioTheme.typography.labelMedium,
+                        FilePane(
+                            volumes = volumes,
+                            clipboard = clipboard,
+                            onClipboardChange = { clipboard = it },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                        FilePane(
+                            volumes = volumes,
+                            clipboard = clipboard,
+                            onClipboardChange = { clipboard = it },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                     }
-                } else {
-                    Text(
-                        text = stringResource(R.string.files_unsupported_fs),
-                        style = GlasmioTheme.typography.labelSmall,
-                        color = colors.secondaryContent,
-                    )
-                }
-            }
-            VolumeMountState.Mounting -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.secondaryContent,
-                )
-            }
-            VolumeMountState.Unmounting -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.secondaryContent,
-                )
-            }
-            is VolumeMountState.Mounted -> {
-                TextButton(onClick = onUnmount) {
-                    Text(
-                        text = stringResource(R.string.files_unmount),
-                        style = GlasmioTheme.typography.labelMedium,
-                    )
                 }
             }
         }
     }
 }
 
+/**
+ * 独立浏览 pane：位置切换+目录列表+文件操作全部内聚；target 切换时 path/选择/搜索/
+ * 提示经 remember key 复位。挂载/卸载走 pane 自有 scope（VolumeSessionStore 进程级共享，
+ * states 为 mutableStateMapOf——chip 状态跨 pane 自动重组）。
+ */
 @Composable
-private fun FileEmptyPane(modifier: Modifier = Modifier) {
-    val colors = LocalGlassColors.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.content.copy(alpha = 0.045f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(24.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = colors.secondaryContent,
-                modifier = Modifier.size(32.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.files_pick_volume_title),
-                style = GlasmioTheme.typography.titleMedium,
-                color = colors.content,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.files_pick_volume_body),
-                style = GlasmioTheme.typography.bodySmall,
-                color = colors.secondaryContent,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FileBrowserPane(
-    target: BrowserTarget,
+private fun FilePane(
+    volumes: List<MountableVolume>?,
     clipboard: FileClipboard?,
     onClipboardChange: (FileClipboard?) -> Unit,
-    onClose: () -> Unit,
-    onUnmount: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalGlassColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val internalTitle = stringResource(R.string.files_internal_storage)
+    val systemTitle = stringResource(R.string.files_system_root)
+
+    fun internalTarget() = BrowserTarget(
+        id = "device:internal",
+        title = internalTitle,
+        rootPath = FileBrowserMath.InternalStorageRoot,
+        readOnly = false,
+    )
+    fun systemTarget() = BrowserTarget(
+        id = "device:system",
+        title = systemTitle,
+        rootPath = FileBrowserMath.SystemRoot,
+        readOnly = true,
+    )
+
+    var target by remember { mutableStateOf(internalTarget()) }
+    var mountingAlias by remember { mutableStateOf<String?>(null) }
     var path by remember(target.id, target.rootPath) { mutableStateOf(target.rootPath) }
     var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var query by remember { mutableStateOf("") }
+    var dirTick by remember { mutableIntStateOf(0) }
+    var selectedPaths by remember(target.id, target.rootPath) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var query by remember(target.id, target.rootPath) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var notice by remember(target.id, target.rootPath) { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
     var deleteConfirm by remember { mutableStateOf(false) }
     var createFolderOpen by remember { mutableStateOf(false) }
@@ -652,7 +258,7 @@ private fun FileBrowserPane(
     var renameTarget by remember { mutableStateOf<FileEntry?>(null) }
     var renameText by remember { mutableStateOf("") }
 
-    LaunchedEffect(path, refreshTick) {
+    LaunchedEffect(path, dirTick) {
         loading = true
         error = null
         val result = withContext(Dispatchers.IO) { FileBrowserRepository.listDirectory(path) }
@@ -678,10 +284,6 @@ private fun FileBrowserPane(
         noticeIsError = isError
     }
 
-    fun refresh() {
-        refreshTick++
-    }
-
     fun runOperation(
         successMessage: String,
         onSuccess: (() -> Unit)? = null,
@@ -696,30 +298,55 @@ private fun FileBrowserPane(
                 selectedPaths = emptySet()
                 showNotice(successMessage)
                 onSuccess?.invoke()
-                refreshTick++
+                dirTick++
             } else {
                 showNotice(errorText(result, context), true)
             }
         }
     }
 
-    val selectedEntries = entries.filter { it.path in selectedPaths }
-    val filteredEntries = if (query.isBlank()) {
-        entries
-    } else {
-        entries.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    fun openVolume(volume: MountableVolume, mountPath: String) {
+        target = BrowserTarget(
+            id = "volume:${volume.alias}",
+            title = volume.label,
+            rootPath = mountPath,
+            readOnly = true,
+            volumeAlias = volume.alias,
+        )
     }
-    val readOnly = target.readOnly
-    val unmounting = target.volumeAlias?.let {
-        VolumeSessionStore.stateOf(it) is VolumeMountState.Unmounting
-    } == true
 
-    fun goBack() {
+    fun openOrMountVolume(volume: MountableVolume) {
+        val state = VolumeSessionStore.stateOf(volume.alias)
+        when {
+            state is VolumeMountState.Mounted -> openVolume(volume, state.mountPath)
+            state is VolumeMountState.Unmounted || state is VolumeMountState.Failed -> {
+                if (FileBrowserMath.isSupportedMountFs(volume.fsType)) {
+                    scope.launch {
+                        mountingAlias = volume.alias
+                        val mounted = VolumeSessionStore.mount(volume)
+                        mountingAlias = null
+                        if (mounted is VolumeMountState.Mounted) {
+                            openVolume(volume, mounted.mountPath)
+                        }
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun unmountCurrent() {
+        val alias = target.volumeAlias ?: return
+        scope.launch {
+            VolumeSessionStore.unmount(alias)
+            if (target.volumeAlias == alias) target = internalTarget()
+        }
+    }
+
+    fun goUp() {
         val root = FileBrowserMath.normalizeAbsolutePath(target.rootPath)
         val current = FileBrowserMath.normalizeAbsolutePath(path)
-        if (current == root) {
-            onClose()
-        } else {
+        if (current != root) {
             path = FileBrowserMath.parentPath(current) ?: root
             selectedPaths = emptySet()
             query = ""
@@ -744,39 +371,100 @@ private fun FileBrowserPane(
         }
     }
 
+    val selectedEntries = entries.filter { it.path in selectedPaths }
+    val filteredEntries = if (query.isBlank()) {
+        entries
+    } else {
+        entries.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    }
+    val readOnly = target.readOnly
+    val atRoot = FileBrowserMath.normalizeAbsolutePath(path) ==
+        FileBrowserMath.normalizeAbsolutePath(target.rootPath)
+    val unmounting = target.volumeAlias?.let {
+        VolumeSessionStore.stateOf(it) is VolumeMountState.Unmounting
+    } == true
+
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .background(colors.content.copy(alpha = 0.045f))
             .padding(12.dp),
     ) {
+        // 位置 chip 行：内部存储/系统根/可挂载卷，横向可滑；不支持的文件系统禁用并标注。
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LocationChip(
+                label = internalTitle,
+                icon = Icons.Default.Storage,
+                iconTint = AtlasColors.Android,
+                selected = target.id == "device:internal",
+                onClick = { target = internalTarget() },
+            )
+            LocationChip(
+                label = systemTitle,
+                icon = Icons.Default.Folder,
+                iconTint = colors.secondaryContent,
+                selected = target.id == "device:system",
+                onClick = { target = systemTarget() },
+            )
+            for (volume in volumes.orEmpty()) {
+                val state = VolumeSessionStore.stateOf(volume.alias)
+                val supported = FileBrowserMath.isSupportedMountFs(volume.fsType)
+                LocationChip(
+                    label = if (supported) {
+                        volume.label
+                    } else {
+                        volume.label + " · " + stringResource(R.string.files_unsupported_fs)
+                    },
+                    icon = when (volume.kind) {
+                        MountableVolumeKind.Esp -> Icons.Default.Storage
+                        MountableVolumeKind.Windows -> Icons.Default.Computer
+                        MountableVolumeKind.Linux -> Icons.Default.Terminal
+                    },
+                    iconTint = when (volume.kind) {
+                        MountableVolumeKind.Esp -> AtlasColors.Esp
+                        MountableVolumeKind.Windows -> AtlasColors.Windows
+                        MountableVolumeKind.Linux -> AtlasColors.Linux
+                    },
+                    selected = target.volumeAlias == volume.alias,
+                    enabled = supported &&
+                        state !is VolumeMountState.Mounting &&
+                        state !is VolumeMountState.Unmounting,
+                    mounting = mountingAlias == volume.alias ||
+                        state is VolumeMountState.Mounting ||
+                        state is VolumeMountState.Unmounting,
+                    onClick = { openOrMountVolume(volume) },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // 导航行：上一级（根处禁用）+当前路径+只读状态+卸载+目录刷新。
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = ::goBack, modifier = Modifier.size(38.dp)) {
+            IconButton(
+                onClick = ::goUp,
+                enabled = !atRoot,
+                modifier = Modifier.size(38.dp),
+            ) {
                 Icon(
-                    imageVector = Icons.Default.ArrowBack,
-                    contentDescription = stringResource(R.string.nav_back),
+                    imageVector = Icons.Default.ArrowUp,
+                    contentDescription = stringResource(R.string.files_up),
                     tint = colors.content,
                     modifier = Modifier.size(19.dp),
                 )
             }
             Spacer(Modifier.width(2.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = target.title,
-                    style = GlasmioTheme.typography.titleMedium,
-                    color = colors.content,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = path,
-                    style = GlasmioTheme.typography.bodySmall,
-                    color = colors.secondaryContent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = path,
+                style = GlasmioTheme.typography.bodySmall,
+                color = colors.secondaryContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             AtlasStatusPill(
                 text = stringResource(if (readOnly) R.string.files_read_only else R.string.files_writable),
                 color = if (readOnly) AtlasColors.Warning else AtlasColors.Success,
@@ -787,8 +475,8 @@ private fun FileBrowserPane(
                     strokeWidth = 2.dp,
                     color = colors.secondaryContent,
                 )
-            } else if (onUnmount != null) {
-                TextButton(onClick = onUnmount) {
+            } else if (target.volumeAlias != null) {
+                TextButton(onClick = ::unmountCurrent) {
                     Text(
                         text = stringResource(R.string.files_unmount),
                         style = GlasmioTheme.typography.labelMedium,
@@ -796,7 +484,7 @@ private fun FileBrowserPane(
                 }
             }
             IconButton(
-                onClick = ::refresh,
+                onClick = { dirTick++ },
                 enabled = !busy,
                 modifier = Modifier.size(38.dp),
             ) {
@@ -978,7 +666,7 @@ private fun FileBrowserPane(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(onClick = ::refresh) {
+                    TextButton(onClick = { dirTick++ }) {
                         Text(stringResource(R.string.files_retry))
                     }
                 }
@@ -1105,6 +793,58 @@ private fun FileBrowserPane(
                     Text(stringResource(R.string.cancel))
                 }
             },
+        )
+    }
+}
+
+/** 位置 chip（自绘胶囊）：图标+标签，选中=Info 着色，挂载/卸载中=spinner 替图标。 */
+@Composable
+private fun LocationChip(
+    label: String,
+    icon: ImageVector,
+    iconTint: Color,
+    selected: Boolean,
+    enabled: Boolean = true,
+    mounting: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(
+                if (selected) {
+                    AtlasColors.Info.copy(alpha = 0.16f)
+                } else {
+                    colors.content.copy(alpha = if (enabled) 0.05f else 0.03f)
+                },
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mounting) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = colors.secondaryContent,
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) AtlasColors.Info else iconTint,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = GlasmioTheme.typography.labelMedium,
+            color = if (selected) AtlasColors.Info else colors.content,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

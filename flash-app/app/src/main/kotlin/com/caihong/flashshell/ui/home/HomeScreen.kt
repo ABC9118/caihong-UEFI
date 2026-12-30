@@ -1,6 +1,5 @@
 package com.caihong.flashshell.ui.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,22 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.AtlasColors
+import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -52,8 +44,8 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 
 @Composable
 fun HomeScreen() {
-    var refreshKey by remember { mutableIntStateOf(0) }
-    val reading = rememberHomeReading(refreshKey)
+    // 刷新走顶栏动作（批 6）：LocalShellRefreshTick 递增触发全新读取。
+    val reading = rememberHomeReading(LocalShellRefreshTick.current)
     val listState = rememberLazyListState()
     val collapse by rememberGlasmioHeaderCollapseState(listState)
     val scrollEdge = rememberGlasmioHeaderScrollEdgeState(listState)
@@ -79,7 +71,6 @@ fun HomeScreen() {
                     reading = reading,
                     collapse = collapse,
                     contentColor = contentColor,
-                    onRefresh = { refreshKey++ },
                 )
             }
             when {
@@ -95,7 +86,6 @@ private fun HomeHeader(
     reading: HomeReading?,
     collapse: Float,
     contentColor: Color,
-    onRefresh: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
@@ -123,14 +113,6 @@ private fun HomeHeader(
             }
         }
         if (reading?.rootOk == true) RootBadge()
-        IconButton(onClick = onRefresh) {
-            Image(
-                rememberVectorPainter(Icons.Default.Refresh),
-                contentDescription = stringResource(R.string.home_refresh),
-                colorFilter = ColorFilter.tint(contentColor),
-                modifier = Modifier.size(21.dp),
-            )
-        }
     }
 }
 

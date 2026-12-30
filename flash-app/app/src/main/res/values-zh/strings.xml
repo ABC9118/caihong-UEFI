@@ -153,6 +153,8 @@
     <string name="files_search_hint">搜索当前目录</string>
     <string name="files_empty_folder">此目录为空</string>
     <string name="files_refresh">刷新</string>
+    <string name="page_refresh">刷新</string>
+    <string name="files_up">上一级</string>
     <string name="files_copy">复制</string>
     <string name="files_cut">剪切</string>
     <string name="files_paste">粘贴</string>

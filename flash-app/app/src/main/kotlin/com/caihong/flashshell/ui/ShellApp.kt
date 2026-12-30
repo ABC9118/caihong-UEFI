@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -55,6 +56,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import com.caihong.flashshell.R
+import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.files.FilesScreen
@@ -212,6 +214,9 @@ fun ShellApp() {
     var manageScope by rememberSaveable { mutableIntStateOf(0) }
     val manageScopeMenuAnchor = rememberGlasmioMenuAnchorState()
     var manageScopeMenuExpanded by remember { mutableStateOf(false) }
+    // 顶栏页面刷新计数（批 6）：仅首页/文件/分区表根页 header 显示刷新动作，
+    // 各页经 LocalShellRefreshTick 消费触发全新读取（页内刷新按钮撤下）。
+    var refreshTick by rememberSaveable { mutableIntStateOf(0) }
     val reducedMotion = rememberReducedMotion()
 
     fun navigate(route: String) {
@@ -268,6 +273,21 @@ fun ShellApp() {
     ) {
         Image(
             rememberVectorPainter(Icons.Default.ArrowBack),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+    // 页面刷新动作（批 6）：backAction 同范式自绘向量（HeaderAction content lambda
+    // 自控渲染）；挂首页/文件/分区表根页 header 尾随组，主题切换左侧。
+    val refreshAction = GlasmioHeaderAction(
+        key = "page.refresh",
+        visualKey = "arrow.clockwise",
+        contentDescription = stringResource(R.string.page_refresh),
+        onClick = { refreshTick++ },
+    ) {
+        Image(
+            rememberVectorPainter(Icons.Default.Refresh),
             contentDescription = null,
             colorFilter = ColorFilter.tint(LocalGlassColors.current.content),
             modifier = Modifier.size(18.dp),
@@ -385,6 +405,10 @@ fun ShellApp() {
                             header = { entryKey ->
                                 val isDetail = (entryKey as? String)?.contains('#') == true
                                 val isManageRoot = !isDetail && entryKey == Screen.Manage.name
+                                val hasPageRefresh = !isDetail &&
+                                    (entryKey == Screen.Home.name ||
+                                        entryKey == Screen.Files.name ||
+                                        entryKey == Screen.Partition.name)
                                 GlasmioHeaderSpec(
                                     title = if (isDetail) entryTitle(entryKey) else "",
                                     leading = if (isDetail) {
@@ -401,6 +425,7 @@ fun ShellApp() {
                                                 ) {
                                                     add(manageScopeAction)
                                                 }
+                                                if (hasPageRefresh) add(refreshAction)
                                                 add(themeToggleAction)
                                             },
                                         ),
@@ -496,6 +521,7 @@ fun ShellApp() {
                             }
                             CompositionLocalProvider(
                                 LocalShellTopContentPadding provides pageTop,
+                                LocalShellRefreshTick provides refreshTick,
                             ) {
                                 Box(Modifier.fillMaxSize()) {
                                     val tabEntries = Screen.entries.associate { screen ->

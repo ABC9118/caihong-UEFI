@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -51,6 +52,9 @@ import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 
 /** 壳级顶栏让位高度：页面视口延伸到顶栏下方，仅首个内容项从栏底开始。 */
 val LocalShellTopContentPadding = staticCompositionLocalOf { 0.dp }
+
+/** 顶栏页面刷新计数（批 6）：首页/文件/分区表根页消费，触发一次全新读取；0=进入用缓存。 */
+val LocalShellRefreshTick = compositionLocalOf { 0 }
 
 /**
  * Fixed product palette. Neutral surfaces still come from Glasmio; these colors are

@@ -15,7 +15,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -50,7 +49,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,9 +61,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -96,6 +92,7 @@ import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
 import com.caihong.flashshell.ui.designsystem.atlasPartitionColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
+import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.shell.GlassReadoutRow
 import io.github.neoruaa.glasmio.core.GlassColors
@@ -126,9 +123,10 @@ fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit) {
 private fun PartitionListScreen(
     onNavigate: (String) -> Unit,
 ) {
-    var refreshKey by remember { mutableIntStateOf(0) }
-    val reading = rememberPartitionReading(refreshKey)
-    val colors = LocalGlassColors.current
+    // 刷新走顶栏动作（批 6）：LocalShellRefreshTick 递增触发全新读取；
+    // 轨道面板的失败重试按钮保留（上下文语义，仅 !live 态显示）。
+    val refreshTick = LocalShellRefreshTick.current
+    val reading = rememberPartitionReading(refreshTick)
     val wide = LocalConfiguration.current.screenWidthDp >= 900
     var selectedId by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -142,16 +140,6 @@ private fun PartitionListScreen(
         AtlasPage(
             title = stringResource(R.string.nav_partition),
             subtitle = stringResource(R.string.partition_subtitle),
-            actions = {
-                IconButton(onClick = { refreshKey++ }) {
-                    Image(
-                        rememberVectorPainter(Icons.Default.Refresh),
-                        contentDescription = stringResource(R.string.home_refresh),
-                        colorFilter = ColorFilter.tint(colors.content),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            },
         ) {
             if (reading == null) {
                 item(key = "wide-partition-loading") {
@@ -171,7 +159,7 @@ private fun PartitionListScreen(
                                 selectedId = it
                             }
                         },
-                        onRefresh = { refreshKey++ },
+                        onRefresh = { refreshTick++ },
                         backup = backup,
                     )
                 }
@@ -182,7 +170,7 @@ private fun PartitionListScreen(
             reading = reading,
             query = query,
             onQueryChange = { query = it },
-            onRefresh = { refreshKey++ },
+            onRefresh = { refreshTick++ },
             onOpenPartition = { onNavigate(PartitionGroups.detailKeyOf(it)) },
         )
     }
@@ -225,8 +213,9 @@ private fun PartitionWorkspace(
                 onQueryChange = onQueryChange,
                 selectedId = selectedId,
                 onSelect = onSelect,
-                // 右卡的操作按钮在 18dp 内容边距之上结束；左卡同步留出同高边距，底边齐平。
-                modifier = Modifier.weight(0.48f).fillMaxHeight().padding(bottom = 18.dp),
+                // 两卡 fillMaxHeight 等高（批 6）：撤此前 18dp 底边距差，
+                // 列表卡与详情卡底边严格对齐。
+                modifier = Modifier.weight(0.48f).fillMaxHeight(),
             )
             // 详情切换过渡（批 4）：contentKey=选中 id，仅真实换选时 180ms 淡入+6dp
             // 微滑；备份态等内部重组不触发。减弱动效退化为纯淡入。
@@ -922,7 +911,7 @@ private fun PartitionDetailCard(
 
 @Composable
 private fun PartitionDetailScreen(partitionId: String) {
-    val reading = rememberPartitionReading(0)
+    val reading = rememberPartitionReading(LocalShellRefreshTick.current)
     val row = reading?.alignedRows?.firstOrNull { it.id == partitionId }
     val backup = rememberPartitionBackupController()
     val role = row?.let { HomeMath.partRole(it.byName, it.name, it.typeCode) }
@@ -1098,16 +1087,6 @@ private fun PartitionCompactCatalog(
     AtlasPage(
         title = stringResource(R.string.nav_partition),
         subtitle = stringResource(R.string.partition_subtitle),
-        actions = {
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    Icons.Default.Refresh,
-                    contentDescription = stringResource(R.string.home_refresh),
-                    tint = LocalGlassColors.current.content,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        },
     ) {
         if (reading == null) {
             item { PartitionLoading() }
