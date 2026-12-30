@@ -131,7 +131,7 @@ static VOID LogLine(PCSTR S) {
   buf[0] = '\r'; buf[1] = '\n';
   for (i = 0; i < n; i++) { buf[2 + i] = S[i]; }
   buf[2 + n] = '\r'; buf[3 + n] = '\n';
-  LogStr(buf);
+  LogStr((PCSTR)buf);
 }
 
 static VOID LogHex(PCSTR Label, ULONG V) {
@@ -143,7 +143,7 @@ static VOID LogHex(PCSTR Label, ULONG V) {
   buf[i++] = '='; buf[i++] = '0'; buf[i++] = 'x';
   for (n = 0; n < 8; n++) { buf[i++] = H[(V >> ((7 - n) * 4)) & 0xF]; }
   buf[i++] = '\r'; buf[i++] = '\n';
-  LogStr(buf);
+  LogStr((PCSTR)buf);
 }
 
 static VOID MapAll(VOID) {
@@ -182,7 +182,7 @@ static VOID PhyProbeRead(VOID) {
   tcsr08 = RD(g_Tcsr, 0x1108);
   LogHex("TCSR clkref @0x1108", tcsr08);
   LogLine("rd TCSR+0x1118 (clkref_en)");
-  tcsr18 = RD(g_TCSR, 0x1118);
+  tcsr18 = RD(g_Tcsr, 0x1118);
   LogHex("TCSR clkref @0x1118", tcsr18);
 
   LogLine("rd GCC+0x39060 (phy_aux)");
