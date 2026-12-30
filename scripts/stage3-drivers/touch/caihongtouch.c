@@ -281,6 +281,18 @@
   *     >=30 straight through the heartbeat interleaving; (2) the gate is now
   *     disarmed only on anyDown (real contact), so id=0 heartbeats no longer
   *     knock it off. Both arm paths share NvtArmIntGate (8x majority vote).
+  *   - v1.4.0.25 = persistence filter reduced to slot-only confirm. The v1424
+  *     boot proved the fw-crash war is OVER (fw=01/00 all session, zero fdfe
+  *     reflashes, 11 gate on/off cycles, 701 reports) but touch now MISSES:
+  *     swipes 5-6x with only 1 landing, 11 "susp first" seen-but-dropped.
+  *     Root cause: the TOUCH_PERSIST_JUMP coordinate-stability guard - a fast
+  *     swipe moves >1500 HID units per 4 ms frame, so the candidate reset
+  *     every frame and never confirmed. The Lenovo tb710touch reference has
+  *     NO persistence filter at all (direct detection); the INT gate already
+  *     blocks the idle-frame noise the filter was built for (v1418 phantom
+  *     storm), so the coord-jump guard is pure liability. Fix: confirm by
+  *     slot persistence only (>=2 consecutive frames, same slot); single-frame
+  *     noise still drops via CandRun reset (PhantomDrop counter).
  */
 
 #include "wdm_arm64.h"
@@ -307,9 +319,9 @@
 #define TOUCH_FW_MAX_X       21199u
 #define TOUCH_FW_MAX_Y       29999u
 #define TOUCH_MAX_FINGERS  10u
-/* v1.4.0.19 persistence filter: a candidate contact must appear down on
- * >=2 consecutive frames within this HID-space jump window before its
- * first push (a fast flick moves ~120 units/frame; 1500 is generous). */
+/* v1.4.0.19 persistence filter coord-jump window: UNUSED since v1.4.0.25
+ * (the jump guard dropped fast swipes; confirm is now slot-persistence only,
+ * see the filter block). Kept for history - the v1424 forensics cite 1500. */
 #define TOUCH_PERSIST_JUMP 1500u
 #define POINT_DATA_LEN     108u
 #define POINT_CHECKSUM_LEN 65u
@@ -2513,9 +2525,9 @@ static VOID TouchThread(PVOID Ctx) {
            (id 1-10, evt 1/2, valid coords) riding idle "real" frames,
            re-pushed by the held-finger throttle until the fw crashed and
            the system died. A contact now needs >=2 consecutive frames
-           (same slot, coords within TOUCH_PERSIST_JUMP) before its first
-           push and >=2 consecutive absent frames before its release
-           (~8 ms extra at the 4 ms poll, imperceptible). Single-frame
+            (same slot) before its first push and >=2 consecutive absent
+            frames before its release (~8 ms extra at the 4 ms poll,
+            imperceptible). Single-frame
            noise is dropped (PhantomDrop counter); systematic noise that
            survives the filter is exposed by the rate-limited "susp first"
            / "hold-refresh" suspect logs (id/xy/byte5) for the next filter
@@ -2528,9 +2540,18 @@ static VOID TouchThread(PVOID Ctx) {
                 E->AbsentRun[s] = 0u;
                 BOOLEAN fresh = FALSE;
                 if (!E->Confirmed[s]) {
-                    ULONG dx = (nowX[s] >= E->CandX[s]) ? (nowX[s] - E->CandX[s]) : (E->CandX[s] - nowX[s]);
-                    ULONG dy = (nowY[s] >= E->CandY[s]) ? (nowY[s] - E->CandY[s]) : (E->CandY[s] - nowY[s]);
-                    if (E->CandRun[s] == 0u || dx > TOUCH_PERSIST_JUMP || dy > TOUCH_PERSIST_JUMP) {
+                    /* v1.4.0.25: confirm by SLOT persistence only (>=2 consecutive
+                     * frames), NOT coordinate stability. The old TOUCH_PERSIST_JUMP
+                     * reset was the v1424 touch-miss root cause: a fast swipe moves
+                     * >1500 HID units per 4 ms frame, so the candidate reset every
+                     * frame and never confirmed (swipes 5-6x, only 1 landed; 11
+                     * "susp first" seen-but-dropped). The Lenovo tb710touch reference
+                     * has NO persistence filter at all (direct detection). The INT
+                     * gate already blocks the idle-frame noise that the filter was
+                     * built for (v1418 phantom storm), so the coord-jump guard is now
+                     * pure liability. Single-frame noise is still dropped below
+                     * (slot does not persist -> CandRun reset -> PhantomDrop). */
+                    if (E->CandRun[s] == 0u) {
                         E->CandX[s] = nowX[s];
                         E->CandY[s] = nowY[s];
                         E->CandRun[s] = 1u;
@@ -2913,7 +2934,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.24 live-package enabled direct-recover persist-filter notick int-gate pullup nofallback gate-rearm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.25 live-package enabled direct-recover persist-slot notick int-gate pullup nofallback gate-rearm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
