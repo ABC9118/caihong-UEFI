@@ -211,6 +211,22 @@
  *     push, plus rate-limited suspect logs (id/xy/byte5) so systematic noise
  *     is identifiable from the next boot; (3) IOCTL flush gate 250 ms -> 1 s
  *     to cut the ESP FAT write storm.
+ *   - v1.4.0.20 = arm-tick poison removal + idle-read throttle. The v1419
+ *     boot (first with the persistence filter + direct recovery) proved the
+ *     fw keeps crashing on a cadence no recovery path can outpace: every one
+ *     of the 23 crash cycles began with exactly 8 fwinfo+setpage arm ticks
+ *     at FillRun 30/60/.../240 and the fd spew started 3 fills after tick #8
+ *     (win lines fd=11 fill=245 real=0 in every idle window; snap rst=0xA3
+ *     crc=0x00 23/23). Dense-touch windows ran ZERO ticks (zero fills) and
+ *     never crashed - touch worked perfectly there (w59/w60: 512 consecutive
+ *     real frames), proving the tick was never needed for reporting. This
+ *     build removes the arming tick entirely (idle = pure EVENT_BUF reads),
+ *     feeds FillRun into the adaptive-poll slow decision (the old IdleFrames
+ *     gate never fired because fill frames skip the accounting, so idle
+ *     polling sat at 4ms forever; >=250 consecutive fills -> 50ms = 5x fewer
+ *     idle reads), and moves the health-line counter to all read-back frames
+ *     at a 2500-frame gate (15000 valid-decode frames was unreachable in
+ *     crash-heavy sessions, hiding pd/hr).
  */
 
 #include "wdm_arm64.h"
@@ -1993,9 +2009,14 @@ static VOID TouchThread(PVOID Ctx) {
         }
         /* Adaptive poll (R3/UniXNU-sheng behavior): 4ms bring-up headroom;
          * 50ms after 250 frames (~1s) without a down-contact (IC active scan
-         * ~120Hz - sheng median report interval 8.3ms; uke polling ~58fps stable). */
+         * ~120Hz - sheng median report interval 8.3ms; uke polling ~58fps stable).
+         * v1.4.0.20: FillRun feeds the slow decision too - the old IdleFrames
+         * gate never fired because FF fill frames skip the accounting (they
+         * continue at the csum gate), so idle polling sat at 4ms forever.
+         * >=250 consecutive fills (~2.4s untouched) -> 50ms: 5x fewer idle
+         * EVENT_BUF reads while the panel is untouched. */
         {
-            ULONG pollMs = E->IdleFrames >= 250u ? 50u : 4u;
+            ULONG pollMs = (E->IdleFrames >= 250u || E->FillRun >= 250u) ? 50u : 4u;
             if (diagIter) {
                 LogAppendStr(E, "T1 delay begin ms="); LogAppendHex(E, pollMs, 4);
                 LogAppendStr(E, "\r\n"); LogFlushToFile(E);
@@ -2048,6 +2069,7 @@ static VOID TouchThread(PVOID Ctx) {
                 }
                 continue;
             }
+            E->HealthTicks++; /* v1.4.0.20: count every read-back frame */
             /* v1.4.0.16: starvation-window classification of every frame that
                reads back: 1 = fd/fe crash placeholder, 2 = real data,
                3 = 0xFF idle fill. */
@@ -2154,36 +2176,19 @@ static VOID TouchThread(PVOID Ctx) {
                 /* v1.4.0.15: 0xFF idle-fill only - FD/FE short-circuit on the
                    crash-recovery path above and never reach the gate; any
                    other bad-checksum first byte still feeds badRun ->
-                   fwinfo -> reflash below. The v1.4.0.14 arming tick stays
-                   as a liveness probe: the tick theory was disproved by the
-                   v1.4.0.14 boot (ticks fired on cadence with fwinfo 'ok'
-                   while the fw emitted zero contact frames), but the
-                   transactions are harmless and a fwinfo FAIL still triggers
-                   the dead-fw reflash backstop. */
+                   fwinfo -> reflash below.
+                   v1.4.0.20: the v1.4.0.14 arming tick is REMOVED - the v1419
+                   boot proved it is fw poison, not a harmless liveness probe:
+                   all 23 crash cycles began with exactly 8 fwinfo+setpage
+                   ticks at FillRun 30/60/.../240 and the fd spew started 3
+                   fills after tick #8 (win fd=11 fill=245 real=0 in every
+                   idle window). Dense-touch windows ran zero ticks and never
+                   crashed, and touch worked perfectly there - the tick was
+                   never needed for reporting (liveness theory already
+                   disproved by v1.4.0.14). Idle = pure EVENT_BUF reads now. */
                 if (pt[1] == 0xFFu) {
                     badRun = 0;
                     E->FillRun++;
-                    if ((E->FillRun % 30u) == 0u) {
-                        BOOLEAN tickOk = NvtGetFwInfo(E);
-                        (VOID)NvtSetPage(E, NVT_EVENT_BUF_ADDR);
-                        if (tickOk) {
-                            E->ArmTickFail = 0;
-                            if (E->ArmTicks < 8u) {
-                                E->ArmTicks++;
-                                LogAppendStr(E, "T1 arm tick run="); LogAppendHex(E, E->FillRun, 4); LogAppendStr(E, " ok\r\n"); LogFlushToFile(E);
-                            }
-                        } else {
-                            E->ArmTickFail++;
-                            LogAppendStr(E, "T1 arm tick run="); LogAppendHex(E, E->FillRun, 4); LogAppendStr(E, " fwinfo FAIL x"); LogAppendHex(E, E->ArmTickFail, 2); LogAppendStr(E, "\r\n"); LogFlushToFile(E);
-                            if (E->ArmTickFail >= 3u && E->ArmTickReflash < 3u) {
-                                E->ArmTickFail = 0;
-                                E->ArmTickReflash++;
-                                TLOG("NT36532 arm-tick fwinfo dead x3, reflashing\n");
-                                SeReinit(E, E->SclkDiv);
-                                NvtBootAndFlash(E);
-                            }
-                        }
-                    }
                     /* v1.4.0.14 frame forensics: dump the first two FF frames
                        byte-for-byte; the FD/FE dumps moved to the crash path
                        above. iter stamp added in v1.4.0.15. */
@@ -2552,10 +2557,13 @@ static VOID TouchThread(PVOID Ctx) {
             }
         }
 #endif
-        /* Adaptive-poll idle accounting + ~60s health line (bring-up poll rate;
-         * ~12.5min once settled at 50ms). */
+        /* Adaptive-poll idle accounting + health line. v1.4.0.20: the counter
+         * moved to every read-back frame at a 2500-frame gate (~23s at the
+         * bring-up poll) - 15000 valid-decode frames was unreachable in
+         * crash-heavy sessions (fill/FD frames skip this block), so pd/hr
+         * never landed in the log. */
         if (anyDown) E->IdleFrames = 0; else E->IdleFrames++;
-        if (++E->HealthTicks >= 15000u) {
+        if (E->HealthTicks >= 2500u) {
             E->HealthTicks = 0;
             LogAppendStr(E, "T1 health: skip="); LogAppendHex(E, E->FrameSkipCount, 4);
             LogAppendStr(E, " rpt="); LogAppendHex(E, E->ReportsSent, 4);
@@ -2704,7 +2712,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.19 live-package enabled direct-recover persist-filter log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.20 live-package enabled direct-recover persist-filter notick log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
