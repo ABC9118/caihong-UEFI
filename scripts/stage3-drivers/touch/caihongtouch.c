@@ -227,6 +227,22 @@
  *     idle reads), and moves the health-line counter to all read-back frames
  *     at a 2500-frame gate (15000 valid-decode frames was unreachable in
  *     crash-heavy sessions, hiding pd/hr).
+ *   - v1.4.0.21 = INT-gated idle reads (Android model). The v1420 boot (first
+ *     with the arm tick gone) falsified the tick theory: the fw still crashed
+ *     14+ times, but the crash interval tracked the IDLE EVENT_BUF read COUNT
+ *     (36-255 consecutive idle reads, variable), not any register transaction
+ *     - real touch data kept the fw alive (w16/w59/w60: 134-512 consecutive
+ *     real frames, zero crashes), and every reflash cost 3-5 s of blind touch
+ *     (the user's "无法触摸" experience). Android never dies because it reads
+ *     on the INT edge, not on a timer. This build gates the idle reads on the
+ *     INT line (GPIO162): the idle level is sampled by majority vote when the
+ *     gate arms (30 consecutive fill frames = panel idle proven), reads happen
+ *     only when the line differs from that idle level (polarity-agnostic: live
+ *     DT says falling-edge open-drain, the factory DSDT says ActiveHigh -
+ *     measure, don't assume), and a 300 ms fallback read keeps touch alive if
+ *     the INT line is broken. The gate disarms on any valid frame and on every
+ *     crash signature (fd/fe, 0x77, fwinfo-fail) so recovery stays fast.
+ *     Health line gains int=/fb= counters.
  */
 
 #include "wdm_arm64.h"
@@ -620,6 +636,15 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          HoldRefresh;                  /* v1.4.0.19 no-move held refresh pushes (phantom suspects) */
     ULONG          HoldRefreshLog;               /* v1.4.0.19 rate-limited hold-refresh log count */
     ULONG          SuspLogCount;                 /* v1.4.0.19 first-sighting suspect log count (cap 16) */
+    BOOLEAN        IntGated;         /* v1.4.0.21: idle reads gated by the INT line (Android model) */
+    BOOLEAN        IntIdleValid;     /* v1.4.0.21: boot-sampled INT idle level is valid */
+    ULONG          IntIdleLevel;     /* v1.4.0.21: majority-sampled INT idle level (0/1) */
+    ULONGLONG      IntFallbackQpc;   /* v1.4.0.21: QPC when the 300 ms idle fallback timer armed */
+    ULONG          IntDataIters;     /* v1.4.0.21: iterations where INT showed the data level */
+    ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 8) */
+    ULONG          FallbackReads;    /* v1.4.0.21: 300 ms fallback reads while INT idle */
+    ULONG          FallbackLog;      /* v1.4.0.21: rate-limited fallback log count (cap 8) */
+    ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 32) */
     KEVENT         LogLock;
 
     ULONG          SclkDiv;
@@ -1021,6 +1046,8 @@ static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
     LogAppendStr(E, " cfg51="); LogAppendHex(E, BbRd(E, BB_PAGE(3) + BB_CFG), 3);
     LogAppendStr(E, " g162=");
     LogAppendHex(E, (E->Gpio162Base != NULL) ? ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x00u)) : 0xFFFFFFFFu, 8);
+    LogAppendStr(E, " int162io=");
+    LogAppendHex(E, (E->Gpio162Base != NULL) ? ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) : 0xFFFFFFFFu, 8);
     LogAppendStr(E, "\r\n");
     LogFlushToFile(E);
     return TRUE;
@@ -2046,6 +2073,59 @@ static VOID TouchThread(PVOID Ctx) {
             continue;
         }
 
+        E->HealthTicks++; /* v1.4.0.21: count every iteration (gated skips included) */
+        /* v1.4.0.21: INT-gated idle reads (Android model). v1420 forensics:
+           the fw dies from the IDLE EVENT_BUF read count (36-255 consecutive
+           idle reads = crash, variable; real touch data keeps it alive), and
+           every reflash costs 3-5 s of blind touch. Android survives because
+           it reads on the INT edge, not on a timer. Gate the idle reads on
+           GPIO162: the idle level is sampled by majority vote when the gate
+           arms (30 consecutive fill frames = panel idle proven), a read
+           happens only when the line differs from that idle level
+           (polarity-agnostic - live DT falling-edge vs factory DSDT
+           ActiveHigh disagree, so measure), and a 300 ms fallback read keeps
+           touch alive if the INT line is broken. Gpio162Base==NULL or an
+           un-sampled idle level -> always read (old behavior). */
+        if (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid) {
+            BOOLEAN doRead = TRUE;
+            BOOLEAN intLevel = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
+            if (intLevel != E->IntIdleLevel) {
+                E->IntDataIters++;
+                if (E->IntDataLog < 8u) {
+                    E->IntDataLog++;
+                    LogAppendStr(E, "T1 int data #");
+                    LogAppendHex(E, E->IntDataLog, 2);
+                    LogAppendStr(E, " @iter=");
+                    LogAppendHex(E, loopIter, 4);
+                    LogAppendStr(E, "\r\n");
+                    LogFlushToFile(E);
+                }
+                E->IntFallbackQpc = 0ULL; /* re-arm the fallback after activity */
+            } else {
+                ULONGLONG nowQpc = (ULONGLONG)KeQueryPerformanceCounter(NULL).QuadPart;
+                ULONGLONG qpcFreq = (ULONGLONG)g_TouchQpcFreq.QuadPart;
+                if (qpcFreq == 0ULL) qpcFreq = 19200000ULL;
+                if (E->IntFallbackQpc == 0ULL) {
+                    E->IntFallbackQpc = nowQpc;
+                } else if ((nowQpc - E->IntFallbackQpc) >= (qpcFreq * 3ULL / 10ULL)) {
+                    E->IntFallbackQpc = nowQpc;
+                    E->FallbackReads++;
+                    if (E->FallbackLog < 8u) {
+                        E->FallbackLog++;
+                        LogAppendStr(E, "T1 int fallback #");
+                        LogAppendHex(E, E->FallbackLog, 2);
+                        LogAppendStr(E, " @iter=");
+                        LogAppendHex(E, loopIter, 4);
+                        LogAppendStr(E, "\r\n");
+                        LogFlushToFile(E);
+                    }
+                } else {
+                    doRead = FALSE;
+                }
+            }
+            if (!doRead) continue;
+        }
+
         /* Read 108-byte touch frame from EVENT_BUF_ADDR (offset 0x00) */
         memset(pt, 0, sizeof(pt));
         pt[0] = 0x00u;
@@ -2069,7 +2149,6 @@ static VOID TouchThread(PVOID Ctx) {
                 }
                 continue;
             }
-            E->HealthTicks++; /* v1.4.0.20: count every read-back frame */
             /* v1.4.0.16: starvation-window classification of every frame that
                reads back: 1 = fd/fe crash placeholder, 2 = real data,
                3 = 0xFF idle fill. */
@@ -2096,6 +2175,7 @@ static VOID TouchThread(PVOID Ctx) {
          * The ACI error register 0x1FB605 clear (0xA5) write path stays
          * gated TOUCH_T1_NOISE. */
         if (pt[1] == 0x77u) {
+            E->IntGated = FALSE; /* v1.4.0.21: WDT signature -> fast mode until the next idle proven */
             E->Wdt77Run++;
             if (E->Wdt77Run >= 3u) {
                 TLOG("NT36532 WDT 0x77 x%u, reflashing\n", E->Wdt77Run);
@@ -2129,6 +2209,7 @@ static VOID TouchThread(PVOID Ctx) {
             E->Wdt77Run = 0;
             E->FillRun = 0;
             badRun = 0;
+            E->IntGated = FALSE; /* v1.4.0.21: crash signature -> fast mode until the next idle proven */
             E->WdtFdFeRun++;
             if (E->WdtFdFeRun == 1u) {
                 LogAppendStr(E, "T1 fdfe run start pt1="); LogAppendHex(E, pt[1], 2);
@@ -2189,6 +2270,34 @@ static VOID TouchThread(PVOID Ctx) {
                 if (pt[1] == 0xFFu) {
                     badRun = 0;
                     E->FillRun++;
+                    /* v1.4.0.21: 30 consecutive idle fills (~120 ms untouched
+                       at the 4 ms poll) = panel idle proven -> sample the INT
+                       idle level by majority vote and arm the gate. Sampling
+                       here (not at boot) avoids the pre-fw-download and
+                       reset-pulse ambiguity: the IC is booted, the fw is
+                       alive, and 30 fills prove no contact. */
+                    if (E->Gpio162Base != NULL && !E->IntGated && E->FillRun >= 30u) {
+                        ULONG ones = 0;
+                        for (ULONG s = 0; s < 8u; s++) {
+                            ones += (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u);
+                            DelayMs(5);
+                        }
+                        E->IntIdleLevel = (ones >= 4u) ? 1u : 0u;
+                        E->IntIdleValid = TRUE;
+                        E->IntGated = TRUE;
+                        E->IntFallbackQpc = 0ULL;
+                        if (E->IntGateLog < 32u) {
+                            E->IntGateLog++;
+                            LogAppendStr(E, "T1 int gate on @iter=");
+                            LogAppendHex(E, loopIter, 4);
+                            LogAppendStr(E, " idle=");
+                            LogAppendHex(E, E->IntIdleLevel, 1);
+                            LogAppendStr(E, " ones=");
+                            LogAppendHex(E, ones, 2);
+                            LogAppendStr(E, "\r\n");
+                            LogFlushToFile(E);
+                        }
+                    }
                     /* v1.4.0.14 frame forensics: dump the first two FF frames
                        byte-for-byte; the FD/FE dumps moved to the crash path
                        above. iter stamp added in v1.4.0.15. */
@@ -2204,6 +2313,7 @@ static VOID TouchThread(PVOID Ctx) {
                 badRun++;
                 if (badRun >= 30u) {
                     badRun = 0;
+                    E->IntGated = FALSE; /* v1.4.0.21: fwinfo-fail reflash -> fast mode */
                     if (!NvtGetFwInfo(E)) {
                         TLOG("NT36532 FW dead (csum fail), reflashing\n");
                         SeReinit(E, E->SclkDiv);
@@ -2218,6 +2328,18 @@ static VOID TouchThread(PVOID Ctx) {
         badRun = 0;
         E->FillRun = 0; /* v1.4.0.14: a valid frame restarts the idle cadence */
         E->WdtFdFeRun = 0; /* v1.4.0.19: only a valid frame clears the fd/fe crash run */
+        /* v1.4.0.21: a valid frame = touch active -> fast polling (fw alive,
+           responsive); the gate re-arms after 30 more idle fills. */
+        if (E->IntGated) {
+            E->IntGated = FALSE;
+            if (E->IntGateLog < 32u) {
+                E->IntGateLog++;
+                LogAppendStr(E, "T1 int gate off @iter=");
+                LogAppendHex(E, loopIter, 4);
+                LogAppendStr(E, "\r\n");
+                LogFlushToFile(E);
+            }
+        }
         /* v1.4.0.14 frame forensics: dump the first four valid frames in
            full, so coordinate layout questions never need another boot. */
         if (E->DumpCnt[3] < 4u) {
@@ -2575,6 +2697,8 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, " ac="); LogAppendHex(E, E->OnAc ? 1u : 0u, 1);
             LogAppendStr(E, " pd="); LogAppendHex(E, E->PhantomDrop, 4);
             LogAppendStr(E, " hr="); LogAppendHex(E, E->HoldRefresh, 4);
+            LogAppendStr(E, " int="); LogAppendHex(E, E->IntDataIters, 4);
+            LogAppendStr(E, " fb="); LogAppendHex(E, E->FallbackReads, 4);
 #if TOUCH_T1_PEN
             LogAppendStr(E, " pen="); LogAppendHex(E, E->PenFrames, 4);
             LogAppendStr(E, "/"); LogAppendHex(E, E->PenSamples, 4);
@@ -2712,7 +2836,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.20 live-package enabled direct-recover persist-filter notick log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.21 live-package enabled direct-recover persist-filter notick int-gate log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
