@@ -1,0 +1,85 @@
+name: build-partition-tools
+
+# ============================================================================
+# 分区工具链交叉编译（B1 批）：把重新分区/格式化所需的外部工具编译成
+# aarch64 静态二进制，供 flash-app 内置（su 调用，独立程序边界，app 保持
+# BSD-2-Clause）。本 workflow 只产二进制 artifact，不打进 APK（打包在 app
+# 构建批处理）。
+#
+# 工具与许可（均为独立进程调用，不链接进 app）：
+#   sgdisk   gptfdisk    GPL-2.0-or-later   重新分区（GPT 编辑）
+#   mkfs.fat dosfstools  GPL-3.0-or-later   FAT32 格式化（ESP）
+# 后续批：mkntfs（ntfs-3g, GPL-2）NTFS 格式化；mkfs.f2fs（f2fs-tools）userdata。
+#
+# 源码钉版：gptfdisk 用 sherpya/android-gptfdisk（自带 popt/uuid + 扁平布局），
+# 钉 commit 保可复现；dosfstools 用官方仓 master。
+# ============================================================================
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aarch64-static:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Set up Android NDK
+        run: |
+          set -eu
+          NDK_VER=r27c
+          curl -sSL -o "$RUNNER_TEMP/ndk.zip" \
+            "https://dl.google.com/android/repository/android-ndk-${NDK_VER}-linux.zip"
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          BIN="$RUNNER_TEMP/android-ndk-${NDK_VER}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "CC=$BIN/aarch64-linux-android24-clang"
+            echo "CXX=$BIN/aarch64-linux-android24-clang++"
+          } >> "$GITHUB_ENV"
+          "$BIN/aarch64-linux-android24-clang" --version
+
+      - name: Build sgdisk (gptfdisk) static aarch64
+        run: |
+          set -eu
+          git clone -q https://github.com/sherpya/android-gptfdisk.git
+          cd android-gptfdisk
+          git checkout -q e1ca834eb471e63945a9c71052a6fbc3d9d15ba6
+          # sgdisk 需要的 C++ 源（排除 gdisk/cgdisk/fixparts 的 main 与 TUI 件）
+          CPP_SRC="attributes.cc basicmbr.cc bsd.cc crc32.cc diskio.cc diskio-unix.cc \
+          gpt.cc gptcl.cc gptpart.cc guid.cc mbr.cc mbrpart.cc parttypes.cc support.cc sgdisk.cc"
+          # 自带 C 源：popt（选项解析）+ uuid（GUID 生成）
+          C_SRC="popt/popt.c popt/popthelp.c popt/poptint.c popt/poptparse.c \
+          uuid/gen_uuid.c uuid/pack.c uuid/unpack.c"
+          mkdir -p obj
+          for f in $CPP_SRC; do
+            "$CXX" -O2 -D_FILE_OFFSET_BITS=64 -DPACKAGE_VERSION=\"1.0.1\" \
+              -I. -Ipopt -Iuuid -c "$f" -o "obj/$(basename "$f" .cc).o"
+          done
+          for f in $C_SRC; do
+            "$CC" -O2 -D_FILE_OFFSET_BITS=64 -I. -Ipopt -Iuuid -c "$f" -o "obj/$(basename "$f" .c).o"
+          done
+          "$CXX" obj/*.o -static -o sgdisk
+          file sgdisk
+          ls -l sgdisk
+
+      - name: Build mkfs.fat (dosfstools) static aarch64
+        run: |
+          set -eu
+          git clone -q https://github.com/dosfstools/dosfstools.git
+          cd dosfstools/src
+          # mkfs.fat 源（据 src/Makefile.am mkfs_fat_SOURCES）；iconv 由 bionic libc 提供
+          "$CC" -O2 -D_FILE_OFFSET_BITS=64 -I. -Iblkdev -o mkfs.fat \
+            mkfs.fat.c common.c charconv.c device_info.c \
+            blkdev/blkdev.c blkdev/linux_version.c
+          file mkfs.fat
+          ls -l mkfs.fat
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: partition-tools-aarch64
+          path: |
+            android-gptfdisk/sgdisk
+            dosfstools/src/mkfs.fat
+          if-no-files-found: error
