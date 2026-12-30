@@ -18,8 +18,9 @@
    「硬件不可达」解冻为「待 XPU 墙裁决」**。
 3. **PHY 在 UEFI 下未初始化**：QSCRATCH HS_PHY_CTRL@0x0A6F8810=0、SS_PHY_CTRL@0x0A6F8830=0；
    eUSB2/QMP 呈重复字节默认样式。**这正是 U1 回放要改变的「序列前域状态基线」**。
-4. **XPU 写墙仍未测**：U0 全程只读、未碰写。iter3.47「写 GCC/TCSR/USB PHY=Synchronous Exception」
-   墙仍未解 → U1/U2 写序列仍带 XPU 墙风险，需 U2 真机窗口小步写+读回裁决。
+4. **XPU 写墙已裁决（§7，commit 45b7dd0）**：no-op 写 7/7 全 WRITE-OK —— GCC/TCSR 时钟域锁死，
+   数据通路（QSCRATCH/DWC3/QMP/eUSB2）全可写。U1 全量回放解除寄存器访问层阻塞，
+   剩余风险收敛到「时钟使能是否需要 GCC/TCSR」一个问题。
 
 ## 1. 执行环境
 
@@ -88,6 +89,38 @@
 
 - 完整日志：`CI产物/usb-u0/logs/caihong-log-run-c468d72.txt`（1112 行）
 - 关键段：L485-855（[6] USB GROUND TRUTH 全窗口 + [6a] 裁决行）
+- 写裁决日志：`CI产物/usb-u0/logs/caihong-log-writeadj-45b7dd0.txt`（[6w] 段 L858-894）
 - QMP 165 对序列：`分对话/调研/usb/QMP-INIT-SEQ-165.csv`
 - 常量级地面真值：`分对话/调研/usb/USB-GROUNDTRUTH-2026-12-28.md`
 - PHY 解码：`分对话/调研/usb/USB-PHY-INIT-DECODE-2026-12-28.md`
+
+## 7. U2 写裁决 — no-op 写测试结果（commit 45b7dd0，CaiHongDiag 3.4-iter3.53-writeadj）
+
+> 真机 fastboot boot RAM-only 执行，巡游全程零卡死。方法：每点先读原值、打印到屏幕+日志，
+> 再把原值写回（零状态改变，但完整走一遍 TZ 写检查），读回比对。冻结则屏幕最后一行=被锁寄存器。
+
+| 测试点 | 地址 | 原值 | 读回 | 裁决 |
+|---|---|---|---|---|
+| QSCRATCH 基址 | 0x0A6F8800 | 0x101E0002 | 0x101E0002 | WRITE-OK |
+| QSCRATCH HS_PHY_CTRL | 0x0A6F8810 | 0x00000000 | 0x00000000 | WRITE-OK |
+| QSCRATCH SS_PHY_CTRL | 0x0A6F8830 | 0x00000000 | 0x00000000 | WRITE-OK |
+| DWC3 GCTL | 0x0A60C110 | 0x00102001 | 0x00102001 | WRITE-OK |
+| DWC3 DCTL | 0x0A60C704 | 0x10F00000 | 0x10F00000 | WRITE-OK |
+| QMP 基址 | 0x088E8000 | 0x01010101 | 0x01010101 | WRITE-OK |
+| eUSB2 基址 | 0x088E3000 | 0x00000000 | 0x00000000 | WRITE-OK |
+
+### 裁决结论
+
+1. **XPU/TZ 写墙只锁时钟域**：GCC（0x00100000）、TCSR clkref（0x01F00000+0x1108/0x1118）维持排除
+   （iter3.47 实测同步异常），数据通路寄存器全部可写、读回一致。
+2. **QMP/eUSB2 PHY 寄存器窗口可写**（此前预测可能冻结的意外项）：非安全 EL1 写不触发 TZ fault。
+3. **与 s23urs 佐证一致**：可工作的 WoA 参考驱动绕开 GCC/TCSR、raw-write QMP/DWC3/QSCRATCH/SPMI/TLMM
+   即可工作 → U1「全量逐字回放」（QMP 165 对 + eUSB2 序列 + QSCRATCH + DWC3 角色配置）在
+   寄存器访问层面可行。
+4. **剩余风险 = 时钟使能**：GCC/TCSR 不可写；PHY 在无 GCC 时钟配置下能否锁定（link up）由 U1 真机
+   裁决，观测点：QMP PCS_STATUS@0x088E9C14 bit0、eUSB2 状态、DWC3 DSTS。
+
+### 操作约定（用户要求，2026-12-30）
+
+- **以后所有 UEFI 诊断构建一律 `pe_mode=true`**（CI 参数 `-f pe_mode=true`），用户可在巡游结束后
+  经 PE 软重启回安卓，无需长按电源强制重启。
