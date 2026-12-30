@@ -304,6 +304,15 @@
   *     coords stay identical for 500 frames (2 s) is force-released, the
   *     event-buffer page is re-synced, and the slot is cooled for 250 frames
   *     (anti-flicker). stuck= counter added to the health line.
+ *   - v1.4.0.27 = per-window frame-dump diagnostics. The v1426 boot proved the
+ *     report path healthy (rpt=2150 served vs 2262 IOCTL reads, PhantomDrop=0,
+ *     fw zero crashes) yet fast swipes and taps still felt lost - so the loss
+ *     is upstream (fw not emitting frames for fast/short touches) or in the
+ *     Windows HID interpretation. Diagnostic additions: the first 40 raw frames
+ *     of up to 8 touch windows (armed on the !anyDown->anyDown edge, gated or
+ *     not) are logged byte-for-byte ("T1 wndump"); gate/susp/EV/hold log caps
+ *     raised (96/48/48/24) so a whole test session stays visible; report-queue
+ *     overflow + peak counters joined the health line (qovr=/qpeak=).
  */
 
 #include "wdm_arm64.h"
@@ -705,9 +714,14 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          StuckCooldown[TOUCH_MAX_FINGERS]; /* v1.4.0.26 frames to ignore a slot after a stuck-release (anti-flicker) */
     ULONG          PhantomDrop;                  /* v1.4.0.19 candidate contacts dropped before confirmation */
     ULONG          StuckReleases;                /* v1.4.0.26 fw-stuck phantom contacts force-released */
+    ULONG          WindowDumpCount;              /* v1.4.0.27 touch windows frame-dumped so far (cap 8) */
+    ULONG          WindowDumpRemain;             /* v1.4.0.27 frames left to dump in the current window */
+    BOOLEAN        LastAnyDown;                  /* v1.4.0.27 previous iteration's anyDown; the FALSE->TRUE edge arms a window dump */
+    ULONG          QueueOverflow;                /* v1.4.0.27 reports dropped on queue overflow (oldest-evict) */
+    ULONG          QueuePeak;                    /* v1.4.0.27 high-water mark of the report queue depth */
     ULONG          HoldRefresh;                  /* v1.4.0.19 no-move held refresh pushes (phantom suspects) */
     ULONG          HoldRefreshLog;               /* v1.4.0.19 rate-limited hold-refresh log count */
-    ULONG          SuspLogCount;                 /* v1.4.0.19 first-sighting suspect log count (cap 16) */
+    ULONG          SuspLogCount;                 /* v1.4.0.19 first-sighting suspect log count (cap 48 since v1.4.0.27) */
     BOOLEAN        IntGated;         /* v1.4.0.21: idle reads gated by the INT line (Android model) */
     BOOLEAN        IntIdleValid;     /* v1.4.0.21: boot-sampled INT idle level is valid */
     ULONG          IntIdleLevel;     /* v1.4.0.21: majority-sampled INT idle level (0/1) */
@@ -716,7 +730,7 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 8) */
     ULONG          FallbackReads;    /* v1.4.0.23: fallback removed, stays 0 (forensic confirmation) */
     ULONG          FallbackLog;      /* v1.4.0.23: unused (fallback removed) */
-    ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 32) */
+    ULONG          IntGateLog;       /* v1.4.0.21: gate on/off log count (cap 96 since v1.4.0.27) */
     ULONG          FastIdleRun;      /* v1.4.0.24: fast-mode reads since last real contact; re-arms the INT gate at >=30 (immune to idle-heartbeat FillRun resets) */
     KEVENT         LogLock;
 
@@ -1775,12 +1789,14 @@ static VOID TouchPushHidReport(PTOUCH_DEV_EXT E, const UCHAR rpt[HID_MAX_REPORT_
         if (E->QueueCount == REPORT_QUEUE_CAP) {
             E->QueueHead = (E->QueueHead + 1u) % REPORT_QUEUE_CAP;
             E->QueueCount--;
+            E->QueueOverflow++; /* v1.4.0.27: oldest report evicted, Windows not draining fast enough */
         }
         if (len == 0u || len > HID_MAX_REPORT_LEN) len = HID_TOUCH_REPORT_LEN; /* paranoia; callers pass constants */
         memcpy(E->ReportQueue[E->QueueTail], rpt, len);
         E->ReportLen[E->QueueTail] = len;
         E->QueueTail = (E->QueueTail + 1u) % REPORT_QUEUE_CAP;
         E->QueueCount++;
+        if (E->QueueCount > E->QueuePeak) E->QueuePeak = E->QueueCount; /* v1.4.0.27 high-water */
     }
 
     KeReleaseSpinLock(&E->Lock, oldIrql);
@@ -1954,7 +1970,7 @@ static VOID NvtArmIntGate(PTOUCH_DEV_EXT E, PCSTR tag, ULONG iter) {
     E->IntIdleValid = TRUE;
     E->IntGated = TRUE;
     E->IntFallbackQpc = 0ULL;
-    if (E->IntGateLog < 32u) {
+    if (E->IntGateLog < 96u) {
         E->IntGateLog++;
         LogAppendStr(E, "T1 int gate on (");
         LogAppendStr(E, tag);
@@ -2274,6 +2290,20 @@ static VOID TouchThread(PVOID Ctx) {
             }
         }
 
+        /* v1.4.0.27: per-window raw frame dump. Up to 8 touch windows (armed on
+         * the !anyDown -> anyDown edge below) log their first 40 frames
+         * byte-for-byte, so the next boot can answer "did the fw report the
+         * fast swipe at all?" without another guess round. */
+        if (E->WindowDumpRemain > 0u) {
+            E->WindowDumpRemain--;
+            LogAppendTime(E);
+            LogAppendStr(E, " T1 wndump w="); LogAppendHex(E, E->WindowDumpCount, 2);
+            LogAppendStr(E, " it="); LogAppendHex(E, loopIter, 4);
+            LogAppendStr(E, ":");
+            for (ULONG k = 1u; k <= 24u; k++) { LogAppendStr(E, " "); LogAppendHex(E, pt[k], 2); }
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
+
         if (E->PostReflashProbe) {
             E->PostReflashProbe = 0u;
             LogAppendStr(E, "T1 post-reflash first frame pt1="); LogAppendHex(E, pt[1], 2);
@@ -2529,13 +2559,24 @@ static VOID TouchThread(PVOID Ctx) {
          * contact ends. */
         if (E->IntGated && anyDown) {
             E->IntGated = FALSE;
-            if (E->IntGateLog < 32u) {
+            if (E->IntGateLog < 96u) {
                 E->IntGateLog++;
                 LogAppendStr(E, "T1 int gate off @iter=");
                 LogAppendHex(E, loopIter, 4);
                 LogAppendStr(E, "\r\n");
                 LogFlushToFile(E);
             }
+        }
+
+        /* v1.4.0.27: arm a raw-frame dump on EVERY new contact window, gated or
+         * not (the gate-off block above only fires while gated). 8 windows x 40
+         * frames keeps the log lean while covering a whole test session. */
+        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 8u) {
+            E->WindowDumpCount++;
+            E->WindowDumpRemain = 40u;
+            LogAppendStr(E, "T1 wndump arm #"); LogAppendHex(E, E->WindowDumpCount, 2);
+            LogAppendStr(E, " @iter="); LogAppendHex(E, loopIter, 4);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
         }
 
         /* Build Hybrid-Mode list: currently down + just released.
@@ -2584,7 +2625,7 @@ static VOID TouchThread(PVOID Ctx) {
                         E->CandX[s] = nowX[s];
                         E->CandY[s] = nowY[s];
                         E->CandRun[s] = 1u;
-                        if (E->SuspLogCount < 16u) {
+                     if (E->SuspLogCount < 48u) {
                             E->SuspLogCount++;
                             LogAppendTime(E);
                             LogAppendStr(E, " T1 susp first id="); LogAppendHex(E, (UCHAR)(s + 1u), 1);
@@ -2647,7 +2688,7 @@ static VOID TouchThread(PVOID Ctx) {
                     /* No-move refresh push: phantom-suspect stats, so the
                        next boot can tell held fingers from systematic noise. */
                     E->HoldRefresh++;
-                    if (E->HoldRefreshLog < 8u) {
+                     if (E->HoldRefreshLog < 24u) {
                         E->HoldRefreshLog++;
                         LogAppendTime(E);
                         LogAppendStr(E, " T1 hold-refresh #"); LogAppendHex(E, E->HoldRefresh, 4);
@@ -2720,17 +2761,17 @@ static VOID TouchThread(PVOID Ctx) {
                 rpt[7] = (UCHAR)(scanTime & 0xFFu);
                 rpt[8] = (UCHAR)((scanTime >> 8) & 0xFFu);
                 rpt[9] = (k == 0u) ? (UCHAR)evCnt : 0u;
-                if (k == 0u && loggedEvents < 16u) {
+                if (k == 0u && loggedEvents < 48u) {
                     LogAppendStr(E, "T1 push begin\r\n");
                     LogFlushToFile(E);
                 }
                 TouchPushHidReport(E, rpt, HID_TOUCH_REPORT_LEN);
-                if (k == 0u && loggedEvents < 16u) {
+                if (k == 0u && loggedEvents < 48u) {
                     LogAppendStr(E, "T1 push done\r\n");
                     LogFlushToFile(E);
                 }
             }
-            if (loggedEvents < 16u) {
+            if (loggedEvents < 48u) {
                 loggedEvents++;
                 LogAppendStr(E, "EV tip="); LogAppendHex(E, ev[0].tip, 1);
                 LogAppendStr(E, " x=0x"); LogAppendHex(E, ev[0].x, 4);
@@ -2849,6 +2890,7 @@ static VOID TouchThread(PVOID Ctx) {
          * crash-heavy sessions (fill/FD frames skip this block), so pd/hr
          * never landed in the log. */
         if (anyDown) { E->IdleFrames = 0; E->FastIdleRun = 0; } else E->IdleFrames++;
+        E->LastAnyDown = anyDown; /* v1.4.0.27 window-transition tracker */
         if (E->HealthTicks >= 2500u) {
             E->HealthTicks = 0;
             LogAppendStr(E, "T1 health: skip="); LogAppendHex(E, E->FrameSkipCount, 4);
@@ -2864,6 +2906,8 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, " int="); LogAppendHex(E, E->IntDataIters, 4);
             LogAppendStr(E, " fb="); LogAppendHex(E, E->FallbackReads, 4);
             LogAppendStr(E, " stuck="); LogAppendHex(E, E->StuckReleases, 4);
+            LogAppendStr(E, " qovr="); LogAppendHex(E, E->QueueOverflow, 4);
+            LogAppendStr(E, " qpeak="); LogAppendHex(E, E->QueuePeak, 4);
 #if TOUCH_T1_PEN
             LogAppendStr(E, " pen="); LogAppendHex(E, E->PenFrames, 4);
             LogAppendStr(E, "/"); LogAppendHex(E, E->PenSamples, 4);
@@ -3001,7 +3045,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.26 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.27 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
