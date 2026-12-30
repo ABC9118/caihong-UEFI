@@ -257,11 +257,10 @@ jobs:
       - name: Unit tests (PartitionMath 纯函数)
         run: ./gradlew --no-daemon testDebugUnitTest
 
-      - name: Assemble debug APK
-        run: ./gradlew --no-daemon assembleDebug
-
       # 批 A 热修补丁（2026-12-27）：release 体积口径审计——R8 全树剪枝+资源收缩+
       # arm64 单 ABI（用户裁定 30MB 目标）；未签名件仅作 size 审计（装机口径=debug 件）。
+      # 2026-12-30 用户裁定：debug 件用不到，撤除 assembleDebug 与 debug artifact
+      # 上传（省 CI 时间）；装机口径=release 件（debug keystore 持久签名不变）。
       - name: Assemble release APK (R8 shrink + ABI filter, size audit)
         run: |
           ./gradlew --no-daemon assembleRelease
@@ -273,15 +272,10 @@ jobs:
           ls -la "$APK"
           du -m "$APK"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: caihong-app-shell-debug
-          path: flash-app/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
-
       # fixup13 体积专项：交付口径=release 件（R8 全树剪枝+资源收缩+arm64 单 ABI——
       # debug 件未 minify，dex 73MB 主体无法达 30-40MB 裁定；release 复用入库 debug
       # keystore 签名=持久签名覆盖安装不重授权）。debug 件保留作诊断面。
+      # 2026-12-30 起 debug 件撤除（用户裁定），仅保留 release artifact。
       - uses: actions/upload-artifact@v4
         with:
           name: caihong-app-shell-release
