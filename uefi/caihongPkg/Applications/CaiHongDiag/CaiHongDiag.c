@@ -68,7 +68,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.3-stage3-iter3.52-usbfix"
+#define DIAG_VERSION  "3.4-stage3-iter3.53-writeadj"
 
 //
 // 导出区（证据 dt-live）：
@@ -265,6 +265,31 @@ Rd32 (IN UINTN Addr)
 {
   return *(volatile UINT32 *)Addr;
 }
+
+STATIC
+VOID
+Wr32 (IN UINTN Addr, IN UINT32 Value)
+{
+  *(volatile UINT32 *)Addr = Value;
+}
+
+//
+// U1/U2 写裁决探针目标表（no-op 写：把刚读到的原值写回）。
+// 顺序=最可能可写在前、最可能 TrustZone 锁死（QMP/eUSB2 PHY）在后。
+// GCC(0x00100000)/TCSR clkref(0x01F00000+) 已证实锁死（iter3.47 崩溃），不入表。
+//
+STATIC CONST struct {
+  CONST CHAR8 *Name;
+  UINT32       Addr;
+} mUsbWriteTests[] = {
+  { "QSCRATCH_base",   0x0A6F8800 },
+  { "QSCRATCH_HS_PHY", 0x0A6F8810 },
+  { "QSCRATCH_SS_PHY", 0x0A6F8830 },
+  { "DWC3_GCTL",       0x0A60C110 },
+  { "DWC3_DCTL",       0x0A60C704 },
+  { "QMP_base",        0x088E8000 },
+  { "eUSB2_base",      0x088E3000 },
+};
 
 //
 // 内存导出区写入（ASCII 行）。
@@ -1775,6 +1800,55 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     LogAscii("\n");
   }
   PageMaybe();
+
+  // ---------- 6w. WRITE ADJUDICATION（U1/U2 可行性，no-op 写，用户值守）----------
+  //   no-op 写=把刚读到的原值写回：零状态改变，但触发 TrustZone 写检查。
+  //   不异常=写路径放行（可写）；异常=锁死（同 iter3.47）。每测先上屏再写，
+  //   卡死时最后一行即被锁寄存器（用户拍照）。GCC/TCSR 已证实锁死，不测。
+  Banner("USB WRITE ADJUDICATION (no-op write tests)");
+  Line(L"[6w] WRITE ADJUDICATION (no-op: write orig back; fault=TZ-locked)\n");
+  LogAscii("[6w] WRITE ADJUDICATION\n");
+  for (i = 0; i < sizeof(mUsbWriteTests) / sizeof(mUsbWriteTests[0]); i++) {
+    UINT32 Orig;
+    UINT32 Rb;
+    CHAR16 NameW[48];
+    UINTN  k;
+    Orig = Rd32 (mUsbWriteTests[i].Addr);
+    NameW[0] = L'\0';
+    for (k = 0; mUsbWriteTests[i].Name[k] != '\0' && k < 40; k++) {
+      NameW[k] = (CHAR16)mUsbWriteTests[i].Name[k];
+    }
+    NameW[k] = L'\0';
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  [6w] TEST ");
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), NameW);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" @");
+    FmtHex32(Hex, mUsbWriteTests[i].Addr);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L" orig=");
+    FmtHex32(Hex, Orig);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  writing orig back...\n");
+    Line(Tmp);
+    LogAscii("  [6w] TEST ");
+    LogAscii(mUsbWriteTests[i].Name);
+    LogAscii(" @");
+    LogHex32(mUsbWriteTests[i].Addr);
+    LogAscii(" orig=");
+    LogHex32(Orig);
+    LogAscii(" writing orig back...\n");
+    Wr32 (mUsbWriteTests[i].Addr, Orig);
+    Rb = Rd32 (mUsbWriteTests[i].Addr);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"    -> readback=");
+    FmtHex32(Hex, Rb);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+            (Rb == Orig) ? L"  WRITE-OK (no TZ fault)\n"
+                         : L"  VALUE-CHANGED?!\n");
+    Line(Tmp);
+    LogAscii("    -> readback=");
+    LogHex32(Rb);
+    LogAscii((Rb == Orig) ? " WRITE-OK\n" : " VALUE-CHANGED?!\n");
+  }
+  Line(L"\n");
 
   // ---------- 7. 外设段 ----------
   Banner("PERIPHERAL REGISTER WINDOWS");

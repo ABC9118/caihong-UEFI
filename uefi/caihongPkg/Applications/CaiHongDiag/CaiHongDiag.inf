@@ -11,7 +11,7 @@
   BASE_NAME                      = CaiHongDiag
   FILE_GUID                      = 097A288F-0CC5-4188-B393-4EB9CC8AB88A
   MODULE_TYPE                    = DXE_DRIVER
-  VERSION_STRING                 = 3.3
+  VERSION_STRING                 = 3.4
   ENTRY_POINT                    = CaiHongDiagEntry
 
 #
