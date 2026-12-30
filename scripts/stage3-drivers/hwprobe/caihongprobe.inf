@@ -7,7 +7,7 @@ Class       = System
 ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider    = %Prov%
 CatalogFile = caihongprobe.cat
-DriverVer   = 12/22/2026,1.0.0.10
+DriverVer   = 12/28/2026,1.0.0.11
 PnpLockdown = 1
 
 [DestinationDirs]
@@ -45,5 +45,5 @@ ServiceBinary  = %12%\caihongprobe.sys
 Prov     = "caihong-woa"
 Mfgr     = "caihong (OPD2513)"
 Disk     = "caihong hardware probe"
-DevDesc  = "caihong read-only register probe (GPU/GMU/MDP/SMMU/SE4/TLMM/SPMI)"
+DevDesc  = "caihong read-only register probe (GPU/GMU/MDP/SMMU/SE4/TLMM/SPMI/USB)"
 SvcDesc  = "caihong hardware probe"

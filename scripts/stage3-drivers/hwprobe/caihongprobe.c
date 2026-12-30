@@ -20,6 +20,17 @@
  * Device node: it binds to ACPI\QCOM0750 (our SSDT_gpu node) simply because that node
  * exists in every PE boot and has no driver yet. Install Adreno750 instead of this
  * once the numbers below are known.
+ *
+ * USB bring-up line (batch #158, 2026-12-28): read-only windows over the whole USB
+ *   stack - DWC3 core 0x0A600000/64KB, QSCRATCH 0x0A6F8800, eUSB2 HS PHY 0x088E3000,
+ *   QMP SS PHY 0x088E8000/12KB, ssusb TCSR dyn-en 0x01FC6000. Ground truth = local
+ *   live DT export (2026-12-18) + adb live (2026-12-28): peripheral mode, super-speed,
+ *   udc configured, gcc_usb30_prim_gdsc + gcc_usb3_phy_gdsc both enabled, IRQ 340 =
+ *   GSIV 165. Probing is MMIO-physical (bind node is irrelevant - MmMapIoSpace takes
+ *   any PA), so the USB windows ride the existing QCOM0750 borrow-bind with zero
+ *   ACPI dependency. If a window SEA-faults at Windows handoff (USB GDSC gated off
+ *   before our FD runs), the __try handler records FAULTED and continues - that
+ *   verdict IS the bring-up answer (clock/power domain state), not a probe failure.
  */
 #include <ntddk.h>
 
@@ -47,6 +58,20 @@ static ULONG TlmmOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0
                              0xa2000, 0xa2004, 0xa2008, 0xa200c };
 static ULONG SpmiOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
 static ULONG PmicOffs[]  = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x0014, 0x0018, 0x001c, 0x0020, 0x0024, 0x0028, 0x002c };
+/* USB line (batch #158). Offset sets from DT/live ground truth (see header). Decode
+ * targets: DWC3 GCTL@C110 (PRTCAPDIR bits13:12), GSNPSID@C120, GSTS@C160,
+ * GUSB2PHYCFG0@C200, GUSB3PIPECTL0@C2C0, DCFG@C700/DCTL@C704/DEVTEN@C708/DEVSTS@C70C
+ * /DEVEVT@C710; QSCRATCH HS_PHY_CTRL@+0x10 (VBUS/SESSVLD override bits), SS_PHY_CTRL@+0x30;
+ * eUSB2 regs per upstream phy-snps-eusb2.c (UTMI_CTRL0 3c / UTMI_CTRL5 50 /
+ * HS_PHY_CTRL_COMMON0 54 / CFG_CTRL_1..10 58-80 / CFG0 94 / UTMI_CMN_CTRL0 98 /
+ * FSEL_SEL b8 / APB_ACCESS_CMD 130 / APB_STATUS 134); QMP PCS per rm9 reg-offset
+ * table (PCS_STATUS 1c14 bit0 = SS PHY ready poll point) + DT qmp-phy-reg-offset;
+ * TCSR dyn-en dis at ssusb reg second segment. */
+static ULONG Dwc3Offs[]    = { 0xC110, 0xC120, 0xC160, 0xC200, 0xC2C0, 0xC700, 0xC704, 0xC708, 0xC70C, 0xC710 };
+static ULONG QscratchOffs[]= { 0x0000, 0x0004, 0x0008, 0x0010, 0x0020, 0x0030, 0x0034, 0x0040, 0x0044, 0x0060 };
+static ULONG Eusb2Offs[]   = { 0x003c, 0x0050, 0x0054, 0x0058, 0x005c, 0x0060, 0x0064, 0x0068, 0x006c, 0x0070, 0x0074, 0x0078, 0x007c, 0x0080, 0x0094, 0x0098, 0x00b8, 0x0130, 0x0134 };
+static ULONG QmpOffs[]     = { 0x0000, 0x0004, 0x0008, 0x000c, 0x0010, 0x001c, 0x1c00, 0x1c14, 0x1c40, 0x1c44, 0x1e00, 0x1f08, 0x1f14 };
+static ULONG TcsrOffs[]    = { 0x0000, 0x0004 };
 /* v1.0.0.9 diagnostics: what does Windows storufs actually see at handoff? */
 /* v1.0.0.10 focused handoff-state dump (~36 lines): GCC clocks + SMMU key slots + UFSHC */
 static ULONG GccUfsOffs[] = { 0x018,0x024,0x068,0x074,0x000,0x004 };
@@ -70,6 +95,11 @@ static REGION Regions[] = {
   { "SMMUKEY", 0x15000000ULL, 0x00001000, {0}, 11 },
   { "SMMUCB0", 0x15080000ULL, 0x00001000, {0}, 7 },
   { "UFSHC  ", 0x01D84000ULL, 0x00004000, {0}, 13 },
+  { "DWC3   ", 0x0A600000ULL, 0x00010000, {0}, 10 },
+  { "QSCR   ", 0x0A6F8800ULL, 0x00001000, {0}, 10 },
+  { "EUSB2  ", 0x088E3000ULL, 0x00001000, {0}, 19 },
+  { "QMP    ", 0x088E8000ULL, 0x00003000, {0}, 13 },
+  { "TCSRDY ", 0x01FC6000ULL, 0x00001000, {0}, 2 },
 };
 
 static PFILE_OBJECT gLogFile;
@@ -131,6 +161,11 @@ static VOID ProbeRegion(REGION *R)
   else if (R->Base == 0x15000000ULL) { offs = SmmuG0Offs; }
   else if (R->Base == 0x15080000ULL) { offs = SmmuCb0Offs; }
   else if (R->Base == 0x01D84000ULL) { offs = UfsHcOffs; }
+  else if (R->Base == 0x0A600000ULL) { offs = Dwc3Offs; }
+  else if (R->Base == 0x0A6F8800ULL) { offs = QscratchOffs; }
+  else if (R->Base == 0x088E3000ULL) { offs = Eusb2Offs; }
+  else if (R->Base == 0x088E8000ULL) { offs = QmpOffs; }
+  else if (R->Base == 0x01FC6000ULL) { offs = TcsrOffs; }
   else switch (R->Name[0]) {
     case 'G': if (R->Base == 0x03D00000ULL) offs = GpuOffs; else if (R->Base == 0x03D6A000ULL) offs = GmuOffs; else offs = NULL; break;
     case 'M': offs = MdpOffs; break;

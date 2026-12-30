@@ -1,0 +1,65 @@
+项,值,证据源,用途,后续
+ssusb 基址/长度,0x0A600000/0x100000,DT-live(reg core_base),UEFI MMIO 基/MemoryMapLib USB 区,已映射
+ssusb 第二段 reg,0x01FC6000/0x4 (tcsr_dyn_en_dis),DT-live(reg-names),TCSR 动态使能窗口,只读探针窗口 7
+dwc3 reg 长度,0xd93c,DT-live,内核 dwc3 驱动消费形态,常量
+dwc3 GSIV,165 (hwirq 133+32; DT interrupts=<0 0x85 4>),DT-live+live(/proc/interrupts IRQ340 GICv3 165),ACPI Interrupt 值/探针裁决,SSDT 草案用
+dwc3 SMMU stream,0x40 (iommus=<0x52 0x40 0>),DT-live+stage1a,IORT named component/USB 枚举前置,iort-candidate-fields.csv 已登记 high/closed
+dwc3 DMA 池,0x90000000/0x60000000 (qcom,iommu-dma-addr-pool),DT-live,atomic DMA 缓冲约束,>4GB 缓冲判据
+dwc3 dr_mode/最大速率,otg / super-speed,DT-live,角色能力基线,活体 mode=peripheral
+DWC3 GSNPSID,0x0A6C120,shawude 读点+DWC3 databook,核心健康裁决(0x5533D001 系),PE 探针 [6a]
+DWC3 GCTL,0x0A6C110 (PRTCAPDIR bits13:12),shawude 读点,角色裁决(0=Dev 1=Host 2=OTG),PE 探针 [6a]
+DWC3 GSTS,0x0A6C160,DWC3 databook,当前模式位,PE 探针 [6a]
+DWC3 GUSB2PHYCFG,0x0A6C200,shawude 读点,USB2 PHY 配置态,PE 探针窗口 2
+DWC3 GUSB3PIPECTL0,0x0A6C2C0,shawude 读点,USB3 PIPE 配置态,PE 探针窗口 2
+QSCRATCH 基址,0x0A6F8800 (ssusb reg 第二段内),rm9 usbreplay+DT,HS/SS PHY CTRL/VBUS override 区,MemoryMapLib USB 区已覆盖
+QSCRATCH HS_PHY_CTRL,0x0A6F8810 (+0x10),rm9 usbreplay,VBUS/SESSVLD override 位(U1 设备模式),U1 序列常量
+QSCRATCH SS_PHY_CTRL,0x0A6F8830 (+0x30),rm9 usbreplay,SS PHY 控制,U1 序列常量
+QSCRATCH glue 写点,0x0A600000 区 +0xF820C=0x80000000,rm9 usbreplay,glue VBUS override,U1 序列常量
+eUSB2 HS PHY 基址/长度,0x088E3000/0x154,DT-live(reg eusb2_phy_base),rm9 mUrEusb2 28 项回放区,PE 探针窗口 4
+eUSB2 EUD enable/detect,0x088E2000/4 + 0x0C278000/4,DT-live(reg-names eud_enable_reg/eud_detect_reg),EUD 检测位,EUD 区未映射=不加窗口(同 rm9 跳过)
+QMP SS PHY 基址/长度,0x088E8000/0x3000,DT-live,rm9 mUrQmp 176 项回放区,PE 探针窗口 5
+QMP PCS_STATUS,0x088E9C14 (+0x1C14 bit0),rm9 usbreplay 轮询点,SS PHY 就绪裁决(0=ready),PE 探针 [6a] 旁路窗口 6
+QMP init 序列,1320B (qcom,qmp-phy-init-seq),DT-live,本机 PHY 初始化真值,U1 移植保真对照源
+QMP reg-offset 13 项,1c14 1f08 1f14 1c40 1c00 1c44 ffff 8 4 1c 0 10 1e00,DT-live,rm9 表同形核对,U1 常量对账
+eUSB2 官方配方,qcom,param-override-seq / -host 各 8 项,DT-live+resource-map.csv L7291/7292,host/device 形态差异官方序列,禁区纪律参照
+USB30 prim GDSC,gcc_usb30_prim_gdsc @qcom,gdsc@139004 (phandle 0xf3),DT-live __symbols__+regulator.2,供电轨,活体 enabled
+USB3 PHY GDSC,gcc_usb3_phy_gdsc @150018 (phandle 0xf4→usb3_dp_phy_gdsc-supply),DT-live+regulator.46,PHY 供电轨,活体 enabled
+sec USB GDSC,gcc_usb30_sec_gdsc@1a5004 / gcc_usb3_sec_phy_gdsc@1a600c,DT-live __symbols__,第二控制器(本机未用),活体状态待核
+ssusb 时钟 5 路,core 0xb0 / iface 0xa / bus_aggr 0x3 / utmi 0xb2 / sleep 0xb5 (phandle 0x2c=GCC),DT-live,UEFI 时钟门控参照,XPU 写墙冻结
+核心时钟率,200000000 / disconnected 133333333 / hs 66666667,DT-live(qcom,core-clk-rate*),性能/功耗态常量, bring-up 参照
+复位域,ssusb core_reset=GCC:0x1a; hsphy phy_reset=GCC:0x15; ssphy global=GCC:0x1b phy=GCC:0x1d,DT-live(resets),复位序列常量,U1/U2 参照
+ssusb 中断 4 路,pwr_event=GIC hwirq130 level; dp_hs=TLMM GPIO14; dm_hs=GPIO15; ss_phy=TLMM GPIO17 (均 level),DT-live(interrupts-extended),中断拓扑,ACPI 描述待核
+interconnect 3 路径,usb-ddr / usb-ipa / ddr-usb (0x59:0x36→...),DT-live,带宽投票, bring-up 参照
+GSI 寄存器偏移,fc 110 120 130 144 1a4; num-gsi-evt-buffs=3; pm-qos-latency=2,DT-live,USB3 GSI(IPA) 形态,登记
+wcd_usbss 位,0x423 (qcom,wcd_usbss),DT-live+resource-map.csv L8003,WCD9395 控 USB analog 开关,音频线交叉引用
+eUSB2 repeater 节点,SPMI pm8550b@7 qcom,eusb2-repeater@fd00 (phandle 0x581=hsphy usb-repeater),DT-live+sysfs 活体,HS PHY 供应商链实锤,0x7FD 禁区纪律
+eUSB2 供电,rpmh-regulator-ldob5/ldob15 + regulator.25/41,live sysfs 供应商链,repeater 供电轨,登记
+SDAM usb-mode,pmk8550@0 sdam@b600 usb-mode@50 (reg 0x50/1),DT-live+resource-map.csv L7705-7707,USB mode 持久化字节,登记
+pmic_glink 四子节点,ucsi(qcom,ucsi-glink) / altmode(qcom,altmode-glink) / battery_charger(oplus,hal_sm8350) / wireless_pen_hboost,DT-live,角色/PD/VBUS 控制真路径=ADSP,U2 VBUS 软线
+glink 活体模块,altmode_glink charger_ulog_glink ucsi_glink glink_pkt qcom_glink pmic_glink wireless_pen_glink,live dmesg 模块名单,通道存在性实证,VBUS 通道名待抓
+typec port0,data_role=host [device]; power_role=source [sink]; partner 无 identity,live sysfs,双角色能力+当前=device/sink,OTG 线前后对比法
+usb_role 双节点,a600000.dwc3-role-switch + a600000.ssusb-role-switch (role=device),live sysfs,role-switch 框架在位,ACPI role 描述待核
+extcon 0-3,extcon0=USB/SDP/JIG; 1/2=DP/HDMI; 3=音频附件,live sysfs,附件检测拓扑,登记
+UCSI psy,ucsi-source-psy-soc:qcom,pmic_glink:qcom,ucsi1 type=USB online=1,live sysfs,UCSI 通道活体,Windows inbox UCSI 绑定参照
+udc 状态,a600000.dwc3 gadget.0 state=configured,live sysfs,gadget 栈健康(adb 即此链),设备模式 U1 基线
+dwc3 tracepoint,events/dwc3/ 16 事件(writel/readl/set_prtcap/ctrl_req/...); format 已核,live tracefs,MMIO 访问级追踪=ftrace-nop 约束下替代,拍板①已执行(16 事件 enable=1+tracing_on=1,2026-12-28;重启失效)
+EUD detect 寄存器,0x0C278000/4 (hsphy reg 第三段 eud_detect_reg),DT-live,EUD 检测位(U1 可选消费),拍板③=Diag 候选窗口登记;映射已被 AOSS 行 0x0B000000/0x4000000 覆盖(零映射改动;CaiHongUsbPhy iter3.47 注释过时已修正);DXE 解码未验证=独立实验批
+function tracer,available_tracers=nop,live tracefs,rm9 MMIO-diff 法不可直接照搬,替代=tracepoint+只读探针
+debugfs,未挂(/sys/kernel/debug 空),live,传统诊断路径不可用,tracefs 替代
+部署 FD DSDT,456B stub; USB/UCSI/TypeC/dwc3/PNP0D10 字符串零命中,FD 实测(boot/acpi_tables/DSDT_1ec70c.bin),gap D3 实锤=ACPI 纯新增,SSDT 草案
+部署 FD ACPI 6 件,APIC/DSDT/FACP/GTDT/SSDTx2,FD 实测,表族现状,登记
+MemoryMapLib USB 区,USB 0x0A600000/0x200000; PERIPH_SS 0x08800000/0x100000; CLK_TCSR 0x01F00000/0x100000; GCC 0x00100000/0x200000,主仓 MemoryMapLib.c L42,探针窗口全覆盖判定,只读可行
+XPU 墙史,CaiHongUsbPhy iter3.47 写 GDSC/TCSR/PHY=Synchronous Exception→3.48 下线,PROJECT-STATE #71 区段+stage3 文档,唯一硬阻塞(D1),写序列冻结
+eUSB2 禁区,tb710batt 清 0x7FD→HS 枚举失败; 修复=PMIB_eusb2_repeater 0x15E8 写 0xA5 bit3:2=0,Lenovo 补丁 1 分析,VBUS/charger 驱动设计约束,任何 charger 驱动禁碰
+shawude host 强制,GCTL PRTCAPDIR[13:12]=1 + QSCRATCH HS_PHY_CTRL 清 Device 强制 VBUS/SESSVLD + PNP0D10,input-device-analysis §3.3,U2 配方,XPU 写=真机窗口裁定
+OpenUsbHost 契约,USBXHCI 绑 PNP0D10+取首段 Memory 基址+GSIV,lenovo 分析 L171,SSDT 草案契约,草案已按此
+rm9 QSCRATCH override,HS_PHY_CTRL=UTMI_OTG_VBUS_VALID|SESSVLD_SEL(0x10100000); SS_PHY_CTRL=0x01000000; glue 0xF820C=0x80000000,stage3-usb-touch-input-porting §B,U1 设备模式回放,常量同 SoC 公共值
+Wi-Fi PCIe 对照,PCI0+MCFG+ITS MSI 配方=rm9 wifi-bringup,rm9 文档,USB/PCIe bring-up 方法论同源,USB 线复用 diff 法纪律
+role-switch DT 图闭合,ssusb/port/endpoint(0x583) remote-endpoint=0x582=ucsi/connector/port/endpoint(0x582) 互指,DT-live(实时导出-20261218 全目录扫描),标准 Type-C role-switch 拓扑证实,§5-6 缺口闭合
+sec USB 控制器,DT 零声明（qcom,dwc-usb3-msm 实例=ssusb@a600000 唯一；sec GDSC 符号存在无控制器节点）,DT-live 全目录扫描,无需活体核对,§5-8 缺口闭合
+OTG/VBUS DT 真值,oplus,otg_scheme=0 + qcom,otg_boost_src=0 (battery_charger oplus,hal_sm8350),DT-live,VBUS 软线路径=charger glink 经 ADSP,U1/U2 VBUS 消费参照
+OTG 热降额,qcom,thermal-mitigation=<3000000 1500000 1000000 500000> uA 四档,DT-live,VBUS 供电热约束,U2 host 形态供电预算参照
+wcd_usbss phandle 闭合,qcom,wcd_usbss=0x423 -> wcd939x_i2c@e 自身 phandle；codec nvmem-cells=<0x584>=SDAM usb_mode@50,DT-live+symbols,WCD9395 经 nvmem 消费 USB mode 持久化,音频线交叉引用
+eUSB2 官方配方差异,param-override-seq 第 4 项 device=0x06 vs host=0x04（余 7 项同）,DT-live+resource-map.csv L7291/7292 对账,host/device 形态单参数差异,U1/U2 配方回放保真门
+QMP init-seq 形态,二元组 (offset,value)x165；双 lane 镜像（S2≡S4 20/20；S5 vs S3 前 19=16 等+3 调谐差异 0x195C/0x1964/0x196C；S3 尾 10 对 laneA 特有）,DT-live 1320B 解码（USB-PHY-INIT-DECODE-2026-12-28.md+QMP-INIT-SEQ-165.csv）,U1 QMP 回放表真值源,全量回放推荐（防镜像生成漏调谐）
+eUSB2 初始化参考,上游 Linux phy-snps-eusb2.c（GPL-2.0）初始化链+全寄存器偏移表+ref_clk 双形态 19.2/38.4M+默认 TX 参数 4 项；compatible 差异=上游 qcom,sm8550-snps-eusb2-phy vs 本机 qcom,usb-snps-eusb2-phy,上游源核对（codeberg megi/linux+xanmod 引入 commit）,U1 eUSB2 段回放常量参考,自写回放不吸收代码（许可纪律）

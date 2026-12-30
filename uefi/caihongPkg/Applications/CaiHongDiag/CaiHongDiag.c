@@ -34,7 +34,8 @@
 //   验证通过转正；RamManagerDxe 优雅 NOT_FOUND + 派发继续活体确认。
 // 页面顺序：GOP/内存表/配置表（RAM 数据，绝对安全）+ ACPI 协议自检（3b）→
 // 安全段已验证寄存器（GICD/GICR rd0 + rd1 活体验证）→ ECAM 移出巡游标记页
-// （run#30 故障证据）→ 暂缓标记页（外设段）→ 结束页 + CHDD/CHLG 导出。
+// （run#30 故障证据）→ USB 地面真值页（iter3.51 新增，只读，批 #157）→
+// 暂缓标记页（外设段）→ 结束页 + CHDD/CHLG 导出。
 //
 // 寄存器基址来自 1A 静态提取 + 2026-12-19 活体修正（adb root 只读验证）：
 //   PCIe ECAM = 0x60300000（/proc/iomem: 60300000-63ffffff qcom,pcie@1c00000；
@@ -67,7 +68,7 @@
 #include <Guid/MemoryAttributesTable.h>
 #include <IndustryStandard/Acpi.h>
 
-#define DIAG_VERSION  "3.1-stage3-iter3.50"
+#define DIAG_VERSION  "3.2-stage3-iter3.51-usb"
 
 //
 // 导出区（证据 dt-live）：
@@ -177,6 +178,37 @@ STATIC CONST REG_WINDOW mPeriphWindows[] = {
   { "PERIPH WINDOWS DEFERRED (pending live decode verify)", 0, 0, "iter3.6-deferred" },
 };
 
+//
+// iter3.51（预工作批 #157）USB 只读地面真值窗口。纪律同 mSafeWindows：
+//   DT 逐字地址（参考资料/设备树/实时导出-20261218 + adb live fdt 双源）+
+//   Android 活体 sysfs 健康（mode=peripheral/speed=super-speed/udc=configured/
+//   gcc_usb30_prim_gdsc + gcc_usb3_phy_gdsc=enabled/IRQ 340=GSIV 0xA5）+
+//   MemoryMapLib 三区已映射（USB 0x0A600000/0x200000 含 QSCRATCH 0x0A6F8800；
+//   PERIPH_SS 0x08800000/0x100000 含 eUSB2/QMP）。EUD 0x0C278000 未映射=
+//   窗口表不含（同 rm9 跳过；补 MemoryMapLib 条目属另批）。全段只读零写
+//   （XPU 墙纪律：CaiHongUsbPhy iter3.47 崩溃根因=写 GDSC/TCSR/PHY）。
+//
+STATIC CONST REG_WINDOW mUsbWindows[] = {
+  { "DWC3 core 0xC110-0xC1FF (GCTL/GSNPSID/GSTS/GEVT)", 0x0A6C110, 0x100, "dt-live+sysfs-live+mmap" },
+  { "DWC3 USB2/3 PHY cfg 0xC200-0xC2FF",                0x0A6C200, 0x100, "dt-live+shawude-read-points" },
+  { "QSCRATCH 0x0A6F8800 (HS_PHY_CTRL@+0x10/SS@+0x30)", 0x0A6F8800, 0x100, "rm9-usbreplay+dt(tcsr_dyn_en_dis@0x01FC6000)" },
+  { "eUSB2 HS PHY @0x088E3000/0x154",                   0x088E3000, 0x154, "dt-live(eusb2_phy_base)+rm9-mUrEusb2" },
+  { "QMP SS PHY @0x088E8000/0x100",                     0x088E8000, 0x100, "dt-live+rm9-mUrQmp" },
+  { "QMP PCS_STATUS @0x088E9C14 (rm9 poll point)",      0x088E9C14, 0x4,   "rm9-usbreplay S+0x1C14" },
+  { "ssusb TCSR dyn-en @0x01FC6000/0x4",                0x01FC6000, 0x4,   "dt-live(reg-names tcsr_dyn_en_dis)" },
+};
+
+//
+// iter3.51 拍板③候选（EUD 活体验证独立实验批，未进默认巡游——iter3.6 双证
+//   纪律「未验证窗口注释保留」）：
+//   DT 逐字=hsphy reg 第三段 eud_detect_reg 0x0C278000/4（dt-live）；
+//   映射覆盖=MemoryMapLib AOSS 行 0x0B000000/0x4000000（0x0C278000 落在其内
+//   ——CaiHongUsbPhy iter3.47 注释「that region is not mapped yet」已过时，
+//   2026-12-28 核对修正）；DXE 阶段可解码性=未验证（run#21 ITS/ECAM 同类
+//   风险：读未解码窗口=同步外部异常=整机挂死，非进程崩溃）。活体实验=解
+//   注释下行→fastboot boot→读数裁决（读出≠0xFFFFFFFF=AOSS 覆盖成立/EUD
+//   位可消费；挂死=XPU/未解码→回退注释态）。实验=用户窗口+拍板，禁无人值守。
+// { "EUD detect @0x0C278000 (CANDIDATE iter3.6-gated)", 0x0C278000, 0x4, "dt-live(eud_detect_reg)+AOSS-row-cover; DXE decode UNVERIFIED" },
 // [5d] UFS HC 窗口（iter3.30）：sticky 错误码保留 bootmgr Check Condition 现场。
 STATIC CONST REG_WINDOW mUfsHcWindow = {
   "UFS HC @0x01D84000", 0x01D84000, 0x100,
@@ -1686,10 +1718,65 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   }
   PageMaybe();
 
+  // ---------- 6. USB 只读地面真值（iter3.51，预工作批 #157）----------
+  //   窗口双证：DT 逐字地址（实时导出-20261218/live-fdt）+ Android 活体 sysfs
+  //   （mode=peripheral/speed=super-speed/udc=configured/GDSC enabled/IRQ 340
+  //   GSIV 0xA5）+ MemoryMapLib 已映射（USB 区含 QSCRATCH；PERIPH_SS 含双 PHY）。
+  //   EUD 0x0C278000 未映射=不加（同 rm9 跳过）。全段只读，零写（XPU 墙纪律：
+  //   CaiHongUsbPhy iter3.47 崩溃根因=写 GDSC/TCSR/PHY；只读不受影响）。
+  Banner("USB DWC3/PHY REGISTER WINDOWS (read-only ground truth)");
+  Line(L"[6] USB GROUND TRUTH (ssusb/dwc3/QSCRATCH/eUSB2/QMP; read-only)\n");
+  LogAscii("[6] USB GROUND TRUTH\n");
+  for (i = 0; i < sizeof(mUsbWindows) / sizeof(mUsbWindows[0]); i++) {
+    DumpWindow(&mUsbWindows[i]);
+  }
+  {
+    // [6a] DWC3 核心裁决行（shawude 读点 + DWC3 databook）：
+    //   GSNPSID@0xC120：0x5533D001 系=Synopsys DWC3 核心健康；0xFFFFFFFF=窗口
+    //   未解码（XPU/时钟类，与 ITS@0x1714000C/ECAM+0x8 同类）→ U1/U2 序列冻结。
+    //   GCTL@0xC110 PRTCAPDIR[13:12]：0=Device/1=Host/2=OTG（活体基线=Device）。
+    //   GSTS@0xC160：当前模式位（databook 语义，逐位解码留真机读数后）。
+    UINT32 Gsnpsid = Rd32 (0x0A6C120);
+    UINT32 Gctl    = Rd32 (0x0A6C110);
+    UINT32 Gsts    = Rd32 (0x0A6C160);
+    UINT32 Prtcap  = (Gctl >> 12) & 0x3U;
+    ShotTag("[6a] DWC3 GSNPSID/GCTL/GSTS verdict");
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  GSNPSID=");
+    FmtHex32(Hex, Gsnpsid);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+            (Gsnpsid == 0xFFFFFFFFU) ? L"  WINDOW-UNDECODED (XPU/clk class)\n"
+                                     : L"  (DWC3 core ID read OK)\n");
+    Line(Tmp);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  GCTL=");
+    FmtHex32(Hex, Gctl);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  PRTCAPDIR=");
+    FmtHex32(Hex, Prtcap);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]),
+            L"  (0=Device 1=Host 2=OTG; live baseline=Device)\n");
+    Line(Tmp);
+    Tmp[0] = L'\0';
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  GSTS=");
+    FmtHex32(Hex, Gsts);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), Hex);
+    StrCatS(Tmp, sizeof(Tmp) / sizeof(Tmp[0]), L"  (DWC3 GSTS; mode bits per databook)\n");
+    Line(Tmp);
+    LogAscii("  USB6a GSNPSID="); LogHex32(Gsnpsid);
+    LogAscii(" GCTL="); LogHex32(Gctl);
+    LogAscii(" PRTCAPDIR="); LogHex32(Prtcap);
+    LogAscii(" GSTS="); LogHex32(Gsts);
+    LogAscii("\n");
+  }
+  PageMaybe();
+
   // ---------- 7. 外设段 ----------
   Banner("PERIPHERAL REGISTER WINDOWS");
-  Line(L"[6] PERIPHERAL REGISTER DUMPS (deferred iter3.6 - pending live decode verify)\n");
-  LogAscii("[6] PERIPHERAL REGISTER DUMPS\n");
+  Line(L"[7] PERIPHERAL REGISTER DUMPS (deferred iter3.6 - pending live decode verify)\n");
+  LogAscii("[7] PERIPHERAL REGISTER DUMPS\n");
   for (i = 0; i < sizeof(mPeriphWindows) / sizeof(mPeriphWindows[0]); i++) {
     DumpWindow(&mPeriphWindows[i]);
   }
@@ -1699,14 +1786,14 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     UINT8 *p = (UINT8 *)(UINTN)LogReg->Address;
     if (p != NULL) {
       CopyMem(p, "CHLG v1 caihong-diag summary\n", 29);
-      Line(L"[7] summary also written to UEFI_Log @0x81CE4000 (magic CHLG)\n");
+      Line(L"[8] summary also written to UEFI_Log @0x81CE4000 (magic CHLG)\n");
       LogAscii("summary written to UEFI_Log region\n");
     }
   }
 
   // ---------- 9. 结束页（停留，不自动翻页） ----------
   Banner("END");
-  Line(L"[8] DIAGNOSTIC EXPORT LOCATIONS\n");
+  Line(L"[9] DIAGNOSTIC EXPORT LOCATIONS\n");
   if (ExportBase != 0) {
     Line(L"  full raw dump: Display_Reserved + 0x1C00000 = ");
     FmtHex32(Hex, (UINT32)ExportBase);
