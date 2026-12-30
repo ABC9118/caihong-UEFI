@@ -6,7 +6,7 @@ import java.util.Locale
  * 布局数学纯函数（BOOT-REPAIR §5.1：v1 即带 JVM 单元测试）。
  *
  * 口径（APP-VISION-FEASIBILITY §2.2/§9.4/裁定）：
- * · esp = 1 GiB 构建固定；windows = 预算剩余；保留量用户可调（WIM 路线几何自由，下限钳制）；
+ * · esp = 2 GiB 构建固定（用户裁定 2026-12-30：ESP 默认最低 2G，容纳 boot.wim 直存）；windows = 预算剩余；保留量用户可调（WIM 路线几何自由，下限钳制）；
  * · 预算公式门：保留 + esp + windows + 2GiB 余量 ≤ 实测 userdata；
  * · windows 下限 = 内容尺寸 + 运行余量（LTSC 精简后 ~20GB 级 → 建议下限 64 GiB 档）；
  * · GB(=2^30B) 全局换算；边界 1 MiB/4Kn 对齐。
@@ -15,7 +15,7 @@ object PartitionMath {
     const val MiB = 1024L * 1024
     const val GiB = 1024L * 1024 * 1024
 
-    const val ESP_BYTES = 1 * GiB
+    const val ESP_BYTES = 2 * GiB
     const val MARGIN_BYTES = 2 * GiB
     const val WINDOWS_MIN_BYTES = 64 * GiB
 

@@ -265,6 +265,72 @@ sealed class RootCommand(val argv: List<String>) {
     }
 
     /**
+     * B2：整盘 GPT 分区表导出为回滚安全网（sgdisk --backup）。重分区/格式化前置步骤；
+     * 产物写 backupPath（应用私有目录），root 写出后属主交 appUid 供 app 回读/恢复。
+     * diskPath 走磁盘白名单守卫；backupPath 禁换行。回滚用 [RestoreGptTable]。
+     */
+    data class BackupGptTable(
+        val sgdiskPath: String,
+        val diskPath: String,
+        val backupPath: String,
+        val appUid: Int,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --backup=${shQuote(backupPath)} ${shQuote(diskPath)} && " +
+                "chown $appUid:$appUid ${shQuote(backupPath)} && " +
+                "chmod 600 ${shQuote(backupPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+            require(backupPath.none { it == '\n' || it == '\r' }) { "invalid backup path" }
+            require(appUid > 0) { "invalid app uid" }
+        }
+    }
+
+    /** B2：从 [BackupGptTable] 产物回滚 GPT（sgdisk --load-backup）。重分区事故恢复用。 */
+    data class RestoreGptTable(
+        val sgdiskPath: String,
+        val diskPath: String,
+        val backupPath: String,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --load-backup=${shQuote(backupPath)} ${shQuote(diskPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+            require(backupPath.none { it == '\n' || it == '\r' }) { "invalid backup path" }
+        }
+    }
+
+    /**
+     * B2：把 by-name 分区格式化为 FAT32（ESP 口径）。先释放应用内挂载点与设备路径上
+     * 的任何挂载（格式化需独占块设备），再 mkfs.fat -F 32；成功后 blkid 回读文件系统
+     * 类型输出 `OK:<type>`。工程首批分区写入命令——调用方（UI）负责范围收窄（仅 ESP）
+     * 与人闸确认；GPT 分区结构不动，仅重建分区内文件系统。
+     */
+    data class FormatVolumeFat32(
+        val mkfsPath: String,
+        val alias: String,
+        val deviceName: String? = null,
+    ) : RootCommand(
+        listOf("su", "-c", formatFat32Script(mkfsPath, alias, deviceName)),
+    ) {
+        init {
+            requireCleanAbsolutePath(mkfsPath)
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(deviceName == null || DEVICE_NAME_RE.matches(deviceName)) {
+                "unsupported device name: $deviceName"
+            }
+        }
+    }
+
+    /**
      * 分享预处理（批 7）：把源文件复制到应用缓存目录并把属主交给应用 uid
      * （FileProvider 方可读取）；uid 为进程自身 applicationInfo.uid。
      */
@@ -387,6 +453,29 @@ private fun unmountVolumeScript(alias: String): String {
     return "d=${shQuote(mountPoint)}; " +
         "umount \"\$d\" 2>/dev/null || umount -l \"\$d\" 2>/dev/null; rc=\$?; " +
         "rmdir \"\$d\" 2>/dev/null; exit \$rc"
+}
+
+/**
+ * B2 FAT32 格式化脚本：by-name 节点优先、发现期设备名回退（同 mountVolumeScript 口径）；
+ * 格式化前释放应用内挂载点与设备上的任何挂载；mkfs.fat -F 32 强制 FAT32（ESP 口径）；
+ * 成功回读 blkid 类型输出 `OK:<type>`，失败响亮退出（诊断进 stdout 供 UI 通知条显示）。
+ */
+private fun formatFat32Script(mkfsPath: String, alias: String, deviceName: String?): String {
+    val byName = "/dev/block/by-name/$alias"
+    val mountPoint = volumeMountPoint(alias)
+    val fallback = deviceName
+        ?.takeIf { DEVICE_NAME_RE.matches(it) }
+        ?.let { "[ -b \"\$dev\" ] || dev=${shQuote("/dev/block/$it")}; " }
+        .orEmpty()
+    return "dev=${shQuote(byName)}; " +
+        fallback +
+        "[ -b \"\$dev\" ] || { echo \"no block node for $alias\"; exit 4; }; " +
+        "umount ${shQuote(mountPoint)} 2>/dev/null; " +
+        "umount \"\$dev\" 2>/dev/null; " +
+        "${shQuote(mkfsPath)} -F 32 \"\$dev\"; rc=\$?; " +
+        "if [ \$rc -ne 0 ]; then echo \"mkfs.fat failed (exit \$rc)\"; exit \$rc; fi; " +
+        "ty=\$(blkid -s TYPE -o value \"\$dev\" 2>/dev/null); " +
+        "echo \"OK:\$ty\""
 }
 
 /** UEFI 启动项只读脚本：逐变量输出 ===<label> 节头 + 文件原始内容（首 4 字节为

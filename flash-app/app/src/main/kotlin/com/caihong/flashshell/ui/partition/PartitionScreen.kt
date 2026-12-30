@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -83,6 +84,7 @@ import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionGroups
 import com.caihong.flashshell.data.PartitionMath
 import com.caihong.flashshell.data.PartitionRow
+import com.caihong.flashshell.engine.NativeToolbox
 import com.caihong.flashshell.engine.RootCommand
 import com.caihong.flashshell.engine.RootExec
 import com.caihong.flashshell.engine.RootResult
@@ -138,6 +140,7 @@ private fun PartitionListScreen(
     var selectedId by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     val backup = rememberPartitionBackupController()
+    val format = rememberPartitionFormatController()
     val view = LocalView.current
     val effectiveSelectedId = selectedId.takeIf { id ->
         reading?.alignedRows?.any { it.id == id } == true
@@ -168,6 +171,7 @@ private fun PartitionListScreen(
                         },
                         onRefresh = { manualTick++ },
                         backup = backup,
+                        format = format,
                     )
                 }
             }
@@ -192,6 +196,7 @@ private fun PartitionWorkspace(
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     backup: PartitionBackupController,
+    format: PartitionFormatController,
 ) {
     val filtered = remember(reading.groups, query) {
         filterGroups(reading.groups, query)
@@ -248,6 +253,7 @@ private fun PartitionWorkspace(
                     reading = reading,
                     partitionId = id,
                     backup = backup,
+                    format = format,
                     fillHeight = true,
                     modifier = Modifier.fillMaxHeight(),
                 )
@@ -708,6 +714,7 @@ private fun PartitionDetailCard(
     reading: PartitionReading,
     partitionId: String,
     backup: PartitionBackupController,
+    format: PartitionFormatController,
     fillHeight: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -742,6 +749,29 @@ private fun PartitionDetailCard(
             if (state.alias == backupAlias) stringResource(R.string.partition_backup_failed)
             else stringResource(R.string.partition_backup_image)
         PartitionBackupState.Idle -> stringResource(R.string.partition_backup_image)
+    }
+    // B2：ESP 格式化入口（仅 ESP 且具 by-name 节点时开放；其它分区保持只读/备份口径）
+    val isEsp = role == PartRole.Esp && row.byName != null
+    val formatAlias = row.byName ?: row.name
+    val formatLabel = when (val fs = format.state) {
+        is PartitionFormatState.Running ->
+            if (fs.alias == formatAlias) stringResource(R.string.partition_format_running)
+            else stringResource(R.string.partition_format_esp)
+        is PartitionFormatState.Done ->
+            if (fs.alias == formatAlias) stringResource(R.string.partition_format_done)
+            else stringResource(R.string.partition_format_esp)
+        is PartitionFormatState.Failed ->
+            if (fs.alias == formatAlias) stringResource(R.string.partition_format_failed)
+            else stringResource(R.string.partition_format_esp)
+        PartitionFormatState.Idle -> stringResource(R.string.partition_format_esp)
+    }
+    val detailNote = when {
+        !isEsp -> stringResource(R.string.partition_flash_disabled_reason)
+        format.state is PartitionFormatState.Failed ->
+            (format.state as PartitionFormatState.Failed).message
+        format.state is PartitionFormatState.Done ->
+            stringResource(R.string.partition_format_done_note)
+        else -> stringResource(R.string.partition_format_note)
     }
 
     GlasmioCard(modifier) {
@@ -890,12 +920,23 @@ private fun PartitionDetailCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                GlasmioButton(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.partition_flash_image))
+                if (isEsp) {
+                    GlasmioButton(
+                        onClick = { format.request(row) },
+                        enabled = format.state !is PartitionFormatState.Running,
+                        emphasis = GlassEmphasis.Prominent,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(formatLabel)
+                    }
+                } else {
+                    GlasmioButton(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.partition_flash_image))
+                    }
                 }
                 GlasmioButton(
                     onClick = { backup.start(row) },
@@ -908,7 +949,7 @@ private fun PartitionDetailCard(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.partition_flash_disabled_reason),
+                text = detailNote,
                 style = GlasmioTheme.typography.labelSmall,
                 color = colors.secondaryContent,
             )
@@ -921,6 +962,7 @@ private fun PartitionDetailScreen(partitionId: String) {
     val reading = rememberPartitionReading(LocalShellRefreshTick.current)
     val row = reading?.alignedRows?.firstOrNull { it.id == partitionId }
     val backup = rememberPartitionBackupController()
+    val format = rememberPartitionFormatController()
     val role = row?.let { HomeMath.partRole(it.byName, it.name, it.typeCode) }
     val roleLabel = atlasRoleLabel(role)
     val subtitle = if (row != null) {
@@ -941,6 +983,7 @@ private fun PartitionDetailScreen(partitionId: String) {
                     reading = reading,
                     partitionId = partitionId,
                     backup = backup,
+                    format = format,
                     fillHeight = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1160,6 +1203,104 @@ private fun BackupDestinationDialog(
             GlasmioAlertButtonSpec(
                 label = stringResource(R.string.partition_backup_save_here),
                 onClick = { onConfirm(path, suggested) },
+            ),
+        ),
+    )
+}
+
+private sealed interface PartitionFormatState {
+    data object Idle : PartitionFormatState
+    data object Running : PartitionFormatState
+    data class Done(val alias: String) : PartitionFormatState
+    data class Failed(val alias: String, val message: String) : PartitionFormatState
+}
+
+private data class PartitionFormatController(
+    val state: PartitionFormatState,
+    val request: (PartitionRow) -> Unit,
+)
+
+/**
+ * B2 ESP 格式化控制器（仅 ESP 入口调用）。流程：解包内置工具 → 整盘 GPT 备份
+ * （尽力而为，格式化不改 GPT 结构故备份失败不阻断，但记入口径）→ 卸载占用 →
+ * mkfs.fat -F 32 → blkid 回读。全程后台 IO；成功/失败给触觉 + 状态上按钮与注记。
+ */
+@Composable
+private fun rememberPartitionFormatController(): PartitionFormatController {
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val context = LocalContext.current
+    var state by remember { mutableStateOf<PartitionFormatState>(PartitionFormatState.Idle) }
+    var pendingRow by remember { mutableStateOf<PartitionRow?>(null) }
+
+    fun runFormat(row: PartitionRow) {
+        val alias = row.byName ?: return
+        val diskPath = "/dev/block/${row.disk}"
+        val backupPath = "${context.filesDir}/gpt-backup.img"
+        val deviceName = row.physicalTarget
+        state = PartitionFormatState.Running
+        scope.launch {
+            val format = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tools = NativeToolbox.ensure(context)
+                    val uid = context.applicationInfo.uid
+                    RootExec.run(
+                        RootCommand.BackupGptTable(tools.sgdisk, diskPath, backupPath, uid),
+                    )
+                    RootExec.run(
+                        RootCommand.FormatVolumeFat32(tools.mkfsFat, alias, deviceName),
+                    )
+                }.getOrElse { RootResult.Failed(it.message ?: "tool unpack failed") }
+            }
+            state = if (format is RootResult.Ok) {
+                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                PartitionFormatState.Done(alias)
+            } else {
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                PartitionFormatState.Failed(
+                    alias,
+                    (format as? RootResult.Failed)?.message ?: "format failed",
+                )
+            }
+        }
+    }
+
+    val row = pendingRow
+    if (row != null) {
+        FormatConfirmDialog(
+            onDismiss = { pendingRow = null },
+            onConfirm = {
+                pendingRow = null
+                runFormat(row)
+            },
+        )
+    }
+    return PartitionFormatController(state) { candidate ->
+        if (state !is PartitionFormatState.Running) {
+            pendingRow = candidate
+        }
+    }
+}
+
+@Composable
+private fun FormatConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    GlasmioAlertDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.partition_format_title),
+        message = stringResource(R.string.partition_format_message),
+        buttons = listOf(
+            GlasmioAlertButtonSpec(
+                label = stringResource(R.string.cancel),
+                onClick = onDismiss,
+                role = GlasmioAlertButtonRole.Cancel,
+            ),
+            GlasmioAlertButtonSpec(
+                label = stringResource(R.string.partition_format_confirm),
+                onClick = onConfirm,
+                role = GlasmioAlertButtonRole.Destructive,
             ),
         ),
     )

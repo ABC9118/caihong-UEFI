@@ -25,7 +25,7 @@ class PartitionMathTest {
     fun budget_short() {
         val b = PartitionMath.budget(keepGb = 280, userdataBytes = userdataBytes)
         assertFalse(b.ok)
-        // windows = 306.83 − 280 − 1 − 2 = 23.83 GiB < 64 GiB 下限
+        // windows = 306.83 − 280 − 2(esp) − 2(margin) = 22.83 GiB < 64 GiB 下限
         assertTrue(b.windowsBytes < PartitionMath.WINDOWS_MIN_BYTES)
         assertEquals(PartitionMath.WINDOWS_MIN_BYTES - b.windowsBytes, b.shortageBytes)
     }

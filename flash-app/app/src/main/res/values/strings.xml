@@ -130,6 +130,15 @@
     <string name="partition_backup_running">Backing up…</string>
     <string name="partition_backup_done">Backup complete</string>
     <string name="partition_backup_failed">Backup failed · Retry</string>
+    <string name="partition_format_esp">Format FAT32</string>
+    <string name="partition_format_running">Formatting…</string>
+    <string name="partition_format_done">Format complete</string>
+    <string name="partition_format_failed">Format failed</string>
+    <string name="partition_format_note">Formatting erases ESP contents (GPT layout preserved); boot files must be rewritten afterwards.</string>
+    <string name="partition_format_done_note">ESP formatted as FAT32; rewrite boot files before it can boot.</string>
+    <string name="partition_format_title">Format ESP as FAT32?</string>
+    <string name="partition_format_message">This erases all ESP contents (including existing boot files); the GPT layout is unchanged. The full disk partition table is backed up first. Continue?</string>
+    <string name="partition_format_confirm">Format</string>
     <string name="partition_backup_pick_title">Choose backup location</string>
     <string name="partition_backup_save_here">Save here</string>
     <string name="partition_backup_will_save">Will save as %1$s</string>
