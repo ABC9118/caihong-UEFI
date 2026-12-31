@@ -74,6 +74,15 @@ NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOf
 #define UPHY_QMP_OFF   0x000E8000u    // QMP USB3/DP SS PHY within PERIPH_SS
 #define UPHY_QSCR_OFF  0x000F8800u    // QSCRATCH within USB (HS_PHY_CTRL @ +0x10, SS @ +0x30)
 
+// iter7 trivial-driver bisect gates: both 0 by default -> DriverEntry only
+// opens the ramdisk log and writes the banner, then returns STATUS_SUCCESS.
+#ifndef CH_USBPHY_ESP_LOG
+#define CH_USBPHY_ESP_LOG 0
+#endif
+#ifndef CH_USBPHY_MAP_MATRIX
+#define CH_USBPHY_MAP_MATRIX 0
+#endif
+
 #define SZ_GCC      0x00200000u
 #define SZ_TCSR     0x00100000u
 #define SZ_PERIPHSS 0x00100000u
@@ -134,6 +143,7 @@ static BOOLEAN g_LogReady = FALSE;
 static WCHAR   g_LogPath[260];
 static BOOLEAN g_LogPathReady = FALSE;
 
+#if CH_USBPHY_ESP_LOG
 static ULONG PhyRdLe32(const UCHAR *p) {
   return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24);
 }
@@ -187,6 +197,7 @@ static VOID PhyRegLoadLogPath(VOID) {
   }
   g_LogPathReady = TRUE;
 }
+#endif // CH_USBPHY_ESP_LOG
 
 static VOID LogOpen(VOID) {
   UNICODE_STRING path;
@@ -240,6 +251,7 @@ static VOID LogLine(PCSTR S) {
   LogStrLen((PCSTR)buf, 4 + n);
 }
 
+#if CH_USBPHY_MAP_MATRIX
 static VOID LogHex(PCSTR Label, ULONG V) {
   static const CHAR H[] = "0123456789ABCDEF";
   CHAR buf[80];
@@ -251,7 +263,9 @@ static VOID LogHex(PCSTR Label, ULONG V) {
   buf[i++] = '\r'; buf[i++] = '\n';
   LogStrLen((PCSTR)buf, i);
 }
+#endif // CH_USBPHY_MAP_MATRIX
 
+#if CH_USBPHY_MAP_MATRIX
 // One mapping attempt with a prebuilt request label; logs the request and the
 // resulting VA, returns the VA (0 = failure).  Legacy routes to the 2-arg
 // MmMapIoSpace (the real export takes two arguments; a third is ignored).
@@ -309,11 +323,13 @@ static VOID MapAll(VOID) {
   g_Usb = va;
   if (va == 0) { (VOID)MapTry("USB diag p=0204 sz=00001000", pa, 0x1000u, UPHY_PROT_TOUCH, FALSE); }
 }
+#endif // CH_USBPHY_MAP_MATRIX
 
 //
 // Read-only probe (always runs): dump the clock/GDSC/PHY state so EL2
 // accessibility and the pre-init baseline are on disk before any write decision.
 //
+#if CH_USBPHY_MAP_MATRIX
 static VOID PhyProbeRead(VOID) {
   ULONG gdsc30, gdsc3, tcsr08, tcsr18, aux, comaux, pipe, hs, ss, pcs;
 
@@ -368,6 +384,7 @@ static VOID PhyProbeRead(VOID) {
   LogLine("EL2 can read the clock/PHY regions; rebuild with USBPHY_WRITE_SEQ=1");
   LogLine("to run the full rm9 init sequence (GDSC-on + BCR + tables + poll).");
 }
+#endif // CH_USBPHY_MAP_MATRIX
 
 #if USBPHY_WRITE_SEQ
 //
@@ -465,11 +482,14 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   (VOID)RegistryPath;
   PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_SEQ=%u)\n", USBPHY_WRITE_SEQ);
 
+#if CH_USBPHY_ESP_LOG
   PhyRegLoadLogPath();
+#endif
   LogOpen();
-  LogLine("caihongusbphy v1.0 iter6 esp-native-log - SM8650 USB PHY bring-up (Path B)");
+  LogLine("caihongusbphy v1.0 iter7 trivial-driver bisect - SM8650 USB PHY bring-up (Path B)");
   LogLine(g_LogPathReady ? "log channel: esp-native (Control\\CaiHongUsbPhyLog)" : "log channel: ramdisk fallback");
 
+#if CH_USBPHY_MAP_MATRIX
   MapAll();
   if (g_Gcc == 0 && g_Tcsr == 0 && g_Periph == 0 && g_Usb == 0) {
     LogLine("FATAL: all four regions failed every map attempt (matrix above)");
@@ -480,6 +500,9 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   LogLine("map summary above; 0x5BAD0000 reads mark unmapped regions");
 
   PhyProbeRead();
+#else
+  LogLine("map matrix + probe compiled OUT (CH_USBPHY_MAP_MATRIX=0)");
+#endif
 
 #if USBPHY_WRITE_SEQ
   PhyWriteSeq();
