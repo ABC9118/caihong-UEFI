@@ -201,7 +201,27 @@ WinPE live 更新阶段暴露 `0xCE`（`caihongtouch.sys` 卸载时仍有挂起�
 
 每轮唯一不可省的是设备侧重启和用户开机。可省掉的是 Dism++ 重新注入、重建
 967 MB WIM、替换 ESP WIM 及对应哈希传输。只有在需要改变 WinPE 本体、
-引导钩子或系统组件时，才重新做完整 WIM。
+ 引导钩子或系统组件时，才重新做完整 WIM。
+
+### 4.4 usbphy 复用触摸链：ESP 侧分发器（2026-12-31）
+
+`caihongusbphy` 不改 WIM，复用已接线的触摸引导链实现"进 PE 即安装"。ESP
+剩余空间仅约 48 MB，放不下第二个 925 MB WIM，因此把 ESP 上原
+`pe-touch-live.ps1` 原样改名保留为 `pe-touch-live-main.ps1`，用 10 行分发器
+（仓库源文件 `scripts/stage3-drivers/usbphy/pe-esp-dispatcher.ps1`）接管原
+文件名。WIM 内的 `caihong-touch-boot.cmd` 照旧执行该文件名，于是每次进 PE
+先跑兄弟目录 `..\usbphy-live\pe-usbphy-live.ps1`（信任证书、清旧包、发现
+`ACPI\QCOM0750` 节点、`drvload` + `pnputil /add-driver /install`、重启节点、
+日志快照回 ESP），再跑原触摸脚本。两个子脚本经调用运算符互相隔离，任一
+`exit` 不影响另一方；usbphy 包缺失时静默跳过。
+
+usbphy 包 8 件套（sys/inf/cat/cer/obj + `install-usbphy.ps1` +
+`pe-usbphy-boot.cmd` + `pe-usbphy-live.ps1`，同一 CI 构建
+run-52786993512）放 `\caihong\usbphy-live\`，设备端与主机端 SHA-256 已核对。
+结果看同目录 `run-usbphy.txt` 与 `driver-log-HHMMSS.txt`。回滚 = 删分发器、
+把 `pe-touch-live-main.ps1` 改回原名。下次重做 WIM 时应补正规独立钩子：
+`pe-usbphy-boot.cmd` 入 `Windows\System32\`，`winpeshl.ini` 在触摸行之后
+加一行 `cmd.exe /c` 调用（该 cmd 已随包放在 ESP 备用）。
 
 ## 5. 部署 WIM 到 ESP
 
