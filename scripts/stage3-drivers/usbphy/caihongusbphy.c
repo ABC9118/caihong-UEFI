@@ -43,6 +43,11 @@
 // so this remains safe if wdm_arm64.h ever grows its own.
 typedef ULONG_PTR UINTN;
 
+// wdm_arm64.h defines MmNonCached (0) but not MmCached; the value is fixed by
+// the DDK (MEMORY_CACHE_PROTECT). Added locally so the shared header stays
+// untouched - same pattern as the UINTN typedef above.
+#define MmCached 1
+
 //
 // rm9 register bases (identical to CaiHongUsbPhy.c / UsbReplayTables.h).
 // GCC/TCSR are the clock domain (EL1-locked, EL2-open); PERIPH_SS holds eUSB2+QMP;
@@ -91,8 +96,13 @@ typedef ULONG_PTR UINTN;
 //
 static UINTN g_Gcc = 0, g_Tcsr = 0, g_Periph = 0, g_Usb = 0;
 
-#define RD(base, off)   ReadReg32((volatile ULONG *)((base) + (off)))
-#define WR(base, off, v) WriteReg32((volatile ULONG *)((base) + (off)), (v))
+// Unmapped-region guards: MapAll can leave a base at 0 (run 3: MmMapIoSpaceEx
+// failed for a range another live instance already held mapped).  Reads
+// return an unmistakable sentinel instead of dereferencing NULL; writes skip
+// silently (the intent LogLine precedes them anyway).  Call sites must pass a
+// plain base (g_X), never g_X + offset, so the == 0 test sees the real base.
+#define RD(base, off)   ((base) == 0 ? 0x5BAD0000u : ReadReg32((volatile ULONG *)((base) + (off))))
+#define WR(base, off, v) do { if ((base) != 0) { WriteReg32((volatile ULONG *)((base) + (off)), (v)); } } while (0)
 
 //
 // Retrievable log: \SystemRoot\caihongusbphy.log (flush per line so a fault /
@@ -124,12 +134,13 @@ static VOID LogOpen(VOID) {
   PHYLOG("log open %08X\n", st);
 }
 
-static VOID LogStr(PCSTR S) {
+// Explicit-length write: LogLine/LogHex build stack buffers WITHOUT a NUL
+// terminator, so the old strlen scan wrote unpredictable stack garbage after
+// every line (run 3's 116-byte log: stray 0xF6/0x29 bytes between messages).
+static VOID LogStrLen(PCSTR S, ULONG Len) {
   IO_STATUS_BLOCK iosb;
-  ULONG len = 0;
-  if (!g_LogReady || g_Log == NULL) { return; }
-  while (S[len] != '\0') { len++; }
-  (VOID)ZwWriteFile(g_Log, NULL, NULL, NULL, &iosb, (PVOID)S, len, NULL, NULL);
+  if (!g_LogReady || g_Log == NULL || Len == 0) { return; }
+  (VOID)ZwWriteFile(g_Log, NULL, NULL, NULL, &iosb, (PVOID)S, Len, NULL, NULL);
 }
 
 static VOID LogLine(PCSTR S) {
@@ -139,7 +150,7 @@ static VOID LogLine(PCSTR S) {
   buf[0] = '\r'; buf[1] = '\n';
   for (i = 0; i < n; i++) { buf[2 + i] = S[i]; }
   buf[2 + n] = '\r'; buf[3 + n] = '\n';
-  LogStr((PCSTR)buf);
+  LogStrLen((PCSTR)buf, 4 + n);
 }
 
 static VOID LogHex(PCSTR Label, ULONG V) {
@@ -151,19 +162,36 @@ static VOID LogHex(PCSTR Label, ULONG V) {
   buf[i++] = '='; buf[i++] = '0'; buf[i++] = 'x';
   for (n = 0; n < 8; n++) { buf[i++] = H[(V >> ((7 - n) * 4)) & 0xF]; }
   buf[i++] = '\r'; buf[i++] = '\n';
-  LogStr((PCSTR)buf);
+  LogStrLen((PCSTR)buf, i);
 }
 
 static VOID MapAll(VOID) {
   PHYSICAL_ADDRESS pa;
+  UINTN va;
+  // Per region: NonCached first (correct for register polling).  Run 3 showed
+  // MmMapIoSpaceEx can fail for a range another live instance already holds
+  // mapped, so every result is logged and a Cached retry follows - one-shot
+  // diagnostic reads tolerate cached mapping; the write phase will not.
   pa.QuadPart = (LONGLONG)UPHY_GCC;
-  g_Gcc = (UINTN)MmMapIoSpaceEx(pa, SZ_GCC, MmNonCached);
+  va = (UINTN)MmMapIoSpaceEx(pa, SZ_GCC, MmNonCached);
+  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_GCC, MmCached); LogLine("GCC: NonCached FAILED, Cached retry"); }
+  g_Gcc = va;
+  LogHex("GCC map VA   PA=00100000 SZ=00200000", (ULONG)va);
   pa.QuadPart = (LONGLONG)UPHY_TCSR;
-  g_Tcsr = (UINTN)MmMapIoSpaceEx(pa, SZ_TCSR, MmNonCached);
+  va = (UINTN)MmMapIoSpaceEx(pa, SZ_TCSR, MmNonCached);
+  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_TCSR, MmCached); LogLine("TCSR: NonCached FAILED, Cached retry"); }
+  g_Tcsr = va;
+  LogHex("TCSR map VA  PA=01F00000 SZ=00100000", (ULONG)va);
   pa.QuadPart = (LONGLONG)UPHY_PERIPHSS;
-  g_Periph = (UINTN)MmMapIoSpaceEx(pa, SZ_PERIPHSS, MmNonCached);
+  va = (UINTN)MmMapIoSpaceEx(pa, SZ_PERIPHSS, MmNonCached);
+  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_PERIPHSS, MmCached); LogLine("PERIPHSS: NonCached FAILED, Cached retry"); }
+  g_Periph = va;
+  LogHex("PERIPH map VA PA=08800000 SZ=00100000", (ULONG)va);
   pa.QuadPart = (LONGLONG)UPHY_USB;
-  g_Usb = (UINTN)MmMapIoSpaceEx(pa, SZ_USB, MmNonCached);
+  va = (UINTN)MmMapIoSpaceEx(pa, SZ_USB, MmNonCached);
+  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_USB, MmCached); LogLine("USB: NonCached FAILED, Cached retry"); }
+  g_Usb = va;
+  LogHex("USB map VA   PA=0A600000 SZ=00200000", (ULONG)va);
 }
 
 //
@@ -210,7 +238,7 @@ static VOID PhyProbeRead(VOID) {
   ss  = RD(g_Usb, UPHY_QSCR_OFF + 0x30);
   LogHex("QSCRATCH SS_PHY_CTRL", ss);
   LogLine("rd QMP+0x1C14 (PCS_STATUS, rm9 poll point)");
-  pcs = RD(g_Periph + UPHY_QMP_OFF, 0x1C14);
+  pcs = RD(g_Periph, UPHY_QMP_OFF + 0x1C14);
   LogHex("QMP PCS_STATUS @+0x1C14", pcs);
   PHYLOG("QSCRATCH HS=%08X SS=%08X PCS=%08X\n", hs, ss, pcs);
 
@@ -271,7 +299,7 @@ static VOID PhyWriteSeq(VOID) {
   WR(g_Gcc, 0x12000, 0u);
   LogLine("eUSB2 table replay (28)");
   for (i = 0; i < sizeof(mUrEusb2Replay) / sizeof(mUrEusb2Replay[0]); i++) {
-    WR(g_Periph + UPHY_EUSB2_OFF, mUrEusb2Replay[i][0], mUrEusb2Replay[i][1]);
+    WR(g_Periph, UPHY_EUSB2_OFF + mUrEusb2Replay[i][0], mUrEusb2Replay[i][1]);
   }
   KeStallExecutionProcessor(400);
   LogLine("eUSB2 table done");
@@ -290,11 +318,11 @@ static VOID PhyWriteSeq(VOID) {
   // QMP SS PHY init table + PCS ready poll (bit0 clears)
   LogLine("QMP table replay (176)");
   for (i = 0; i < sizeof(mUrQmpReplay) / sizeof(mUrQmpReplay[0]); i++) {
-    WR(g_Periph + UPHY_QMP_OFF, mUrQmpReplay[i][0], mUrQmpReplay[i][1]);
+    WR(g_Periph, UPHY_QMP_OFF + mUrQmpReplay[i][0], mUrQmpReplay[i][1]);
   }
   st = 0xFFFFFFFFu;
   for (t = 0; t < 100; t++) {
-    st = RD(g_Periph + UPHY_QMP_OFF, 0x1C14);
+    st = RD(g_Periph, UPHY_QMP_OFF + 0x1C14);
     if ((st & 1u) == 0) { break; }
     KeStallExecutionProcessor(10000);
   }
@@ -325,13 +353,13 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   LogLine("caihongusbphy v1.0 - SM8650 USB PHY bring-up (Path B)");
 
   MapAll();
-  if (g_Gcc == 0 || g_Tcsr == 0 || g_Periph == 0 || g_Usb == 0) {
-    LogLine("FATAL: MmMapIoSpace failed for one or more regions");
-    PHYLOG("map fail gcc=%p tcsr=%p periph=%p usb=%p\n",
-           (PVOID)g_Gcc, (PVOID)g_Tcsr, (PVOID)g_Periph, (PVOID)g_Usb);
+  if (g_Gcc == 0 && g_Tcsr == 0 && g_Periph == 0 && g_Usb == 0) {
+    LogLine("FATAL: all four MmMapIoSpaceEx attempts failed (NC and Cached)");
+    if (g_LogReady && g_Log != NULL) { (VOID)ZwClose(g_Log); g_LogReady = FALSE; }
+    PHYLOG("map fail: all four regions\n");
     return STATUS_UNSUCCESSFUL;
   }
-  LogLine("MmMapIoSpace OK: gcc/tcsr/periphss/usb mapped (MmNonCached)");
+  LogLine("map summary above; 0x5BAD0000 reads mark unmapped regions");
 
   PhyProbeRead();
 

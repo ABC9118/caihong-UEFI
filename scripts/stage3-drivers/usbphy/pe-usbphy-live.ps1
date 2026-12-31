@@ -1,10 +1,11 @@
 # pe-usbphy-live.ps1 - run from the ESP by the WinPE boot stub (pe-usbphy-boot.cmd).
 #
-# Mirror of pe-touch-live.ps1 for caihongusbphy: each boot installs the small
-# package in this directory, restarts the borrowed QCOM0750 PnP node (so the
-# freshly imported driver runs DriverEntry in the current PE session), and
-# snapshots the driver log back to the same FAT directory.  Only the ~10 KB
-# package changes between iterations - no 967 MB WIM rebuild.
+# Mirror of pe-touch-live.ps1 for caihongusbphy: each boot loads the small
+# package once via drvload (single instance - run 3 showed the PnP restart
+# choreography spawns a conflicting second instance that truncates the log
+# and fails its mappings), then snapshots the driver log back to the same FAT
+# directory.  Only the ~10 KB package changes between iterations - no 967 MB
+# WIM rebuild.
 #
 # NOTE: caihongusbphy logs to \SystemRoot\caihongusbphy.log (PE ramdisk).  The
 # read-only probe is low-bugcheck-risk, so the ramdisk log is snapshotted to the
@@ -126,35 +127,27 @@ Start-Sleep -Milliseconds 500
 # Snapshot setupapi before install (crash evidence).
 if (Test-Path -LiteralPath $SetupApiLog) { try { Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi-pre-install.log') -Force } catch {} }
 
-# Install the package.
-Add-Log 'stage: install package'
+# Install the package - staging only, single instance.  Run 3 proved the
+# multi-instance choreography is harmful: a PnP-started second instance
+# truncates the log (FILE_OVERWRITE_IF) and its MmMapIoSpaceEx mappings
+# conflict with the first instance's live mappings, so the captured log was
+# the second instance's 116-byte FATAL stub while the first instance's full
+# probe log had been overwritten.  PnP binding was already validated in runs
+# 1-3 (the node reports 0x25 CM_PROB_FAILED_DRIVER_ENTRY - expected without
+# AddDevice); drvload is the execution path and stays the only one.
+Add-Log 'stage: install package (staging only, single instance)'
 Report-Capture 'drvload' (Invoke-Capture 'drvload.exe' ('"{0}"' -f $Inf) 30000)
-Report-Capture 'pnputil add-driver' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}" /install' -f $Inf) 45000)
-Start-Sleep -Seconds 2
-
-# Restart the borrowed node so the fresh driver runs DriverEntry now.
-if ($InstanceId) {
-    Add-Log ("stage: restart {0}" -f $InstanceId)
-    $dis = Invoke-Capture 'pnputil.exe' ('/disable-device /instanceid "{0}"' -f $InstanceId) 30000
-    Report-Capture 'pnputil disable-device' $dis
-    Start-Sleep -Milliseconds 800
-    $en = Invoke-Capture 'pnputil.exe' ('/enable-device /instanceid "{0}"' -f $InstanceId) 30000
-    Report-Capture 'pnputil enable-device' $en
-    if ($en.ExitCode -ne 0) { Report-Capture 'pnputil restart-device fallback' (Invoke-Capture 'pnputil.exe' ('/restart-device "{0}"' -f $InstanceId) 30000) }
-} else {
-    Add-Log 'QCOM0750 instance not found; relying on /install to bind+load (no restart)'
-}
-Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
+Report-Capture 'pnputil add-driver (no /install)' (Invoke-Capture 'pnputil.exe' ('/add-driver "{0}"' -f $Inf) 45000)
 Start-Sleep -Seconds 3
 
-# Run 2 (2026-12-31) proved the drvload instance outlives every SCM/PnP stop
-# (sc stop -> 1052, sc query STOPPED/1077, yet the log handle stayed open),
-# so retrieval must tolerate a live holder: sc stop first for PnP-side
-# instances, then a method chain - Copy-Item (file free), cmd type (full-
+# The borrowed node's instance id stays logged above for the record; the
+# disable/enable/scan restart choreography is removed (see the run 3 note).
+
+# The single drvload instance stays resident and SCM-invisible (run 2: sc
+# stop -> 1052, sc query STOPPED/1077 while the log handle stayed open), so
+# retrieval uses a method chain: Copy-Item (file free), cmd type (full-
 # sharing opener, works against the ShareAccess build), .NET Open with
 # FileShare.ReadWrite (last resort).
-Report-Capture 'sc stop before snapshot' (Invoke-Capture 'sc.exe' 'stop caihongusbphy' 20000)
-Start-Sleep -Seconds 2
 # Snapshot the driver log + setupapi back to the ESP (FAT survives the session).
 if (Test-Path -LiteralPath $DriverLog) {
     $Snap = Join-Path $Root ('driver-log-' + (Get-Date -Format 'HHmmss') + '.txt')
