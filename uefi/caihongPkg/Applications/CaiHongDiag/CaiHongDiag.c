@@ -76,6 +76,17 @@
 
 #define DIAG_VERSION  "3.6-stage3-iter3.55-rpmhprobe"
 
+// CH_USB_WRITE_PROBES_ENABLE gates the [6w]/[6x]/[6y] USB write probes
+// (write-adjudication no-op writes, U1 data-path-only PHY replay, Path A RPMH
+// no-op writes). Default 0 = read-only ground-truth probes only. The U1 PHY
+// replay ([6x]) writes QMP/eUSB2/QSCRATCH data-path registers but skips the
+// GCC/TCSR clock steps (TrustZone-locked), so the writes do not latch
+// (VERDICT: PCS-SILENT, ~110/176 QMP writes DROPPED) and the USB subsystem is
+// left half-initialized -- prime suspect for the pre-shell
+// WHEA_UNCORRECTABLE_ERROR (0x124) crashes on PE boots. Set to 1 ONLY for
+// deliberate USB PHY bring-up test FDs (fastboot boot, RAM-only, never flash).
+#define CH_USB_WRITE_PROBES_ENABLE  0
+
 //
 // Path A RPMH 探针（iter3.55）：AArch64 CurrentEL 读出（CurrentEl.S，
 // MRS CurrentEL）。返回原始寄存器值；[3:2]=当前 EL（0b01=EL1 raw 0x4，
@@ -1864,6 +1875,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   //   no-op 写=把刚读到的原值写回：零状态改变，但触发 TrustZone 写检查。
   //   不异常=写路径放行（可写）；异常=锁死（同 iter3.47）。每测先上屏再写，
   //   卡死时最后一行即被锁寄存器（用户拍照）。GCC/TCSR 已证实锁死，不测。
+#if CH_USB_WRITE_PROBES_ENABLE
   Banner("USB WRITE ADJUDICATION (no-op write tests)");
   Line(L"[6w] WRITE ADJUDICATION (no-op: write orig back; fault=TZ-locked)\n");
   LogAscii("[6w] WRITE ADJUDICATION\n");
@@ -2285,6 +2297,10 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   }
 
   // ---------- 7. 外设段 ----------
+#else
+  Line(L"[6w]/[6x]/[6y] USB write probes SKIPPED (CH_USB_WRITE_PROBES_ENABLE=0); read-only only.\n");
+  LogAscii("[6w]/[6x]/[6y] USB write probes SKIPPED (write probes disabled)\n");
+#endif
   Banner("PERIPHERAL REGISTER WINDOWS");
   Line(L"[7] PERIPHERAL REGISTER DUMPS (deferred iter3.6 - pending live decode verify)\n");
   LogAscii("[7] PERIPHERAL REGISTER DUMPS\n");
@@ -2317,7 +2333,19 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
   Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB flush)\n");
   Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
+#if CH_USB_WRITE_PROBES_ENABLE
   Line(L"  [6w]/[6x]/[6y] wrote regs (adjudication+replay+RPMH-probe no-op); RAM-only.\n");
+#else
+  Line(L"  [6w]/[6x]/[6y] write probes DISABLED (CH_USB_WRITE_PROBES_ENABLE=0); read-only ground truth only.\n");
+#endif
+
+  // Keep the write-probe tables referenced in both guard states: with
+  // CH_USB_WRITE_PROBES_ENABLE=0 their only users ([6w]/[6x]/[6y]) compile
+  // out above, and these casts suppress -Wunused-const-variable warnings.
+  (VOID)&mUsbWriteTests;
+  (VOID)&mUrEusb2Replay;
+  (VOID)&mUrQmpReplay;
+  (VOID)&mYProbeTargets;
 
   if (mLogCursor != NULL) {
     LogAscii("END\n");
