@@ -291,12 +291,14 @@ Rd32 (IN UINTN Addr)
   return *(volatile UINT32 *)Addr;
 }
 
+#if CH_USB_WRITE_PROBES_ENABLE
 STATIC
 VOID
 Wr32 (IN UINTN Addr, IN UINT32 Value)
 {
   *(volatile UINT32 *)Addr = Value;
 }
+#endif
 
 //
 // U1/U2 写裁决探针目标表（no-op 写：把刚读到的原值写回）。
@@ -400,6 +402,7 @@ LogHex64 (IN UINT64 Value)
 //
 // 32 位十六进制、不带换行（[6x] 回放逐写日志行拼接用；LogHex32 自带换行）。
 //
+#if CH_USB_WRITE_PROBES_ENABLE
 STATIC
 VOID
 LogHex32N (IN UINT32 Value)
@@ -414,6 +417,7 @@ LogHex32N (IN UINT32 Value)
   }
   LogWrite(Buf, 10);
 }
+#endif
 
 //
 // 屏幕分页：每 34 行停 1.6 秒（自动轮播，无需输入）。
