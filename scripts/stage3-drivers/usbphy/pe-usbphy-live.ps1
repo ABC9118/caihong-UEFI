@@ -124,6 +124,20 @@ $OldSys = Join-Path $env:SystemRoot 'System32\drivers\caihongusbphy.sys'
 if (Test-Path -LiteralPath $OldSys) { Remove-Item -LiteralPath $OldSys -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 500
 
+# ESP-native log channel (touch-proven): point the driver's LogPath at this ESP
+# directory BEFORE drvload so its per-line-flushed log lands on the FAT volume
+# and survives a bugcheck mid-probe (runs 5/6 crashed WHEA_UNCORRECTABLE_ERROR
+# with zero ESP traces under ramdisk-only logging).  Control key instead of the
+# service key: drvload rewrites service keys, package staging never touches
+# Control keys.
+$EspLog = Join-Path $Root 'driver-live-usbphy.txt'
+if (Test-Path -LiteralPath $EspLog) {
+    try { Move-Item -LiteralPath $EspLog (Join-Path $Root ('driver-log-' + (Get-Date -Format 'HHmmss') + '.txt')) -Force; Add-Log 'archived previous ESP-native driver log' }
+    catch { Add-Log ("archive previous ESP log failed: " + $_.Exception.Message) }
+}
+$NtLogPath = '\??\' + $Root.TrimEnd('\') + '\driver-live-usbphy.txt'
+Report-Capture 'reg LogPath' (Invoke-Capture 'reg.exe' ('add "HKLM\SYSTEM\CurrentControlSet\Control\CaiHongUsbPhyLog" /v LogPath /t REG_SZ /d "{0}" /f' -f $NtLogPath))
+
 # Snapshot setupapi before install (crash evidence).
 if (Test-Path -LiteralPath $SetupApiLog) { try { Copy-Item -LiteralPath $SetupApiLog (Join-Path $Root 'setupapi-pre-install.log') -Force } catch {} }
 

@@ -125,12 +125,61 @@ static UINTN g_Gcc = 0, g_Tcsr = 0, g_Periph = 0, g_Usb = 0;
 static HANDLE  g_Log = NULL;
 static BOOLEAN g_LogReady = FALSE;
 
+// ESP-native log channel (touch-proven): the live harness writes LogPath into
+// HKLM\...\Control\CaiHongUsbPhyLog before drvload (a Control key, which
+// package staging never rewrites - unlike service keys), so the per-line
+// flushed log lands on the ESP FAT volume and survives a bugcheck mid-probe.
+// Runs 5/6 crashed with WHEA_UNCORRECTABLE_ERROR and left zero ESP traces;
+// with ramdisk-only logging a crash takes the evidence with it.
+static WCHAR   g_LogPath[260];
+static BOOLEAN g_LogPathReady = FALSE;
+
+static ULONG PhyRdLe32(const UCHAR *p) {
+  return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24);
+}
+
+// Mirror of the touch driver's TouchRegLoadLogPath (same validation rules),
+// reading the harness-written Control key instead of the service key.
+static VOID PhyRegLoadLogPath(VOID) {
+  UNICODE_STRING keyPath, valueName;
+  OBJECT_ATTRIBUTES oa;
+  HANDLE hk = NULL;
+  union { ULONG Align; UCHAR Bytes[640]; } q;
+  ULONG got = 0;
+  ULONG type, bytes, wchars;
+  NTSTATUS qs;
+
+  RtlInitUnicodeString(&valueName, L"LogPath");
+  RtlInitUnicodeString(&keyPath, L"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\CaiHongUsbPhyLog");
+  InitObjAttr(&oa, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE);
+  if (!NT_SUCCESS(ZwOpenKey(&hk, KEY_READ, &oa)) || hk == NULL) { return; }
+
+  memset(&q, 0, sizeof(q));
+  got = 0;
+  qs = ZwQueryValueKey(hk, &valueName, 2u /* KeyValuePartialInformation */,
+                       &q, sizeof(q.Bytes), &got);
+  ZwClose(hk);
+  if (!NT_SUCCESS(qs) || got < 12u) { return; }
+
+  type = PhyRdLe32(q.Bytes + 4u);
+  bytes = PhyRdLe32(q.Bytes + 8u);
+  wchars = bytes / 2u;
+  if (type != 1u /* REG_SZ */ || bytes < 4u || (bytes & 1u) != 0u ||
+      got < 12u + bytes || wchars > sizeof(g_LogPath) / sizeof(g_LogPath[0])) { return; }
+  memcpy(g_LogPath, q.Bytes + 12u, bytes);
+  if (g_LogPath[wchars - 1u] != 0u) {
+    memset(g_LogPath, 0, sizeof(g_LogPath));
+    return;
+  }
+  g_LogPathReady = TRUE;
+}
+
 static VOID LogOpen(VOID) {
   UNICODE_STRING path;
   OBJECT_ATTRIBUTES oa;
   IO_STATUS_BLOCK iosb;
   NTSTATUS st;
-  RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongusbphy.log");
+  RtlInitUnicodeString(&path, g_LogPathReady ? g_LogPath : L"\\SystemRoot\\caihongusbphy.log");
   InitObjAttr(&oa, &path, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE);
   /* Share with readers: the live harness snapshots this log while the driver
      may still be loaded (run 2026-12-31 lost the log to the exclusive
@@ -143,6 +192,17 @@ static VOID LogOpen(VOID) {
                     FILE_SHARE_READ,
                     FILE_OVERWRITE_IF,
                     FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+  if (!NT_SUCCESS(st) && g_LogPathReady) {
+    // ESP-native open failed (volume missing / not writable this boot?):
+    // fall back to the ramdisk log so retrieval still works after a clean
+    // reboot; the DriverEntry channel line says which one is live.
+    PHYLOG("esp log open %08X; falling back to ramdisk\n", st);
+    RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongusbphy.log");
+    InitObjAttr(&oa, &path, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE);
+    st = ZwCreateFile(&g_Log, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL,
+                      FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF,
+                      FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
+  }
   g_LogReady = NT_SUCCESS(st);
   PHYLOG("log open %08X\n", st);
 }
@@ -391,8 +451,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   (VOID)RegistryPath;
   PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_SEQ=%u)\n", USBPHY_WRITE_SEQ);
 
+  PhyRegLoadLogPath();
   LogOpen();
-  LogLine("caihongusbphy v1.0 iter5 map-matrix - SM8650 USB PHY bring-up (Path B)");
+  LogLine("caihongusbphy v1.0 iter6 esp-native-log - SM8650 USB PHY bring-up (Path B)");
+  LogLine(g_LogPathReady ? "log channel: esp-native (Control\\CaiHongUsbPhyLog)" : "log channel: ramdisk fallback");
 
   MapAll();
   if (g_Gcc == 0 && g_Tcsr == 0 && g_Periph == 0 && g_Usb == 0) {
