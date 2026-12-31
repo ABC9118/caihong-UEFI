@@ -1,0 +1,64 @@
+name: build-woa-wifi
+
+# Builds the vendored WCN7850 Wi-Fi PCIe0 UEFI loader + SSDT for OPD2404.
+# GPU kernel driver patches (vendor/woa-opd2404/patches/gpu) need Windows + WDK
+# against deinthoedoka/TB710FU-WOA and are out of CI scope; see vendor README.
+
+on:
+  workflow_dispatch:
+    inputs:
+      opt_level:
+        description: 'clang optimization level'
+        type: choice
+        default: '0'
+        options: ['0', '2']
+  push:
+    branches: [codex/woa-driver-test]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-woa-wifi
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain (clang / lld-link / iasl)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld acpica-tools
+          clang --version | head -n1
+          command -v lld-link || { echo 'lld-link missing'; exit 1; }
+
+      - name: Build WCN7850.aml (SSDT)
+        working-directory: vendor/woa-opd2404/tools/wcn7850_pcie_loader
+        run: |
+          iasl -p WCN7850 wcn_ssdt.asl
+          test -s WCN7850.aml
+          ls -l WCN7850.aml
+
+      - name: Build PcieWifiLoader.efi
+        working-directory: vendor/woa-opd2404/tools/wcn7850_pcie_loader
+        env:
+          OPT: ${{ github.event.inputs.opt_level || '0' }}
+        run: |
+          clang --target=aarch64-pc-windows-msvc -O"$OPT" -ffreestanding -fno-builtin \
+                -fno-stack-protector -fshort-wchar -mno-outline-atomics \
+                -c pcie_wifi_loader.c -o pcie_wifi_loader.obj
+          lld-link /NOLOGO /NODEFAULTLIB /ENTRY:efi_main /SUBSYSTEM:EFI_APPLICATION \
+                   /MACHINE:ARM64 /OUT:PcieWifiLoader.efi pcie_wifi_loader.obj
+          ls -l PcieWifiLoader.efi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: woa-wifi-opd2404
+          path: |
+            vendor/woa-opd2404/tools/wcn7850_pcie_loader/PcieWifiLoader.efi
+            vendor/woa-opd2404/tools/wcn7850_pcie_loader/WCN7850.aml
