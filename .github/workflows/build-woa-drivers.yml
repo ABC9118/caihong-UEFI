@@ -66,6 +66,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path C:\build | Out-Null
           Set-Location C:\build
+          # pwsh 7 syncs child-process CWD to the PS location, but in-process
+          # .NET APIs ([IO.File]::...) keep the runner cwd; sync them explicitly.
+          [Environment]::CurrentDirectory = (Get-Location).Path
           $src = 'C:\tb710fu\drivers\tb710wcn'
           $def = 'C:\tb710fu\drivers\wdk-defs\ntoskrnl.def'
           llvm-dlltool -m arm64 -d $def -l ntoskrnl.lib
@@ -206,6 +209,7 @@ jobs:
             }
           }
           Set-Location C:\build
+          [Environment]::CurrentDirectory = (Get-Location).Path
           $cflags = @(
             '--target=aarch64-pc-windows-msvc', '-fms-extensions', '-fms-compatibility',
             '-fms-compatibility-version=19.38',
