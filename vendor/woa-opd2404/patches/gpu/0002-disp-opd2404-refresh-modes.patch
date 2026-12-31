@@ -1,0 +1,134 @@
+From 9612d09062835f5c8abff72539079233e5588af2 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:45:38 +0800
+Subject: [PATCH 2/2] disp: switch OPD2404 to 7-tier DFPS table and 2-packet
+ DCS select
+
+Replace TB710FU's 5-tier refresh table (htotal 589/491/785, vtotal 2260/4520/9040) with OPD2404's 7 tiers from the stock FDT (htotal 738/615, vtotal 2356..9424) and update the b2/b3 rate-select values. The rate-select DCS is now the stock 2-packet (b2 xx / b3 yy) sequence; switching between tiers that share the same b2/b3 program (120/60/30 and 90/50/48) stays VFP-only.
+---
+ drivers/tb710gpu/src/disp.c | 60 +++++++++++++++++++------------------
+ 1 file changed, 31 insertions(+), 29 deletions(-)
+
+diff --git a/drivers/tb710gpu/src/disp.c b/drivers/tb710gpu/src/disp.c
+index be4df28..785851d 100644
+--- a/drivers/tb710gpu/src/disp.c
++++ b/drivers/tb710gpu/src/disp.c
+@@ -86,15 +86,18 @@ typedef struct _TB710_REFRESH_MODE {
+     UCHAR DcsB3;
+ } TB710_REFRESH_MODE;
+ 
+-/* Lenovo TB710FU Novatek NT36532 stock DFPS modes (constant 1.198026 GHz DSI bitclk, pclk=159.7368 MHz):
+- *   120/60/30 Hz share htotal=589 and panel b2=0x91/b3=0x40 (VFP-only switching, no DCS needed);
+- *   144 Hz (htotal=491, b2=0x80/b3=0x00) and 90 Hz (htotal=785, b2=0x80/b3=0x80) use HFP + LP DCS. */
++/* OnePlus OPD2404 CSOT NT36532 stock DFPS modes (constant 1.2548768 GHz DSI bitclk, DSC 1500x2120 dual-DSI):
++ *   htotal/vtotal from the live stock FDT qcom,dsi-dfps-{h,v}* lists (htotal*vtotal*hz = 208,647,360):
++ *   120/60/30 Hz share b2=0x91/b3=0x40 (VFP-only switching, no DCS needed);
++ *   144 Hz (htotal=615, b2=0x00/b3=0x00) and 90/50/48 Hz (b2=0x00/b3=0x80) use the 2-packet LP DCS select. */
+ static const TB710_REFRESH_MODE kTb710RefreshModes[] = {
+-    { 120u, 589u, 2260u, 0x91u, 0x40u },
+-    { 144u, 491u, 2260u, 0x80u, 0x00u },
+-    {  90u, 785u, 2260u, 0x80u, 0x80u },
+-    {  60u, 589u, 4520u, 0x91u, 0x40u },
+-    {  30u, 589u, 9040u, 0x91u, 0x40u },
++    { 120u, 738u, 2356u, 0x91u, 0x40u },
++    { 144u, 615u, 2356u, 0x00u, 0x00u },
++    {  90u, 738u, 3141u, 0x00u, 0x80u },
++    {  60u, 738u, 4712u, 0x91u, 0x40u },
++    {  50u, 738u, 5654u, 0x00u, 0x80u },
++    {  48u, 738u, 5890u, 0x00u, 0x80u },
++    {  30u, 738u, 9424u, 0x91u, 0x40u },
+ };
+ #define TB710_REFRESH_MODE_COUNT ((ULONG)RTL_NUMBER_OF(kTb710RefreshModes))
+ 
+@@ -4124,15 +4127,15 @@ static VOID DispDsiStageBondedCmd(volatile UCHAR *Dsi, ULONG DmaPa, ULONG Len, U
+ }
+ 
+ /*
+- * Send stock NT36532 4-command batched LP DCS rate sequence (ff 10 / fb 01 / b2 xx / b3 yy)
+- * over bonded dual-DSI DMA during video mode VFP (matches stock msm_drm.ko + dsi_manager.c):
+- *   - Schedule at line 2235 (vbp+vpw+vactive+1 = line 1 of VFP for all 5 modes)
++ * Send stock NT36532 LP DCS rate-select sequence (b2 xx / b3 yy) over bonded dual-DSI DMA
++ * during video mode VFP (matches OPD2404 stock DT qcom,mdss-dsi-fps-switch-<hz>-command):
++ *   - Schedule at line 2331 (vbp+vpw+vactive+1 = line 1 of VFP for all 7 modes)
+  *   - Stage DSI0 (master) + DSI1 (slave), trigger slave DSI1 FIRST then master DSI0
+  */
+ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+ {
+-    static const UCHAR kCmdRegs[4] = { 0xFFu, 0xFBu, 0xB2u, 0xB3u };
+-    UCHAR cmdVals[4] = { 0x10u, 0x01u, B2, B3 };
++    static const UCHAR kCmdRegs[2] = { 0xB2u, 0xB3u };
++    UCHAR cmdVals[2] = { B2, B3 };
+     const ULONG schedLine = TB710_DSI_DMA_SCHED_LINE;
+     ULONG waitMs = 0u, intr0 = 0u, intr1 = 0u, st0 = 0u, st1 = 0u;
+     ULONG origDma0, origDma1, origCtrl1_0, origCtrl1_1;
+@@ -4163,13 +4166,13 @@ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+         }
+     }
+ 
+-    /* Pack 4x 2-byte DCS Long Write (0x39) in MSM embedded DMA format (8B each = 32B total) */
+-    for (ULONG i = 0u; i < 4u; i++) {
++    /* Pack 2x 2-byte DCS Long Write (0x39) in MSM embedded DMA format (8B each = 16B total) */
++    for (ULONG i = 0u; i < 2u; i++) {
+         PUCHAR p = g_DsiCmdVa + i * 8u;
+         p[0] = 0x02u;                            /* WC LSB = 2 */
+         p[1] = 0x00u;                            /* WC MSB = 0 */
+         p[2] = 0x39u;                            /* MIPI_DSI_DCS_LONG_WRITE, VC=0 */
+-        p[3] = (i == 3u) ? 0xC0u : 0x40u;        /* BIT(6)=LONG, BIT(7)=LAST on final cmd */
++        p[3] = (i == 1u) ? 0xC0u : 0x40u;        /* BIT(6)=LONG, BIT(7)=LAST on final cmd */
+         p[4] = kCmdRegs[i];
+         p[5] = cmdVals[i];
+         p[6] = 0xFFu;
+@@ -4178,7 +4181,7 @@ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+     KeMemoryBarrier();
+     __dsb(_ARM64_BARRIER_SY);
+ 
+-    /* Wait for active display window [250..1950) so schedLine=2235 is ahead in this frame.
++    /* Wait for active display window [250..1950) so schedLine=2331 is ahead in this frame.
+      * Use short stalls rather than KeDelayExecutionThread so 15.6ms OS tick cannot overshoot a 5.6ms 144Hz window. */
+     for (ULONG w = 0u; w < 150u; w++) {
+         ULONG ln = MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_LINE_COUNT_REG);
+@@ -4193,8 +4196,8 @@ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+     origCtrl1_0 = MmioR32(g_Dsi0Va, DSI_REG_CMD_DMA_CTRL1);
+     origCtrl1_1 = MmioR32(g_Dsi1Va, DSI_REG_CMD_DMA_CTRL1);
+ 
+-    DispDsiStageBondedCmd(g_Dsi0Va, (ULONG)g_DsiCmdPa, 32u, schedLine, TRUE);
+-    DispDsiStageBondedCmd(g_Dsi1Va, (ULONG)g_DsiCmdPa, 32u, schedLine, FALSE);
++    DispDsiStageBondedCmd(g_Dsi0Va, (ULONG)g_DsiCmdPa, 16u, schedLine, TRUE);
++    DispDsiStageBondedCmd(g_Dsi1Va, (ULONG)g_DsiCmdPa, 16u, schedLine, FALSE);
+ 
+     /* Stock bonded trigger order: arm slave DSI1 FIRST, then kickoff master DSI0 */
+     __dsb(_ARM64_BARRIER_SY);
+@@ -4778,15 +4781,10 @@ static VOID DispHwPanelWake(VOID)
+     KeReleaseMutex(&g_ScanLock, FALSE);
+ }
+ 
+-static BOOLEAN Tb710IsVfpFamily(UINT Hz)
+-{
+-    return (Hz == 120u || Hz == 60u || Hz == 30u) ? TRUE : FALSE;
+-}
+-
+ /*
+- * Seamless hardware DFPS refresh switching for Lenovo Xiaoxin Pad Pro GT (TB710FU / NT36532).
+- * Matches stock SM8650 msm_drm.ko (constant 1.198026 GHz bitclk across 144/120/90/60/30 Hz):
+- *   1) If entering/leaving 144Hz or 90Hz, send 4-cmd LP DCS batch (ff 10/fb 01/b2 xx/b3 yy) via bonded DSI DMA
++ * Seamless hardware DFPS refresh switching for OnePlus Pad Pro (OPD2404 / NT36532).
++ * Matches stock SM8650 msm_drm.ko (constant 1.2548768 GHz bitclk across 144/120/90/60/50/48/30 Hz):
++ *   1) If the b2/b3 rate-select program changes, send the 2-packet LP DCS (b2 xx / b3 yy) via bonded DSI DMA
+  *   2) Arm DSI0/1 TIMING_DB_MODE (0x1E8=1), write DSI_TOTAL (0x02C), arm DSI_TIMING_FLUSH (0x1E4=1)
+  *   3) Update INTF_1/2 HSYNC_CTL, VSYNC_PERIOD/PW, DISP_V_START/END, PROG_FETCH_START + CTL_INTF_FLUSH + CTL_FLUSH
+  *   4) Wait for next VSync frame boundary (+ fetch margin), then clear DSI_TIMING_DB_MODE (0x1E8=0)
+@@ -4836,8 +4834,12 @@ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+         }
+     }
+ 
+-    if (!(Tb710IsVfpFamily(prevHz) && Tb710IsVfpFamily(Hz))) {
+-        if (!DispDsiSendFpsDcs(prevHz, mode->DcsB2, mode->DcsB3)) {
++    {
++        const TB710_REFRESH_MODE *prevMode = Tb710LookupRefreshMode(prevHz);
++        BOOLEAN needDcs = (prevMode == NULL) ||
++                          prevMode->DcsB2 != mode->DcsB2 ||
++                          prevMode->DcsB3 != mode->DcsB3;
++        if (needDcs && !DispDsiSendFpsDcs(prevHz, mode->DcsB2, mode->DcsB3)) {
+             LogPrint("disp: HW DFPS switch -> %uHz ABORTED (DSI DCS TX failed; keeping %uHz timing)\n",
+                      Hz, prevHz);
+             InterlockedExchange(&g_DfpsInProgress, 0);

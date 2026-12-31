@@ -1,0 +1,82 @@
+From 336bc8dec6c75c35fc7185d81c414684c1aad038 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:03:22 +0800
+Subject: [PATCH] fix(gpu): map aperture segment MDLs as MmCached (fix 0x1A
+ 0x1233 cache conflict)
+
+---
+ drivers/tb710gpu/src/ddi.c | 50 +++++++++++++++++++++++---------------
+ 1 file changed, 30 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/tb710gpu/src/ddi.c b/drivers/tb710gpu/src/ddi.c
+index e6718ba..6cb8306 100644
+--- a/drivers/tb710gpu/src/ddi.c
++++ b/drivers/tb710gpu/src/ddi.c
+@@ -1156,7 +1156,6 @@ static VOID AllocMapAperture(A740_ALLOCATION *Al, PMDL Mdl, ULONG MdlOffset, SIZ
+     SIZE_T byteCount;
+     SIZE_T mdlBytes;
+     PUCHAR baseVa;
+-    MEMORY_CACHING_TYPE cacheType;
+ 
+     if (Al == NULL || Mdl == NULL || Al->Bo != NULL || Pages == 0u || Pages > (0x40000000ULL / PAGE_SIZE)) {
+         return;
+@@ -1167,26 +1166,37 @@ static VOID AllocMapAperture(A740_ALLOCATION *Al, PMDL Mdl, ULONG MdlOffset, SIZ
+         return;
+     }
+     AllocUnmapAperture(Al);
+-    /* Always build a private partial MDL so dxgmms2's MDL flags/MappedSystemVa are never mutated. */
+-    baseVa = (PUCHAR)MmGetMdlVirtualAddress(Mdl) + (SIZE_T)MdlOffset * PAGE_SIZE;
+-    m = IoAllocateMdl(baseVa, (ULONG)byteCount, FALSE, FALSE, NULL);
+-    if (m == NULL) {
+-        return;
+-    }
+-    IoBuildPartialMdl(Mdl, m, baseVa, (ULONG)byteCount);
+-    cacheType = (Al->Desc.kind == TOPAZGPU_ALLOC_SYSMEM) ? MmCached : MmWriteCombined;
+-    va = MmMapLockedPagesSpecifyCache(m, KernelMode, cacheType, NULL, FALSE,
+-                                      NormalPagePriority | MdlMappingNoExecute);
+-    if (va == NULL) {
+-        IoFreeMdl(m);
+-        return;
++    /* MAP_APERTURE_SEGMENT MDLs come from dxgmms2 and are already mapped Cached by the OS.
++     * Mapping those same RAM PFNs as MmWriteCombined causes cache-attribute conflicts and
++     * Bug Check 0x1A MEMORY_MANAGEMENT (0x1233) on Windows 11. Always use MmCached (matches
++     * reference Adreno740-KMD AllocMapAperture). Reuse Mdl directly when MdlOffset==0. */
++    m = Mdl;
++    {
++        PMDL partial = NULL;
++        if (MdlOffset != 0u) {
++            baseVa = (PUCHAR)MmGetMdlVirtualAddress(Mdl) + (SIZE_T)MdlOffset * PAGE_SIZE;
++            partial = IoAllocateMdl(baseVa, (ULONG)byteCount, FALSE, FALSE, NULL);
++            if (partial == NULL) {
++                return;
++            }
++            IoBuildPartialMdl(Mdl, partial, baseVa, (ULONG)byteCount);
++            m = partial;
++        }
++        va = MmMapLockedPagesSpecifyCache(m, KernelMode, MmCached, NULL, FALSE,
++                                          NormalPagePriority | MdlMappingNoExecute);
++        if (va == NULL) {
++            if (partial != NULL) {
++                IoFreeMdl(partial);
++            }
++            return;
++        }
++        DispScanoutLock();
++        Al->ApPartial = partial;
++        Al->ApMdl = m;
++        Al->ApVa = va;
++        Al->ApBytes = byteCount;
++        DispScanoutUnlock();
+     }
+-    DispScanoutLock();
+-    Al->ApPartial = m;
+-    Al->ApMdl = m;
+-    Al->ApVa = va;
+-    Al->ApBytes = byteCount;
+-    DispScanoutUnlock();
+ }
+ 
+ static VOID AllocRelease(A740_ALLOCATION *Al)
+-- 
+2.55.0.windows.3
+

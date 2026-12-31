@@ -1,0 +1,26 @@
+From 906cba193097e0dd66ec0edce7a934bf6254593e Mon Sep 17 00:00:00 2001
+From: WOA Test <woa-test@local>
+Date: Wed, 30 Dec 2026 21:44:44 +0800
+Subject: [PATCH] tb710gpu: shrink pre-warmed QSEED pool from 24 to 4 slots to
+ free ~124MB low RAM
+
+---
+ drivers/tb710gpu/src/hw.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/tb710gpu/src/hw.c b/drivers/tb710gpu/src/hw.c
+index 824ffa2..59106ff 100644
+--- a/drivers/tb710gpu/src/hw.c
++++ b/drivers/tb710gpu/src/hw.c
+@@ -5992,7 +5992,7 @@ VOID TgFreePhysicalMdl(PMDL Mdl, PVOID KernelVa)
+ #define A740_SCANOUT_POOL_SLOTS      6u
+ #define A740_SCANOUT_POOL_MIN_BYTES  ROUND_TO_PAGES(3048u * 2032u * 4u)
+ #define A740_SCANOUT_POOL_SLOT_BYTES ROUND_TO_PAGES(3000u * 2120u * 4u)
+-#define A740_QSEED_POOL_SLOTS        24u
++#define A740_QSEED_POOL_SLOTS        4u   /* patch 0009: was 24u; free ~124 MB of scarce <4GB low RAM for dynamic BOs */
+ #define A740_QSEED_POOL_SLOT_BYTES   ROUND_TO_PAGES(1500u * 1060u * 4u)
+ 
+ typedef struct _A740_SCANOUT_SLOT {
+-- 
+2.55.0.windows.3
+

@@ -1,0 +1,39 @@
+From 1d165925fb040e7bbcd1ee6d4b98d6d0db0ad9e2 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:09 +0800
+Subject: [PATCH] fix(gpu): decline TOPAZGPU_GEM_F_VIDMM_SHELL in GEM_NEW to
+ keep UMD on KMD BO path
+
+---
+ drivers/tb710gpu/src/msm.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/tb710gpu/src/msm.c b/drivers/tb710gpu/src/msm.c
+index adb253c..7deb421 100644
+--- a/drivers/tb710gpu/src/msm.c
++++ b/drivers/tb710gpu/src/msm.c
+@@ -1184,6 +1184,21 @@ static NTSTATUS GemNew(struct drm_msm_gem_new *A, PVOID Owner)
+     if (A->size == 0 || A->size > 0x20000000ULL) {
+         return STATUS_INVALID_PARAMETER;
+     }
++    /* TOPAZGPU_GEM_F_VIDMM_SHELL (0x40000000) capability handshake:
++     * This KMD does not implement VidMm shell BOs (MsmBoAcquireVidMmShell / MsmBoVidMmUpdatePages).
++     * Leave the bit SET and UMD's fd_wddm_vidmm_gem_new() proceeds to kind=6 (TOPAZGPU_ALLOC_VIDMM_BO)
++     * + WDDM MapGpuVa paging, which dxgmms2 pages into its own page tables that this KMD never maps
++     * into HwAs SMMU page tables -> GPU hangs (RBBM_HANG_DETECT / CP_HW_ERROR) and teardown 0x124 BSOD.
++     * Clearing the bit (and bo->Flags) tells UMD via its built-in handshake (fd_wddm.c line ~988) to
++     * use this normal KMD-allocated BO handle directly without kind=6 WDDM indirection. */
++    if ((A->flags & 0x40000000u) != 0u) {
++        A->flags &= ~0x40000000u;
++        static ULONG s_VidMmShellDeclinedLogs = 0;
++        if (++s_VidMmShellDeclinedLogs <= 16u) {
++            LogPrint("msm: GEM_NEW declining VIDMM_SHELL (cleared 0x40000000) size=%llu -> KMD BO fallback\n",
++                     (ULONGLONG)ROUND_TO_PAGES((SIZE_T)A->size));
++        }
++    }
+     alignedSize = ROUND_TO_PAGES((SIZE_T)A->size);
+     ownerAsid = OwnerProcessAsid(Owner);
+ 
+-- 
+2.55.0.windows.3
+

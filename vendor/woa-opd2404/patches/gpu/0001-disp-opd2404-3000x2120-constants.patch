@@ -1,0 +1,226 @@
+From 0710dcc2d535cfa1b57aa958d7446b0dd92f3573 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:44:22 +0800
+Subject: [PATCH 1/2] disp: adapt OPD2404 panel geometry to 3000x2120
+
+OnePlus Pad Pro (OPD2404) uses a 3000x2120 CSOT NT36532 panel instead of TB710FU's 3200x2000. Update the fallback geometry constants, VBP start line (vpw=2 + vbp=208 = 210), DSI DMA schedule line (2331), scanout/QSEED pool slot sizes and the contiguous-primary size window to match.
+---
+ drivers/tb710gpu/src/disp.c       | 45 ++++++++++++++++---------------
+ drivers/tb710gpu/src/disp_qseed.h | 10 +++----
+ drivers/tb710gpu/src/hw.c         |  6 ++---
+ drivers/tb710gpu/src/msm.c        | 12 ++++-----
+ 4 files changed, 37 insertions(+), 36 deletions(-)
+
+diff --git a/drivers/tb710gpu/src/disp.c b/drivers/tb710gpu/src/disp.c
+index 2f79fd4..be4df28 100644
+--- a/drivers/tb710gpu/src/disp.c
++++ b/drivers/tb710gpu/src/disp.c
+@@ -1,10 +1,11 @@
+ /*
+  * disp.c - WDDM 2.7 Display & Multi-Refresh Dual-DSI Scanout Engine
+- *          for Lenovo Xiaoxin Pad Pro GT (TB710FU / SM8650 / Adreno 750)
++ *          for OnePlus Pad Pro (OPD2404 / SM8650 / Adreno 750), ported from
++ *          Lenovo Xiaoxin Pad Pro GT (TB710FU / SM8650 / Adreno 750)
+  *
+- * Owns VidPN Source 0 / Target 0 (3200x2000 Novatek NT36532 Dual-DSI DSC Video Mode
++ * Owns VidPN Source 0 / Target 0 (3000x2120 Novatek NT36532 Dual-DSI DSC Video Mode
+  * via DPU 10.0 quad-VIG0..3 zero-copy direct scanout + dual Silergy SY7758 TLMM GPIO-I2C
+- * backlight + seamless VFP refresh rate tiers 120/90/60/48/30 Hz).
++ * backlight + seamless VFP refresh rate tiers 144/120/90/60/50/48/30 Hz).
+  */
+ #include "adreno740.h"
+ #include "disp_flip_sync.h"
+@@ -32,10 +33,10 @@
+ #define TB710_DIAG_LM_OUT_SIZE     0x004u
+ 
+ #define TB710_FB_PA_DEFAULT   0xD5100000ULL
+-#define TB710_FB_WIDTH        3200u
+-#define TB710_FB_HEIGHT       2000u
++#define TB710_FB_WIDTH        3000u
++#define TB710_FB_HEIGHT       2120u
+ #define TB710_FB_PITCH        (TB710_FB_WIDTH * 4u)
+-#define TB710_VBP_START_LINE  234u /* vpw=2 + vbp=232 */
++#define TB710_VBP_START_LINE  210u /* vpw=2 + vbp=208 */
+ 
+ #define SHENG_PA_DISP_CC      0x0AF00000ULL
+ #define SHENG_SZ_DISP_CC      0x10000u
+@@ -234,7 +235,7 @@ static TB710_PIPE_SAVED_CFG    g_PipeSavedCfg[DPU_MAX_SCAN_PIPES];
+ static BOOLEAN                 g_PipeSavedCfgValid = FALSE;
+ static volatile LONG           g_QseedScaledActive = 0;
+ /* Diagnostic: remembers whether the most recent committed source is the
+- * 1600x1000 QSEED source, so the scanout path can log its decision points. */
++ * 1500x1060 QSEED source, so the scanout path can log its decision points. */
+ static volatile LONG           g_FlipScaled = 0;
+ static volatile LONG           g_DispZcRejectCount = 0;
+ static volatile LONG           g_DiagKick = 0;
+@@ -308,8 +309,8 @@ static volatile LONG            g_MpoActive = 0;
+ #define DSI_INTR_CMD_DMA_DONE       0x00000001u
+ #define DSI_INTR_BTA_DONE           0x00100000u
+ #define DSI_INTR_ENABLE_MASKS       0x02220202u
+-#define TB710_DSI_DMA_SCHED_LINE    (TB710_VBP_START_LINE + TB710_FB_HEIGHT + 1u) /* 2235: line 1 of VFP */
+-C_ASSERT(TB710_DSI_DMA_SCHED_LINE == 2235u);
++#define TB710_DSI_DMA_SCHED_LINE    (TB710_VBP_START_LINE + TB710_FB_HEIGHT + 1u) /* 2331: line 1 of VFP */
++C_ASSERT(TB710_DSI_DMA_SCHED_LINE == 2331u);
+ 
+ static volatile UCHAR          *g_Dsi0Va = NULL;
+ static volatile UCHAR          *g_Dsi1Va = NULL;
+@@ -1335,7 +1336,7 @@ static LONGLONG DispComputeNextVsyncDelay100ns(LONG Hz, BOOLEAN InitialSnap)
+         if (vtotal > vAct && vtotal <= 12000u) {
+             ULONG curLine = MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_LINE_COUNT_REG);
+             if (curLine < vtotal) {
+-                /* Lock software VSync to line 200 inside VBP (vpw=2 + vbp=232 -> active starts at 234). */
++                /* Lock software VSync to line 200 inside VBP (vpw=2 + vbp=208 -> active starts at 210). */
+                 const ULONG targetLine = 200u;
+                 if (InitialSnap) {
+                     ULONG linesRem = (curLine < targetLine)
+@@ -1408,7 +1409,7 @@ static VOID DispProbeMdpPipesAndIntf(VOID)
+     g_ScanPipeCount = 0u;
+     g_IntfTimingValid = FALSE;
+     /* Auto-discover ALL active DPU 10.0 SSPP pipes & CTL_n carrying ABL splash FB
+-     * (on TB710FU: 4 pipes VIG0..VIG3 all sharing fbPa=0xD5100000 with SRC_XY=0/800/1600/2400) */
++     * (on OPD2404: 4 pipes VIG0..VIG3 all sharing fbPa=0xD5100000 with SRC_XY=0/750/1500/2250) */
+     if (g_MdpVa != NULL && g_DispCcVa != NULL && IsG116GateOpen(g_DispCcVa, FALSE)) {
+         static const ULONG kPipeOff[8] = {
+             DPU_SSPP_VIG0_OFFSET, DPU_SSPP_VIG1_OFFSET,
+@@ -2224,9 +2225,9 @@ static BOOLEAN DispComputeDirectScanoutPa(ULONGLONG MdlBasePa, ULONGLONG BoSize,
+ }
+ 
+ /*
+- * QSEED4 1600x1000 -> 3200x2000 hardware upscale.
++ * QSEED4 1500x1060 -> 3000x2120 hardware upscale.
+  *
+- * The four boot-established VIG pipes each produce one 800x2000 quarter of
++ * The four boot-established VIG pipes each produce one 750x2120 quarter of
+  * the native panel.  They already have the correct LM/CTL routing and output
+  * rectangles; this path only reprograms their SSPP source rectangles and
+  * QSEED4 scalers, leaving the panel timing and mixers untouched.
+@@ -2341,9 +2342,9 @@ static BOOLEAN DispQseedProgramScaledPipesLocked(
+         oW = g_PipeSavedCfg[i].OutSize & 0xFFFFu;
+         oH = g_PipeSavedCfg[i].OutSize >> 16;
+         /*
+-         * OutXY is local to the LM that owns the pipe: on TB710FU VIG2/VIG3
+-         * have OutXY 0/800 even though their native source tiles start at
+-         * 1600/2400.  The 1:1 native source tile origin is the global panel
++         * OutXY is local to the LM that owns the pipe: on OPD2404 VIG2/VIG3
++         * have OutXY 0/750 even though their native source tiles start at
++         * 1500/2250.  The 1:1 native source tile origin is the global panel
+          * origin needed for QSEED phase/fetch coordination across both LMs.
+          */
+         tX = g_PipeSavedCfg[i].SrcXY & 0xFFFFu;
+@@ -2361,7 +2362,7 @@ static BOOLEAN DispQseedProgramScaledPipesLocked(
+             }
+             return FALSE;
+         }
+-        /* The 1600x1000 source must map exactly onto the native source tiles. */
++        /* The 1500x1060 source must map exactly onto the native source tiles. */
+         num = (uint64_t)tX * (uint64_t)SrcW;
+         if ((num % panelW) != 0u) {
+             DispDiagQseedReject(6u);
+@@ -2515,7 +2516,7 @@ static BOOLEAN DispQseedProgramScaledPipesLocked(
+     MmioW32(g_MdpVa, g_ActiveCtlOff + DPU_CTL_FLUSH, g_ActiveFlushMask);
+     if (++s_ProgLogCount <= 8u || (s_ProgLogCount % 120u) == 0u) {
+         ULONG hwv = MmioR32(g_MdpVa, g_ScanPipeOff[0] + TB710_QSEED_BASE + TB710_QSEED_HW_VERSION);
+-        LogPrint("disp: QSEED4 1600x1000 mode programmed (%u pipes step=%u/%u hwver=0x%x)\n",
++        LogPrint("disp: QSEED4 1500x1060 mode programmed (%u pipes step=%u/%u hwver=0x%x)\n",
+                  g_ScanPipeCount, stepX, stepY, hwv);
+     }
+     return TRUE;
+@@ -5117,9 +5118,9 @@ static NTSTATUS AddSourceModes(const DXGK_VIDPN_INTERFACE *VidPnIf, D3DKMDT_HVID
+     }
+ #if TB710_QSEED_ENABLE
+     /*
+-     * 1600x1000 render mode: same 16:10 aspect as the 3200x2000 panel,
+-     * upscaled 2x by QSEED4 in the four VIG pipes.  Keep the panel timing
+-     * native (the target mode list below is unchanged).
++     * 1500x1060 render mode: 2x upscale to the 3000x2120 panel by QSEED4
++     * in the four VIG pipes.  Keep the panel timing native (the target
++     * mode list below is unchanged).
+      */
+     if ((orientMask & A740_SRC_MODE_LANDSCAPE) != 0u &&
+         w == TB710_QSEED_PANEL_W && h == TB710_QSEED_PANEL_H &&
+@@ -5288,7 +5289,7 @@ NTSTATUS DispEnumCofuncModality(PDXGKRNL_INTERFACE Dxgk, const DXGKARG_ENUMVIDPN
+                 if (path->VidPnTargetId == 0u) {
+                     UINT supMask = a740_rot_support_mask(hasPinnedSrc ? 1 : 0, pinnedSrcW, pinnedSrcH);
+                     /* The QSEED4 scaled path is identity-rotation only.  Do not
+-                     * offer 90/180/270 while a 1600x1000 source mode is pinned. */
++                     * offer 90/180/270 while a 1500x1060 source mode is pinned. */
+                     if (hasPinnedSrc &&
+                         pinnedSrcW == TB710_QSEED_SRC_W &&
+                         pinnedSrcH == TB710_QSEED_SRC_H) {
+diff --git a/drivers/tb710gpu/src/disp_qseed.h b/drivers/tb710gpu/src/disp_qseed.h
+index 09427d0..523d3d3 100644
+--- a/drivers/tb710gpu/src/disp_qseed.h
++++ b/drivers/tb710gpu/src/disp_qseed.h
+@@ -1,6 +1,6 @@
+ /*
+  * disp_qseed.h - QSEED4 downscale/upscale planning helpers for the
+- *                 TB710FU 1600x1000 -> 3200x2000 source-mode work.
++ *                 OPD2404 1500x1060 -> 3000x2120 source-mode work.
+  *
+  * The QSEED4 phase/PE math and the 33-entry RGB upscale LUT are adapted from
+  * SharkyWoA/Adreno740-KMD's disp_mpo.c (AGPL-3.0).  The register block on
+@@ -11,10 +11,10 @@
+ 
+ #include <stdint.h>
+ 
+-#define TB710_QSEED_SRC_W       1600u
+-#define TB710_QSEED_SRC_H       1000u
+-#define TB710_QSEED_PANEL_W     3200u
+-#define TB710_QSEED_PANEL_H     2000u
++#define TB710_QSEED_SRC_W       1500u
++#define TB710_QSEED_SRC_H       1060u
++#define TB710_QSEED_PANEL_W     3000u
++#define TB710_QSEED_PANEL_H     2120u
+ #define TB710_QSEED_PIPE_COUNT  4u
+ 
+ #define TB710_QSEED_ONE         2097152LL
+diff --git a/drivers/tb710gpu/src/hw.c b/drivers/tb710gpu/src/hw.c
+index 92c6886..8688f02 100644
+--- a/drivers/tb710gpu/src/hw.c
++++ b/drivers/tb710gpu/src/hw.c
+@@ -5986,13 +5986,13 @@ VOID TgFreePhysicalMdl(PMDL Mdl, PVOID KernelVa)
+     ExFreePool(Mdl);
+ }
+ 
+-/* Pre-reserved <4 GiB contiguous WC scanout pool (6 x 25.6 MB) for DWM 3200x2000 swapchains
++/* Pre-reserved <4 GiB contiguous WC scanout pool (6 x 24.3 MB) for DWM 3000x2120 swapchains
+  * so <4 GiB fragmentation never forces 1/3 of flips onto CPU WC memcpy. */
+ #define A740_SCANOUT_POOL_SLOTS      6u
+ #define A740_SCANOUT_POOL_MIN_BYTES  ROUND_TO_PAGES(3048u * 2032u * 4u)
+-#define A740_SCANOUT_POOL_SLOT_BYTES ROUND_TO_PAGES(3200u * 2000u * 4u)
++#define A740_SCANOUT_POOL_SLOT_BYTES ROUND_TO_PAGES(3000u * 2120u * 4u)
+ #define A740_QSEED_POOL_SLOTS        24u
+-#define A740_QSEED_POOL_SLOT_BYTES   ROUND_TO_PAGES(1600u * 1000u * 4u)
++#define A740_QSEED_POOL_SLOT_BYTES   ROUND_TO_PAGES(1500u * 1060u * 4u)
+ 
+ typedef struct _A740_SCANOUT_SLOT {
+     PVOID     Kva;
+diff --git a/drivers/tb710gpu/src/msm.c b/drivers/tb710gpu/src/msm.c
+index ad30c18..adb253c 100644
+--- a/drivers/tb710gpu/src/msm.c
++++ b/drivers/tb710gpu/src/msm.c
+@@ -1256,18 +1256,18 @@ static NTSTATUS GemNew(struct drm_msm_gem_new *A, PVOID Owner)
+      * (D3D12 primaries / scanout BOs), plus a scoped fallback ONLY for critical compositor
+      * (DWM) full-panel primary sizes because D3D11/DXVK creates DWM's VkImage via Turnip
+      * vkAllocateMemory before TgCreateAllocation sets TOPAZGPU_ALLOC_F_PRIMARY. The
+-     * 1600x1000 QSEED source primary needs the same <4 GiB contiguous backing so the
++     * 1500x1060 QSEED source primary needs the same <4 GiB contiguous backing so the
+      * DPU's 32-bit SRC0_ADDR can scan it zero-copy. Regular
+-     * app/game ~25 MB buffers always get fast cached-coherent scattered pages. */
++     * app/game ~24 MB buffers always get fast cached-coherent scattered pages. */
+     BOOLEAN wantContig = (BOOLEAN)(((A->flags & MSM_BO_SCANOUT) != 0u) ||
+         (isCritical &&
+          ((alignedSize >= ROUND_TO_PAGES(3048u * 2032u * 4u) &&
+-           alignedSize <= ROUND_TO_PAGES(3200u * 2000u * 4u)) ||
+-          alignedSize == ROUND_TO_PAGES(1600u * 1000u * 4u))));
+-    if (alignedSize == ROUND_TO_PAGES(1600u * 1000u * 4u)) {
++           alignedSize <= ROUND_TO_PAGES(3000u * 2120u * 4u)) ||
++          alignedSize == ROUND_TO_PAGES(1500u * 1060u * 4u))));
++    if (alignedSize == ROUND_TO_PAGES(1500u * 1060u * 4u)) {
+         static ULONG s_1600Logs = 0u;
+         if (++s_1600Logs <= 8u) {
+-            LogPrint("msm: GEM_NEW 1600x1000 size=%llu crit=%u wantContig=%u flags=0x%x\n",
++            LogPrint("msm: GEM_NEW 1500x1060 size=%llu crit=%u wantContig=%u flags=0x%x\n",
+                      (unsigned long long)alignedSize, isCritical ? 1u : 0u,
+                      wantContig ? 1u : 0u, A->flags);
+         }
