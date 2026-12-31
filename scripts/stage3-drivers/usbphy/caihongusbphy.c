@@ -138,6 +138,20 @@ static ULONG PhyRdLe32(const UCHAR *p) {
   return (ULONG)p[0] | ((ULONG)p[1] << 8) | ((ULONG)p[2] << 16) | ((ULONG)p[3] << 24);
 }
 
+// Freestanding builds have no string.h; implicit memcpy/memset declarations
+// are a hard error (CI 52886301953).  The touch driver solves this with its
+// own loop implementations; small static helpers keep the symbols local.
+static VOID PhyMemZero(void *dst, ULONG n) {
+  UCHAR *p = (UCHAR *)dst;
+  while (n-- > 0) { *p++ = 0; }
+}
+
+static VOID PhyMemCopy(void *dst, const void *src, ULONG n) {
+  UCHAR *d = (UCHAR *)dst;
+  const UCHAR *s = (const UCHAR *)src;
+  while (n-- > 0) { *d++ = *s++; }
+}
+
 // Mirror of the touch driver's TouchRegLoadLogPath (same validation rules),
 // reading the harness-written Control key instead of the service key.
 static VOID PhyRegLoadLogPath(VOID) {
@@ -154,7 +168,7 @@ static VOID PhyRegLoadLogPath(VOID) {
   InitObjAttr(&oa, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE);
   if (!NT_SUCCESS(ZwOpenKey(&hk, KEY_READ, &oa)) || hk == NULL) { return; }
 
-  memset(&q, 0, sizeof(q));
+  PhyMemZero(&q, (ULONG)sizeof(q));
   got = 0;
   qs = ZwQueryValueKey(hk, &valueName, 2u /* KeyValuePartialInformation */,
                        &q, sizeof(q.Bytes), &got);
@@ -166,9 +180,9 @@ static VOID PhyRegLoadLogPath(VOID) {
   wchars = bytes / 2u;
   if (type != 1u /* REG_SZ */ || bytes < 4u || (bytes & 1u) != 0u ||
       got < 12u + bytes || wchars > sizeof(g_LogPath) / sizeof(g_LogPath[0])) { return; }
-  memcpy(g_LogPath, q.Bytes + 12u, bytes);
+  PhyMemCopy(g_LogPath, q.Bytes + 12u, bytes);
   if (g_LogPath[wchars - 1u] != 0u) {
-    memset(g_LogPath, 0, sizeof(g_LogPath));
+    PhyMemZero(g_LogPath, (ULONG)sizeof(g_LogPath));
     return;
   }
   g_LogPathReady = TRUE;
