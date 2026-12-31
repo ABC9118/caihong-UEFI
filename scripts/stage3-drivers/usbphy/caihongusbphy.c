@@ -74,13 +74,15 @@ NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOf
 #define UPHY_QMP_OFF   0x000E8000u    // QMP USB3/DP SS PHY within PERIPH_SS
 #define UPHY_QSCR_OFF  0x000F8800u    // QSCRATCH within USB (HS_PHY_CTRL @ +0x10, SS @ +0x30)
 
-// iter7 trivial-driver bisect gates: both 0 by default -> DriverEntry only
-// opens the ramdisk log and writes the banner, then returns STATUS_SUCCESS.
+// iter9: iter8 proved the AddDevice guard lets DriverEntry return SUCCESS
+// without a 0x7E, so turn the evidence gates back on together: ESP-native
+// logging (survives a bugcheck) plus the four-region map matrix + read probe.
+// The probe is read-only; USBPHY_WRITE_SEQ stays 0.
 #ifndef CH_USBPHY_ESP_LOG
-#define CH_USBPHY_ESP_LOG 0
+#define CH_USBPHY_ESP_LOG 1
 #endif
 #ifndef CH_USBPHY_MAP_MATRIX
-#define CH_USBPHY_MAP_MATRIX 0
+#define CH_USBPHY_MAP_MATRIX 1
 #endif
 
 #define SZ_GCC      0x00200000u
@@ -497,7 +499,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   PhyRegLoadLogPath();
 #endif
   LogOpen();
-  LogLine("caihongusbphy v1.0 iter7 trivial-driver bisect - SM8650 USB PHY bring-up (Path B)");
+  LogLine("caihongusbphy v1.0 iter9 esp-log + map-matrix probe - SM8650 USB PHY bring-up (Path B)");
   LogLine(g_LogPathReady ? "log channel: esp-native (Control\\CaiHongUsbPhyLog)" : "log channel: ramdisk fallback");
 
 #if CH_USBPHY_MAP_MATRIX
