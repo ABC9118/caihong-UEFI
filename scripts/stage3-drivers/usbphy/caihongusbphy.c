@@ -478,6 +478,17 @@ static VOID PhyUnload(PDRIVER_OBJECT DriverObject) {
   if (g_LogReady && g_Log != NULL) { (VOID)ZwClose(g_Log); }
 }
 
+// iter7 returned STATUS_SUCCESS without installing AddDevice.  PnP then
+// dispatched through DriverExtension->AddDevice (NULL) and raised 0x7E during
+// drvload.  This routine is only a guard: it explicitly declines the bind
+// instead of letting PnP call through a null callback.
+static NTSTATUS PhyAddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject) {
+  (VOID)DriverObject;
+  (VOID)PhysicalDeviceObject;
+  PHYLOG("AddDevice called - declining PnP bind\n");
+  return STATUS_UNSUCCESSFUL;
+}
+
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
   (VOID)RegistryPath;
   PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_SEQ=%u)\n", USBPHY_WRITE_SEQ);
@@ -511,6 +522,9 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
 #endif
 
   DriverObject->DriverUnload = PhyUnload;
+  if (DriverObject->DriverExtension != NULL) {
+    DriverObject->DriverExtension->AddDevice = PhyAddDevice;
+  }
   PHYLOG("DriverEntry done\n");
   return STATUS_SUCCESS;
 }
