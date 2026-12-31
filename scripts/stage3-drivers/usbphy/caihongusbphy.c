@@ -48,6 +48,19 @@ typedef ULONG_PTR UINTN;
 // untouched - same pattern as the UINTN typedef above.
 #define MmCached 1
 
+// Run 4 verdict: MmNonCached(0)/MmCached(1) failed for ALL four regions in PE
+// (both attempts returned VA=0 -> FATAL).  The touch driver maps TLMM pages in
+// the same PE with PAGE_READWRITE|PAGE_NOCACHE (0x204) and works, so iter 5
+// maps every region through a Protect/size matrix and runs a TLMM control to
+// isolate Protect value vs physical range as the differentiator.
+#define UPHY_PROT_TOUCH  (PAGE_READWRITE | PAGE_NOCACHE)   // 0x204, touch-proven
+#define UPHY_PROT_RW     PAGE_READWRITE                    // 0x04, cached-style
+#define UPHY_CTL_TLMM    0x0F1A1000ULL                     // TLMM GPIO161 page (touch-proven range)
+
+// Legacy 2-arg mapper: absent from the shared subset header; caihongprobe
+// (hwprobe) links the same export successfully, so it exists on this build.
+NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOfBytes);
+
 //
 // rm9 register bases (identical to CaiHongUsbPhy.c / UsbReplayTables.h).
 // GCC/TCSR are the clock domain (EL1-locked, EL2-open); PERIPH_SS holds eUSB2+QMP;
@@ -165,33 +178,62 @@ static VOID LogHex(PCSTR Label, ULONG V) {
   LogStrLen((PCSTR)buf, i);
 }
 
+// One mapping attempt with a prebuilt request label; logs the request and the
+// resulting VA, returns the VA (0 = failure).  Legacy routes to the 2-arg
+// MmMapIoSpace (the real export takes two arguments; a third is ignored).
+static UINTN MapTry(PCSTR Req, PHYSICAL_ADDRESS Pa, ULONG Sz, ULONG Protect, BOOLEAN Legacy) {
+  UINTN va;
+  if (Legacy) { va = (UINTN)MmMapIoSpace(Pa, Sz); }
+  else        { va = (UINTN)MmMapIoSpaceEx(Pa, Sz, Protect); }
+  LogLine(Req);
+  LogHex("  VA", (ULONG)va);
+  return va;
+}
+
 static VOID MapAll(VOID) {
   PHYSICAL_ADDRESS pa;
   UINTN va;
-  // Per region: NonCached first (correct for register polling).  Run 3 showed
-  // MmMapIoSpaceEx can fail for a range another live instance already holds
-  // mapped, so every result is logged and a Cached retry follows - one-shot
-  // diagnostic reads tolerate cached mapping; the write phase will not.
+  // Control first (isolate Protect vs range): the touch driver maps this exact
+  // TLMM GPIO161 page (0x0F1A1000/0x1000) with PAGE_READWRITE|PAGE_NOCACHE in
+  // every PE session and works.  If p=0000/p=0001 fail here while p=0204 maps,
+  // the Protect value - not the physical range - is what run 4 tripped over.
+  pa.QuadPart = (LONGLONG)UPHY_CTL_TLMM;
+  (VOID)MapTry("ctl TLMM161 try p=0000 sz=00001000", pa, 0x1000u, MmNonCached, FALSE);
+  (VOID)MapTry("ctl TLMM161 try p=0001 sz=00001000", pa, 0x1000u, MmCached, FALSE);
+  (VOID)MapTry("ctl TLMM161 try p=0204 sz=00001000", pa, 0x1000u, UPHY_PROT_TOUCH, FALSE);
+
+  // Each region: touch recipe full size, then PAGE_READWRITE, then legacy
+  // 2-arg; first full-size success feeds the probe base.  If every full-size
+  // attempt fails, one 4KB diagnostic page answers "does the range map at all"
+  // (size/boundary theory) - logged, but NOT used as a probe base (GCC
+  // registers reach +0x39068, far beyond one page).
   pa.QuadPart = (LONGLONG)UPHY_GCC;
-  va = (UINTN)MmMapIoSpaceEx(pa, SZ_GCC, MmNonCached);
-  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_GCC, MmCached); LogLine("GCC: NonCached FAILED, Cached retry"); }
+  va = MapTry("GCC try p=0204 sz=00200000", pa, SZ_GCC, UPHY_PROT_TOUCH, FALSE);
+  if (va == 0) { va = MapTry("GCC try p=0004 sz=00200000", pa, SZ_GCC, UPHY_PROT_RW, FALSE); }
+  if (va == 0) { va = MapTry("GCC try legacy sz=00200000", pa, SZ_GCC, 0u, TRUE); }
   g_Gcc = va;
-  LogHex("GCC map VA   PA=00100000 SZ=00200000", (ULONG)va);
+  if (va == 0) { (VOID)MapTry("GCC diag p=0204 sz=00001000", pa, 0x1000u, UPHY_PROT_TOUCH, FALSE); }
+
   pa.QuadPart = (LONGLONG)UPHY_TCSR;
-  va = (UINTN)MmMapIoSpaceEx(pa, SZ_TCSR, MmNonCached);
-  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_TCSR, MmCached); LogLine("TCSR: NonCached FAILED, Cached retry"); }
+  va = MapTry("TCSR try p=0204 sz=00100000", pa, SZ_TCSR, UPHY_PROT_TOUCH, FALSE);
+  if (va == 0) { va = MapTry("TCSR try p=0004 sz=00100000", pa, SZ_TCSR, UPHY_PROT_RW, FALSE); }
+  if (va == 0) { va = MapTry("TCSR try legacy sz=00100000", pa, SZ_TCSR, 0u, TRUE); }
   g_Tcsr = va;
-  LogHex("TCSR map VA  PA=01F00000 SZ=00100000", (ULONG)va);
+  if (va == 0) { (VOID)MapTry("TCSR diag p=0204 sz=00001000", pa, 0x1000u, UPHY_PROT_TOUCH, FALSE); }
+
   pa.QuadPart = (LONGLONG)UPHY_PERIPHSS;
-  va = (UINTN)MmMapIoSpaceEx(pa, SZ_PERIPHSS, MmNonCached);
-  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_PERIPHSS, MmCached); LogLine("PERIPHSS: NonCached FAILED, Cached retry"); }
+  va = MapTry("PERIPHSS try p=0204 sz=00100000", pa, SZ_PERIPHSS, UPHY_PROT_TOUCH, FALSE);
+  if (va == 0) { va = MapTry("PERIPHSS try p=0004 sz=00100000", pa, SZ_PERIPHSS, UPHY_PROT_RW, FALSE); }
+  if (va == 0) { va = MapTry("PERIPHSS try legacy sz=00100000", pa, SZ_PERIPHSS, 0u, TRUE); }
   g_Periph = va;
-  LogHex("PERIPH map VA PA=08800000 SZ=00100000", (ULONG)va);
+  if (va == 0) { (VOID)MapTry("PERIPHSS diag p=0204 sz=00001000", pa, 0x1000u, UPHY_PROT_TOUCH, FALSE); }
+
   pa.QuadPart = (LONGLONG)UPHY_USB;
-  va = (UINTN)MmMapIoSpaceEx(pa, SZ_USB, MmNonCached);
-  if (va == 0) { va = (UINTN)MmMapIoSpaceEx(pa, SZ_USB, MmCached); LogLine("USB: NonCached FAILED, Cached retry"); }
+  va = MapTry("USB try p=0204 sz=00200000", pa, SZ_USB, UPHY_PROT_TOUCH, FALSE);
+  if (va == 0) { va = MapTry("USB try p=0004 sz=00200000", pa, SZ_USB, UPHY_PROT_RW, FALSE); }
+  if (va == 0) { va = MapTry("USB try legacy sz=00200000", pa, SZ_USB, 0u, TRUE); }
   g_Usb = va;
-  LogHex("USB map VA   PA=0A600000 SZ=00200000", (ULONG)va);
+  if (va == 0) { (VOID)MapTry("USB diag p=0204 sz=00001000", pa, 0x1000u, UPHY_PROT_TOUCH, FALSE); }
 }
 
 //
@@ -350,11 +392,11 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_SEQ=%u)\n", USBPHY_WRITE_SEQ);
 
   LogOpen();
-  LogLine("caihongusbphy v1.0 - SM8650 USB PHY bring-up (Path B)");
+  LogLine("caihongusbphy v1.0 iter5 map-matrix - SM8650 USB PHY bring-up (Path B)");
 
   MapAll();
   if (g_Gcc == 0 && g_Tcsr == 0 && g_Periph == 0 && g_Usb == 0) {
-    LogLine("FATAL: all four MmMapIoSpaceEx attempts failed (NC and Cached)");
+    LogLine("FATAL: all four regions failed every map attempt (matrix above)");
     if (g_LogReady && g_Log != NULL) { (VOID)ZwClose(g_Log); g_LogReady = FALSE; }
     PHYLOG("map fail: all four regions\n");
     return STATUS_UNSUCCESSFUL;
