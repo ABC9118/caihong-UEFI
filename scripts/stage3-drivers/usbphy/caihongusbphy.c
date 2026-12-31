@@ -109,8 +109,15 @@ static VOID LogOpen(VOID) {
   NTSTATUS st;
   RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongusbphy.log");
   InitObjAttr(&oa, &path, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE);
+  /* Share with readers: the live harness snapshots this log while the driver
+     may still be loaded.  Stopping the service before the snapshot remains
+     the deterministic handle release (run 2026-12-31 lost the log to this
+     exclusive handle); sharing additionally lets cmd-type and friends read
+     the file mid-session. */
   st = ZwCreateFile(&g_Log, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL,
-                    FILE_ATTRIBUTE_NORMAL, 0, FILE_OVERWRITE_IF,
+                    FILE_ATTRIBUTE_NORMAL,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    FILE_OVERWRITE_IF,
                     FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
   g_LogReady = NT_SUCCESS(st);
   PHYLOG("log open %08X\n", st);

@@ -147,11 +147,22 @@ if ($InstanceId) {
 Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
 Start-Sleep -Seconds 3
 
-# Snapshot the driver log + setupapi back to the ESP (FAT survives the session).
+# The driver holds its log handle exclusively (ShareAccess=0) until
+# DriverUnload, so the 2026-12-31 run lost the log to a sharing violation at
+# snapshot time.  Stop the service first - this probe has no IRPs, threads or
+# device object, so the unload is trivially safe and ZwClose releases the
+# file - then copy with retries in case PnP's asynchronous stop is in flight.
+Report-Capture 'sc stop before snapshot' (Invoke-Capture 'sc.exe' 'stop caihongusbphy' 20000)
 Start-Sleep -Seconds 2
+# Snapshot the driver log + setupapi back to the ESP (FAT survives the session).
 if (Test-Path -LiteralPath $DriverLog) {
-    try { Copy-Item -LiteralPath $DriverLog (Join-Path $Root ('driver-log-' + (Get-Date -Format 'HHmmss') + '.txt')) -Force; Add-Log 'driver log snapshotted to ESP' }
-    catch { Add-Log ("driver log snapshot failed: {0}" -f $_.Exception.Message) }
+    $Snap = Join-Path $Root ('driver-log-' + (Get-Date -Format 'HHmmss') + '.txt')
+    $Copied = $false
+    foreach ($Attempt in 1..3) {
+        try { Copy-Item -LiteralPath $DriverLog $Snap -Force; $Copied = $true; Add-Log 'driver log snapshotted to ESP'; break }
+        catch { Add-Log ("driver log snapshot attempt {0} failed: {1}" -f $Attempt, $_.Exception.Message); Start-Sleep -Seconds 2 }
+    }
+    if (-not $Copied) { Add-Log 'driver log snapshot FAILED after 3 attempts (log still locked)' }
 } else {
     Add-Log 'no \SystemRoot\caihongusbphy.log yet (driver may not have loaded)'
 }
