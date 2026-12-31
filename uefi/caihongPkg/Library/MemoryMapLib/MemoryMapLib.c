@@ -24,14 +24,19 @@
 #include <Library/MemoryMapLib.h>
 #include <Library/PcdLib.h>
 
-// PE 模式（#157 staged，2026-12-28；设计=DESIGN-pe-mode-memory-map.md）：
-//   PcdChPeModeTest=1（仅诊断 FD 变体，build-uefi.yml pe_mode 输入）时
-//   高段三行分类 Conv —— bootmgr ramdisk 落 >4GB 连续块（#135 死结
-//   0xc0000017 解除；PE 不跑 Windows 存储栈内核路径，UFS identity
-//   Check Condition 问题不适用）；=0（默认/产品）维持 iter3.75 Reserv
-//   （完整 Windows storufs 直址需要高段隐藏，#114 修复链）。
-//   FixedAtBuild=编译期常量，本 BASE 库无运行时 PCD 依赖；三行仅
-//   MemoryType 字段换宏，其余字段/证据标注/iter3.75 注释全不动。
+// 高段内存图（#157 机制保留；2026-12-31 按 ycccx/oneplus-pad-pro-woa 真机实测更新）：
+//   iter3.75 曾把高段三行置 Reserv：Windows storufs 直址 DMA 够不到 >4GB 物理
+//   地址（UFS 32-bit NoC 窗 -> Check Condition 0xc0000185，#114 修复链）。
+//   iter3.81 已把 IORT 重写为合规表（SMMU-500 @0x15000000，UFS0 SID 0x60 ->
+//   \_SB.UFS0），Windows storufs 走 SMMU 翻译 DMA，>4GB 高段可用。
+//   真机实测（2026-12-30，ycccx/oneplus-pad-pro-woa，OPD2404）：Conv 后
+//   Windows 11 可见内存 1.60GB -> 15.38GB，DWM/Explorer 稳定，无 Check
+//   Condition、无 0x124 蓝屏——前提是 PIL_Reserved 同步收缩（见下，避开
+//   TZ/XPU 保护的 gpu_microcode_region）。
+//   PcdChPeModeTest=1（build-uefi 默认，高段内存图）-> 高段三行 Conv：PE
+//   ramdisk >4GB 连续块（#135 死结解除）+ Windows 满高段；=0（hide_high_mem）
+//   -> Reserv 保守退路。FixedAtBuild=编译期常量，本 BASE 库无运行时 PCD 依赖；
+//   三行仅 MemoryType 字段换宏，其余字段/证据标注全不动。
 #define CH_HIGHMEM_TYPE (FixedPcdGet8 (PcdChPeModeTest) ? Conv : Reserv)
 
 STATIC
@@ -89,7 +94,7 @@ gMemoryDescriptor[] = {
   //   identity 通吃）；仍败=连续性理论→转 >4GB S2 identity 方案。PIL 区是 ABL
   //   装的 remoteproc 固件（modem/adsp）；fastboot boot 路径上 modem 不运行，
   //   即便 remotedma 破坏 wim 也只是完整性校验失败，无硬件损害——诊断性回收。
-  {"PIL_Reserved",        0x8BC00000, 0x17580000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iter3.36 探针回收（ABL 粗粒度区 8bc00000-a3180000）
+  {"PIL_Reserved",        0x8BC00000, 0x0F400000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN}, // iter3.36 探针回收；2026-12-31 收缩至 8bc00000-9b000000：原区间盖住 TZ/XPU 保护的 gpu_microcode_region@9b09a000，Windows 读取触发 0x124(P1=0x11) SEA 蓝屏（ycccx/oneplus-pad-pro-woa WHEA CPER 实测 PAR=9b09a000）；代价约 129MB 可用内存
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN}, // uefi-gate
   {"FD_Reserved",         0xA7000000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate
   {"UEFI_FD",             0xA7100000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},             // uefi-gate（4 MiB，与 caihong.toml 一致；giulia 为 3 MiB）
