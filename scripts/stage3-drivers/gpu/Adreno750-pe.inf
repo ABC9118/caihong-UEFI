@@ -1,0 +1,60 @@
+; Adreno750-pe.inf - KMD-only display driver INF for WinPE live testing (OPD2404).
+; Derived from TB710FU-WOA drivers/tb710gpu/Adreno750.inf with all user-mode
+; payload removed: WinPE has no D3D/OpenGL/Vulkan stack and the Mesa WDDM UMD
+; DLLs are not part of the CI package. The KMD still binds ACPI\QCOM0750 /
+; ACPI\TB710GPU; service start + node bind + adreno750.log are the test evidence.
+; The CI signing step generates Adreno750.cat from THIS file.
+
+[Version]
+Signature="$WINDOWS NT$"
+Class=Display
+ClassGuid={4D36E968-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+DriverVer=12/31/2026,1.0.0.0
+CatalogFile=Adreno750.cat
+PnpLockdown=1
+
+[DestinationDirs]
+Adreno750_Kmd=12
+
+[SourceDisksNames]
+1=%Disk%,,,
+
+[SourceDisksFiles]
+Adreno750.sys=1
+
+[Manufacturer]
+%Mfg%=Adreno750,NTarm64.10.0
+
+[Adreno750.NTarm64.10.0]
+%Desc%=Adreno750_Inst,ACPI\QCOM0750
+%Desc%=Adreno750_Inst,ACPI\TB710GPU
+
+[Adreno750_Inst]
+FeatureScore=CA
+CopyFiles=Adreno750_Kmd
+AddReg=Adreno750_AddReg
+
+[Adreno750_Kmd]
+Adreno750.sys
+
+[Adreno750_AddReg]
+HKR,,HardwareInformation.ChipType,0x00000000,"Qualcomm Adreno 750"
+HKR,,HardwareInformation.AdapterString,0x00000000,"Qualcomm Adreno 750 (PE KMD-only)"
+
+[Adreno750_Inst.Services]
+AddService=Adreno750,0x00000002,Adreno750_Svc
+
+[Adreno750_Svc]
+DisplayName=%Desc%
+ServiceType=1
+StartType=3
+ErrorControl=1
+LoadOrderGroup=Video
+ServiceBinary=%12%\Adreno750.sys
+
+[Strings]
+Provider="caihong-woa"
+Mfg="Qualcomm"
+Desc="Qualcomm Adreno 750 (PE test)"
+Disk="Qualcomm Adreno 750 PE test driver disk"

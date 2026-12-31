@@ -1,0 +1,269 @@
+name: build-woa-drivers
+# Builds the OPD2404 Wi-Fi + GPU Windows driver packages for the driver test
+# branch, from pinned upstream sources:
+#   - tb710wcn bridge:   deinthoedoka/TB710FU-WOA drivers/tb710wcn (freestanding,
+#                        import lib generated from drivers/wdk-defs/ntoskrnl.def)
+#   - qcwlanhmt8380:     WOA-Project CRD cab 200.0.57.0 + TB710FU-WOA
+#                        patch_qcwlan.py (surgical binary + INF patch, version-gated)
+#   - Adreno750 KMD:     TB710FU-WOA drivers/tb710gpu + vendored ycccx OPD2404
+#                        patches (vendor/woa-opd2404/patches/gpu, git-am verified
+#                        clean on the pinned SHA), packaged KMD-only for PE.
+# Signing uses an ephemeral per-run test cert; the .cer ships in the artifact so
+# the PE harness can trust it offline (testsigning devices only).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/woa-driver-test]
+    paths:
+      - '.github/workflows/build-woa-drivers.yml'
+      - 'scripts/stage3-drivers/wifi/**'
+      - 'scripts/stage3-drivers/gpu/**'
+      - 'vendor/woa-opd2404/patches/gpu/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-woa-drivers
+  cancel-in-progress: false
+
+env:
+  TB710FU_SHA: 8fa14c359f61d23d89373e99fcbf7c0a1309e008
+  QCWLAN_CAB_URL: https://raw.githubusercontent.com/WOA-Project/Qualcomm-Reference-Drivers/master/8380_CRD/200.0.57.0/qcwlanhmt8380.cab
+
+jobs:
+  wifi-drivers:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate LLVM toolchain (clang / lld-link / llvm-dlltool)
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -property installationPath
+          $llvm = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          # llvm-objdump is required at runtime by patch_qcwlan.py (subprocess).
+          foreach ($t in 'clang.exe', 'lld-link.exe', 'llvm-dlltool.exe', 'llvm-objdump.exe') {
+            if (-not (Test-Path (Join-Path $llvm $t))) { throw "missing $t under $llvm" }
+          }
+          Write-Host "LLVM at $llvm"
+          Add-Content $env:GITHUB_PATH $llvm
+          clang --version | Select-Object -First 1
+
+      - name: Fetch TB710FU-WOA at pinned SHA
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/deinthoedoka/TB710FU-WOA C:\tb710fu
+          git -C C:\tb710fu fetch --depth 1 origin $env:TB710FU_SHA
+          git -C C:\tb710fu checkout --quiet FETCH_HEAD
+          git -C C:\tb710fu log --oneline -1
+
+      - name: Build tb710wcn.sys (bridge)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\build | Out-Null
+          Set-Location C:\build
+          $src = 'C:\tb710fu\drivers\tb710wcn'
+          $def = 'C:\tb710fu\drivers\wdk-defs\ntoskrnl.def'
+          llvm-dlltool -m arm64 -d $def -l ntoskrnl.lib
+          clang --target=aarch64-pc-windows-msvc -std=c11 -O2 -Wall -Wextra `
+            -ffreestanding -fno-stack-protector -fno-exceptions `
+            -mno-outline-atomics -mgeneral-regs-only `
+            -c "$src\tb710wcn.c" -o tb710wcn.obj
+          lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.0 /ENTRY:DriverEntry `
+            /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /TSAWARE:NO /RELEASE `
+            /OPT:REF /OPT:ICF /OUT:tb710wcn.sys tb710wcn.obj ntoskrnl.lib
+          if (-not (Test-Path tb710wcn.sys)) { throw 'tb710wcn.sys not produced' }
+          $b = [IO.File]::ReadAllBytes('tb710wcn.sys')
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $mach = [BitConverter]::ToUInt16($b, $pe + 4)
+          Write-Host ("tb710wcn.sys {0} bytes machine=0x{1:X4}" -f $b.Length, $mach)
+          if ($mach -ne 0xAA64) { throw 'not ARM64' }
+
+      - name: Fetch + unpack + patch qcwlanhmt8380 cab
+        shell: pwsh
+        working-directory: C:\build
+        run: |
+          curl.exe -sSL -o qcwlanhmt8380.cab $env:QCWLAN_CAB_URL
+          if (-not (Test-Path qcwlanhmt8380.cab)) { throw 'cab download failed' }
+          $orig = 'C:\build\work\woa-drivers\wcn7850\orig\hmt'
+          New-Item -ItemType Directory -Force -Path $orig | Out-Null
+          expand.exe qcwlanhmt8380.cab -F:* $orig | Out-Null
+          if (-not (Test-Path (Join-Path $orig 'qcwlanhmt8380.sys'))) {
+            Get-ChildItem $orig -Recurse | ForEach-Object { Write-Host $_.FullName }
+            throw 'qcwlanhmt8380.sys not found in cab (wrong version?)'
+          }
+          # patch_qcwlan.py resolves work\... relative to cwd; run from C:\build.
+          python C:\tb710fu\drivers\tb710wcn\patch_qcwlan.py
+          if ($LASTEXITCODE -ne 0) { throw 'patch_qcwlan.py failed (version gate?)' }
+          $out = 'C:\build\work\woa-drivers\wcn7850\out\qcwlan'
+          if (-not (Test-Path (Join-Path $out 'qcwlanhmt8380.sys'))) { throw 'patched sys missing' }
+          Get-ChildItem $out | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
+
+      - name: Sign bridge + qcwlan packages, export cert
+        shell: pwsh
+        working-directory: C:\build
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-wifi-test' `
+            -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddYears(2)
+          $outRoot = 'C:\build\out-wifi'
+          $bridge = Join-Path $outRoot 'bridge'
+          $qcwlan = Join-Path $outRoot 'qcwlan'
+          New-Item -ItemType Directory -Force -Path $bridge, $qcwlan | Out-Null
+          Copy-Item tb710wcn.sys $bridge; Copy-Item C:\tb710fu\drivers\tb710wcn\tb710wcn.inf $bridge
+          Copy-Item C:\build\work\woa-drivers\wcn7850\out\qcwlan\* $qcwlan
+          foreach ($pair in @(
+            @{ Dir = $bridge; Sys = 'tb710wcn.sys'; Cat = 'tb710wcn.cat' },
+            @{ Dir = $qcwlan; Sys = 'qcwlanhmt8380.sys'; Cat = 'qcwlanhmt8380.cat' }
+          )) {
+            Remove-Item (Join-Path $pair.Dir $pair.Cat) -Force -ErrorAction SilentlyContinue
+            $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $pair.Dir $pair.Sys) -Certificate $cert -HashAlgorithm SHA256
+            Write-Host ("sign {0}: {1}" -f $pair.Sys, $s1.Status)
+            New-FileCatalog -Path $pair.Dir -CatalogFilePath (Join-Path $pair.Dir $pair.Cat) -CatalogVersion 2 | Out-Null
+            $s2 = Set-AuthenticodeSignature -FilePath (Join-Path $pair.Dir $pair.Cat) -Certificate $cert -HashAlgorithm SHA256
+            Write-Host ("sign {0}: {1}" -f $pair.Cat, $s2.Status)
+          }
+          Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-wifi-test.cer') | Out-Null
+          Get-ChildItem $outRoot -Recurse -File | ForEach-Object { Write-Host ($_.FullName.Substring($outRoot.Length) + '  ' + $_.Length) }
+
+      - name: Upload wifi driver artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wifi-opd2404
+          path: C:\build\out-wifi\**
+          if-no-files-found: error
+          retention-days: 30
+
+  gpu-driver:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure WDK (km headers + ARM64 libs)
+        shell: pwsh
+        run: |
+          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
+          function HasKmdf { (Get-ChildItem "$w10\Include" -Recurse -Filter 'wdm.h' -EA SilentlyContinue | Where-Object { $_.FullName -match '\\km\\' }).Count -gt 0 }
+          if (HasKmdf) { Write-Host 'WDK already present'; exit 0 }
+          foreach ($id in 'Microsoft.WindowsSDK.10.0.26100', 'Microsoft.WindowsWDK.10.0.26100') {
+            winget install --source winget --exact --id $id --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+            Write-Host "winget $id exit=$LASTEXITCODE"
+          }
+          if (HasKmdf) { Write-Host 'WDK installed via winget'; exit 0 }
+          try {
+            $exe = "$env:TEMP\wdksetup.exe"
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2272234' -OutFile $exe -UseBasicParsing
+            Start-Process -FilePath $exe -ArgumentList '/quiet', '/norestart', '/features', '+' -Wait -NoNewWindow
+          } catch { Write-Host "direct err: $_" }
+          if (HasKmdf) { Write-Host 'WDK installed via bootstrapper'; exit 0 }
+          Write-Host '::error:: WDK install failed; listing Include versions:'
+          Get-ChildItem "$w10\Include" -Directory | ForEach-Object { $_.Name }
+          exit 1
+
+      - name: Locate LLVM toolchain
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -property installationPath
+          $llvm = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          foreach ($t in 'clang.exe', 'lld-link.exe') {
+            if (-not (Test-Path (Join-Path $llvm $t))) { throw "missing $t under $llvm" }
+          }
+          Add-Content $env:GITHUB_PATH $llvm
+          clang --version | Select-Object -First 1
+
+      - name: Fetch TB710FU-WOA + apply vendored ycccx OPD2404 patches
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/deinthoedoka/TB710FU-WOA C:\tb710fu
+          git -C C:\tb710fu fetch --depth 1 origin $env:TB710FU_SHA
+          git -C C:\tb710fu checkout --quiet FETCH_HEAD
+          git -C C:\tb710fu config user.email ci@caihong.local
+          git -C C:\tb710fu config user.name caihong-ci
+          $patches = (Get-ChildItem "$env:GITHUB_WORKSPACE\vendor\woa-opd2404\patches\gpu\*.patch" | Sort-Object Name).FullName
+          git -C C:\tb710fu am $patches
+          git -C C:\tb710fu log --oneline -12
+
+      - name: Build Adreno750.sys (KMD, patched)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\build | Out-Null
+          $root = 'C:\tb710fu\drivers\tb710gpu'
+          $src = Join-Path $root 'src'
+          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
+          $ver = (Get-ChildItem "$w10\Include" -Directory | Select-Object -First 1).Name
+          $libdir = Join-Path $w10 "Lib\$ver\km\ARM64"
+          foreach ($lib in 'ntoskrnl.lib', 'hal.lib', 'displib.lib', 'libcntpr.lib', 'bufferoverflowfastfailk.lib') {
+            if (-not (Test-Path (Join-Path $libdir $lib))) {
+              Write-Host "missing $lib; listing $libdir :"
+              Get-ChildItem $libdir -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }
+              throw "WDK ARM64 lib missing: $lib"
+            }
+          }
+          Set-Location C:\build
+          $cflags = @(
+            '--target=aarch64-pc-windows-msvc', '-fms-extensions', '-fms-compatibility',
+            '-fms-compatibility-version=19.38',
+            '-D_ARM64_', '-DARM64', '-D_WIN64', '-D_KERNEL_MODE',
+            '-DNTDDI_VERSION=0x0A00000F', '-DPOOL_ZERO_DOWN_LEVEL_SUPPORT=1',
+            '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-mno-stack-arg-probe',
+            '-O2', '-w',
+            "-I$src", "-I$root",
+            "-isystem", "$w10\Include\$ver\km",
+            "-isystem", "$w10\Include\$ver\shared",
+            "-isystem", "$w10\Include\$ver\km\crt",
+            "-isystem", "$w10\Include\$ver\um\shared",
+            "-isystem", "$w10\Include\$ver\ucrt"
+          )
+          foreach ($f in 'a740_sched.c', 'ddi.c', 'disp.c', 'eng.c', 'hw.c', 'log.c', 'msm.c') {
+            Write-Host "[CC] $f"
+            & clang @cflags -c (Join-Path $src $f) -o ([IO.Path]::GetFileNameWithoutExtension($f) + '.obj')
+            if ($LASTEXITCODE -ne 0) { throw "compile failed: $f" }
+          }
+          Write-Host '[AS] smc_arm64.S'
+          & clang @cflags -c (Join-Path $src 'smc_arm64.S') -o smc_arm64.obj
+          if ($LASTEXITCODE -ne 0) { throw 'assemble failed: smc_arm64.S' }
+          $libs = @('ntoskrnl.lib', 'hal.lib', 'displib.lib', 'libcntpr.lib', 'bufferoverflowfastfailk.lib') |
+            ForEach-Object { Join-Path $libdir $_ }
+          Write-Host '[LD] Adreno750.sys'
+          & lld-link /NOLOGO /DRIVER /SUBSYSTEM:NATIVE,10.00 /OSVERSION:10.0 `
+            /BASE:0x1C0000000 /DYNAMICBASE /HIGHENTROPYVA /FIXED:NO /NXCOMPAT `
+            /TSAWARE:NO /INTEGRITYCHECK /INCREMENTAL:NO /MERGE:.rdata=.text `
+            /ENTRY:GsDriverEntry /OUT:Adreno750.sys (Get-ChildItem *.obj | ForEach-Object { $_.FullName }) $libs
+          if ($LASTEXITCODE -ne 0) { throw 'link failed' }
+          $b = [IO.File]::ReadAllBytes('Adreno750.sys')
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $mach = [BitConverter]::ToUInt16($b, $pe + 4)
+          $sub = [BitConverter]::ToUInt16($b, $pe + 24 + 68)
+          Write-Host ("Adreno750.sys {0:n0} bytes machine=0x{1:X4} sub={2}" -f $b.Length, $mach, $sub)
+          if ($mach -ne 0xAA64 -or $sub -ne 1) { throw 'bad PE header' }
+
+      - name: Sign GPU PE package (KMD-only INF), export cert
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-gpu-test' `
+            -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddYears(2)
+          $outRoot = 'C:\build\out-gpu'
+          New-Item -ItemType Directory -Force -Path $outRoot | Out-Null
+          Copy-Item C:\build\Adreno750.sys $outRoot
+          Copy-Item "$env:GITHUB_WORKSPACE\scripts\stage3-drivers\gpu\Adreno750-pe.inf" (Join-Path $outRoot 'Adreno750.inf')
+          $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.sys') -Certificate $cert -HashAlgorithm SHA256
+          Write-Host ("sign Adreno750.sys: {0}" -f $s1.Status)
+          New-FileCatalog -Path $outRoot -CatalogFilePath (Join-Path $outRoot 'Adreno750.cat') -CatalogVersion 2 | Out-Null
+          $s2 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.cat') -Certificate $cert -HashAlgorithm SHA256
+          Write-Host ("sign Adreno750.cat: {0}" -f $s2.Status)
+          Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-gpu-test.cer') | Out-Null
+          Get-ChildItem $outRoot -File | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
+
+      - name: Upload GPU driver artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-opd2404
+          path: C:\build\out-gpu\**
+          if-no-files-found: error
+          retention-days: 30
