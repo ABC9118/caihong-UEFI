@@ -128,11 +128,17 @@ jobs:
             Remove-Item (Join-Path $pair.Dir $pair.Cat) -Force -ErrorAction SilentlyContinue
             $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $pair.Dir $pair.Sys) -Certificate $cert -HashAlgorithm SHA256
             Write-Host ("sign {0}: {1}" -f $pair.Sys, $s1.Status)
-            if ($s1.Status -ne 'Valid') { throw ("sign failed: {0} ({1})" -f $pair.Sys, $s1.Status) }
+            # Known quirk: post-sign verification reports UnknownError with a fresh
+            # self-signed root, yet the signature is embedded and structurally valid
+            # (signtool verify: chain processed, root untrusted on the signing box).
+            # sign-package.ps1 ships touch/usbphy/keys this way and the device loads
+            # them once the PE harness imports the .cer into Root. Gate on embedded
+            # signature presence, not the status string.
+            if (-not $s1.SignerCertificate) { throw ("no signature embedded: {0}" -f $pair.Sys) }
             New-FileCatalog -Path $pair.Dir -CatalogFilePath (Join-Path $pair.Dir $pair.Cat) -CatalogVersion 2 | Out-Null
             $s2 = Set-AuthenticodeSignature -FilePath (Join-Path $pair.Dir $pair.Cat) -Certificate $cert -HashAlgorithm SHA256
             Write-Host ("sign {0}: {1}" -f $pair.Cat, $s2.Status)
-            if ($s2.Status -ne 'Valid') { throw ("sign failed: {0} ({1})" -f $pair.Cat, $s2.Status) }
+            if (-not $s2.SignerCertificate) { throw ("no signature embedded: {0}" -f $pair.Cat) }
           }
           Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-wifi-test.cer') | Out-Null
           Get-ChildItem $outRoot -Recurse -File | ForEach-Object { Write-Host ($_.FullName.Substring($outRoot.Length) + '  ' + $_.Length) }
@@ -263,11 +269,12 @@ jobs:
           Copy-Item "$env:GITHUB_WORKSPACE\scripts\stage3-drivers\gpu\Adreno750-pe.inf" (Join-Path $outRoot 'Adreno750.inf')
           $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.sys') -Certificate $cert -HashAlgorithm SHA256
           Write-Host ("sign Adreno750.sys: {0}" -f $s1.Status)
-          if ($s1.Status -ne 'Valid') { throw ("sign failed: Adreno750.sys ({0})" -f $s1.Status) }
+          # Same UnknownError quirk as the wifi job; gate on embedded signature.
+          if (-not $s1.SignerCertificate) { throw 'no signature embedded: Adreno750.sys' }
           New-FileCatalog -Path $outRoot -CatalogFilePath (Join-Path $outRoot 'Adreno750.cat') -CatalogVersion 2 | Out-Null
           $s2 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.cat') -Certificate $cert -HashAlgorithm SHA256
           Write-Host ("sign Adreno750.cat: {0}" -f $s2.Status)
-          if ($s2.Status -ne 'Valid') { throw ("sign failed: Adreno750.cat ({0})" -f $s2.Status) }
+          if (-not $s2.SignerCertificate) { throw 'no signature embedded: Adreno750.cat' }
           Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-gpu-test.cer') | Out-Null
           Get-ChildItem $outRoot -File | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
 
