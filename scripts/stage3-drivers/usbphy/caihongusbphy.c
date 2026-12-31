@@ -110,13 +110,14 @@ static VOID LogOpen(VOID) {
   RtlInitUnicodeString(&path, L"\\SystemRoot\\caihongusbphy.log");
   InitObjAttr(&oa, &path, OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE);
   /* Share with readers: the live harness snapshots this log while the driver
-     may still be loaded.  Stopping the service before the snapshot remains
-     the deterministic handle release (run 2026-12-31 lost the log to this
-     exclusive handle); sharing additionally lets cmd-type and friends read
-     the file mid-session. */
+     may still be loaded (run 2026-12-31 lost the log to the exclusive
+     handle).  FILE_SHARE_READ alone suffices and is the only share flag the
+     freestanding wdm subset defines (CI 52880296968: FILE_SHARE_WRITE
+     undeclared): a Read-access opener with a full share mask (cmd type)
+     passes the sharing matrix against our Write access. */
   st = ZwCreateFile(&g_Log, GENERIC_WRITE | SYNCHRONIZE, &oa, &iosb, NULL,
                     FILE_ATTRIBUTE_NORMAL,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    FILE_SHARE_READ,
                     FILE_OVERWRITE_IF,
                     FILE_SYNCHRONOUS_IO_NONALERT, NULL, 0);
   g_LogReady = NT_SUCCESS(st);

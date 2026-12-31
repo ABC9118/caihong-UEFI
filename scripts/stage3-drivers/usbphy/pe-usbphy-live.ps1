@@ -147,22 +147,37 @@ if ($InstanceId) {
 Report-Capture 'pnputil scan-devices' (Invoke-Capture 'pnputil.exe' '/scan-devices' 30000)
 Start-Sleep -Seconds 3
 
-# The driver holds its log handle exclusively (ShareAccess=0) until
-# DriverUnload, so the 2026-12-31 run lost the log to a sharing violation at
-# snapshot time.  Stop the service first - this probe has no IRPs, threads or
-# device object, so the unload is trivially safe and ZwClose releases the
-# file - then copy with retries in case PnP's asynchronous stop is in flight.
+# Run 2 (2026-12-31) proved the drvload instance outlives every SCM/PnP stop
+# (sc stop -> 1052, sc query STOPPED/1077, yet the log handle stayed open),
+# so retrieval must tolerate a live holder: sc stop first for PnP-side
+# instances, then a method chain - Copy-Item (file free), cmd type (full-
+# sharing opener, works against the ShareAccess build), .NET Open with
+# FileShare.ReadWrite (last resort).
 Report-Capture 'sc stop before snapshot' (Invoke-Capture 'sc.exe' 'stop caihongusbphy' 20000)
 Start-Sleep -Seconds 2
 # Snapshot the driver log + setupapi back to the ESP (FAT survives the session).
 if (Test-Path -LiteralPath $DriverLog) {
     $Snap = Join-Path $Root ('driver-log-' + (Get-Date -Format 'HHmmss') + '.txt')
     $Copied = $false
-    foreach ($Attempt in 1..3) {
-        try { Copy-Item -LiteralPath $DriverLog $Snap -Force; $Copied = $true; Add-Log 'driver log snapshotted to ESP'; break }
-        catch { Add-Log ("driver log snapshot attempt {0} failed: {1}" -f $Attempt, $_.Exception.Message); Start-Sleep -Seconds 2 }
+    try { Copy-Item -LiteralPath $DriverLog $Snap -Force; $Copied = $true; Add-Log 'driver log snapshotted to ESP (Copy-Item)' }
+    catch { Add-Log ("snapshot Copy-Item failed: " + $_.Exception.Message) }
+    if (-not $Copied) {
+        $r = Invoke-Capture 'cmd.exe' ('/c type "{0}" > "{1}"' -f $DriverLog, $Snap) 30000
+        if ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath $Snap) -and ((Get-Item -LiteralPath $Snap).Length -gt 0)) {
+            $Copied = $true; Add-Log 'driver log snapshotted to ESP (cmd type)'
+        } else { Add-Log ("snapshot cmd type failed exit={0}" -f $r.ExitCode) }
     }
-    if (-not $Copied) { Add-Log 'driver log snapshot FAILED after 3 attempts (log still locked)' }
+    if (-not $Copied) {
+        $fs = $null; $out = $null
+        try {
+            $fs = [System.IO.File]::Open($DriverLog, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $out = [System.IO.File]::OpenWrite($Snap)
+            $fs.CopyTo($out)
+            $Copied = $true; Add-Log 'driver log snapshotted to ESP (.NET Open FileShare.ReadWrite)'
+        } catch { Add-Log ("snapshot .NET Open failed: " + $_.Exception.Message) }
+        finally { if ($fs) { try { $fs.Dispose() } catch {} }; if ($out) { try { $out.Dispose() } catch {} } }
+    }
+    if (-not $Copied) { Add-Log 'driver log snapshot FAILED by all methods (log still locked)' }
 } else {
     Add-Log 'no \SystemRoot\caihongusbphy.log yet (driver may not have loaded)'
 }
