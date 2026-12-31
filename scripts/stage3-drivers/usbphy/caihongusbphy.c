@@ -241,6 +241,9 @@ static VOID LogStrLen(PCSTR S, ULONG Len) {
   IO_STATUS_BLOCK iosb;
   if (!g_LogReady || g_Log == NULL || Len == 0) { return; }
   (VOID)ZwWriteFile(g_Log, NULL, NULL, NULL, &iosb, (PVOID)S, Len, NULL, NULL);
+  /* Make the step marker durable before the next MMIO access: a 0x124
+     bugcheck otherwise loses the ESP FAT buffer cached in the PE kernel. */
+  (VOID)ZwFlushBuffersFile(g_Log, &iosb);
 }
 
 static VOID LogLine(PCSTR S) {
@@ -268,14 +271,16 @@ static VOID LogHex(PCSTR Label, ULONG V) {
 #endif // CH_USBPHY_MAP_MATRIX
 
 #if CH_USBPHY_MAP_MATRIX
-// One mapping attempt with a prebuilt request label; logs the request and the
-// resulting VA, returns the VA (0 = failure).  Legacy routes to the 2-arg
-// MmMapIoSpace (the real export takes two arguments; a third is ignored).
+// One mapping attempt with a prebuilt request label; logs and flushes the
+// request before entering the kernel mapper, then records the resulting VA.
+// A 0x124 inside either mapper therefore leaves its target on the ESP log.
+// Legacy routes to the 2-arg MmMapIoSpace (the real export takes two
+// arguments; a third is ignored).
 static UINTN MapTry(PCSTR Req, PHYSICAL_ADDRESS Pa, ULONG Sz, ULONG Protect, BOOLEAN Legacy) {
   UINTN va;
+  LogLine(Req);
   if (Legacy) { va = (UINTN)MmMapIoSpace(Pa, Sz); }
   else        { va = (UINTN)MmMapIoSpaceEx(Pa, Sz, Protect); }
-  LogLine(Req);
   LogHex("  VA", (ULONG)va);
   return va;
 }
