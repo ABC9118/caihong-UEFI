@@ -223,6 +223,26 @@ run-52786993512）放 `\caihong\usbphy-live\`，设备端与主机端 SHA-256 �
 `pe-usbphy-boot.cmd` 入 `Windows\System32\`，`winpeshl.ini` 在触摸行之后
 加一行 `cmd.exe /c` 调用（该 cmd 已随包放在 ESP 备用）。
 
+### 4.5 启动日志：每次开机一个新编号文件
+
+`CaiHongDiag` 每次启动扫描 ESP 根目录，取第一个不存在的
+`\caihong-log-NNN.txt`（001–999）作为本次会话文件；定时器、EoD、RTB 和结束
+页刷新都只刷新这个编号，并在刷新前以读写模式删除、重建该文件。若删除不能
+返回精确的 `EFI_SUCCESS`，就换下一个空编号，绝不回退到旧固定名，也不在旧
+字节上截短覆盖。旧的 `\caihong-log.txt` 只保留作历史，不再写入。
+
+启动测试后回 Android、保持解锁并接好 ADB，在工作区运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File `
+  '.\scripts\tools\pull-caihong-esp-logs.ps1'
+```
+
+脚本按需只读挂载 ESP，只拉编号 `caihong-log-NNN.txt` 与
+`caihong\usbphy-live\` 下的驱动/运行/SetupAPI 证据到电脑
+`参考资料\设备日志\<时间戳>-uefi-logs\`，随后卸载它自己挂载的 ESP。没有
+编号日志时以非零状态结束并明确报错，不会把固定名的拼接文件冒充新日志。
+
 ## 5. 部署 WIM 到 ESP
 
 1. 让设备处于 ESP 未被 WinPE 使用的状态，并保留主机备份。

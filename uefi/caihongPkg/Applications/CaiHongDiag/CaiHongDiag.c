@@ -49,6 +49,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
+#include <Library/PrintLib.h>
 #include <Library/DebugLib.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/AcpiTable.h>
@@ -249,6 +250,8 @@ STATIC EFI_EVENT mRtbEvent;
 STATIC EFI_EVENT mTimerEvent;
 STATIC BOOLEAN   mFlushing;
 STATIC UINTN     ExportBase;    // iter3.30 提升至文件级（tee/回调/巡游共用）
+STATIC CHAR16    mLogName[32];
+STATIC UINTN     mLogSeq;
 
 //
 // 32 位十六进制格式化（不依赖 Print 的 %x 位宽行为，AARCH64 上 %x 为 UINTN）。
@@ -811,8 +814,9 @@ ReportMemoryView (IN CONST CHAR16 *Tag)
 
 //
 // iter3.30：巡游日志 tee 到 ESP（giulia LogToFileDxe 同款思路，适配本模块
-//   CHDD 缓冲）。此后巡游地面真值可脱机读取（\caihong-log.txt），不再依赖
-//   拍照；蓝屏/黑屏后的 bootmgr 时代文本也保留在屏幕上最后一次 flush 为止。
+//   CHDD 缓冲）。此后巡游地面真值可脱机读取（每次启动的
+//   \caihong-log-NNN.txt），不再依赖拍照；蓝屏/黑屏后的 bootmgr 时代文本也
+//   保留在屏幕上最后一次 flush 为止。
 //   触发点：2s 定时器（BDS 连盘后增量落盘）+ EoD + RTB + EBS + 巡游结束。
 //   定义置于 EodAcpiCheck/RtbMatCheck 之前（run#63 构建教训：回调先引用，
 //   C99 禁止隐式函数声明）。
@@ -872,20 +876,74 @@ FlushLogToFile (VOID)
   mFlushing = TRUE;
   Status = FindEspVolume (&Root);
   if (!EFI_ERROR (Status)) {
-    // audit BUG-4 fix v2：UEFI SimpleFileSystem 协议无 truncate API
-    // （EFI_FILE_PROTOCOL 没有 SetEndOfFile 成员——v1 修复误用它，被 CI
-    // 编译门拦截：no member named 'SetEndOfFile'。协议内截断 = 先删除
-    // 旧文件（Delete 顺带关闭句柄），下方 CREATE 打开即产出全新零长文件）。
-    {
-      EFI_FILE_PROTOCOL *Stale = NULL;
-      if (!EFI_ERROR (Root->Open (Root, &Stale, L"\\caihong-log.txt",
-                                  EFI_FILE_MODE_READ, 0))) {
-        Stale->Delete (Stale);
+    if (mLogSeq == 0) {
+      // One numbered log per boot, never the legacy fixed-name file.  A
+      // previous boot may have left any fixed-name tail behind; a fresh name
+      // makes that stale data unreachable from this session's log.
+      for (mLogSeq = 1; mLogSeq < 1000; mLogSeq++) {
+        EFI_FILE_PROTOCOL *Probe = NULL;
+        UnicodeSPrint (mLogName, sizeof (mLogName),
+                       L"\\caihong-log-%03d.txt", mLogSeq);
+        Status = Root->Open (Root, &Probe, mLogName, EFI_FILE_MODE_READ, 0);
+        if (Status == EFI_NOT_FOUND) {
+          break;
+        }
+        if (!EFI_ERROR (Status)) {
+          Probe->Close (Probe);
+        }
+      }
+      if (mLogSeq >= 1000) {
+        mLogName[0] = L'\0';
       }
     }
-    Status = Root->Open (Root, &File, L"\\caihong-log.txt",
-                         EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
-    if (!EFI_ERROR (Status)) {
+
+    // Reuse this boot's numbered file across timer/EoD/RTB snapshots, but only
+    // after deleting and recreating it.  FAT refuses Delete() on a file
+    // opened read-only (EFI_WRITE_PROTECTED), and EFI_WARN_DELETE_FAILURE is a
+    // warning rather than an EFI_ERROR.  Therefore: delete with READ|WRITE,
+    // require exactly EFI_SUCCESS, and move to the next fresh name if delete
+    // cannot be proved.  This also removes a shorter snapshot's old tail.
+    while (mLogSeq > 0 && mLogSeq < 1000) {
+      UnicodeSPrint (mLogName, sizeof (mLogName),
+                     L"\\caihong-log-%03d.txt", mLogSeq);
+      Status = Root->Open (Root, &File, mLogName,
+                           EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
+      if (!EFI_ERROR (Status)) {
+        Status = File->Delete (File);
+        if (Status != EFI_SUCCESS) {
+          // Never delete another boot's file while looking for a fresh name.
+          UINTN Next;
+          for (Next = mLogSeq + 1; Next < 1000; Next++) {
+            EFI_FILE_PROTOCOL *Probe = NULL;
+            UnicodeSPrint (mLogName, sizeof (mLogName),
+                           L"\\caihong-log-%03d.txt", Next);
+            Status = Root->Open (Root, &Probe, mLogName,
+                                 EFI_FILE_MODE_READ, 0);
+            if (Status == EFI_NOT_FOUND) {
+              mLogSeq = Next;
+              break;
+            }
+            if (!EFI_ERROR (Status)) {
+              Probe->Close (Probe);
+            }
+          }
+          if (Next >= 1000) {
+            mLogSeq = 0;
+          }
+          continue;
+        }
+      } else if (Status != EFI_NOT_FOUND) {
+        mLogSeq = 0;
+        break;
+      }
+      Status = Root->Open (Root, &File, mLogName,
+                           EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE |
+                           EFI_FILE_MODE_CREATE, 0);
+      if (EFI_ERROR (Status)) {
+        mLogSeq = 0;
+        break;
+      }
+
       File->SetPosition (File, 0);
       Length = mLogTotal;
       Status = File->Write (File, &Length, (VOID *)(UINTN)ExportBase);
@@ -917,7 +975,9 @@ FlushLogToFile (VOID)
 
       File->Flush (File);
       File->Close (File);
-      LogAscii("log tee: flushed to ESP \\caihong-log.txt\n");
+      LogAscii("log tee: flushed to ESP ");
+      LogAscii("\\caihong-log-NNN.txt (one fresh numbered file per boot)\n");
+      break;
     }
     Root->Close (Root);
   }
@@ -2335,7 +2395,7 @@ CaiHongDiagEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
     Line(L" bytes)\n");
   }
   Line(L"  summary: UEFI_Log @0x81CE4000 (magic CHLG)\n");
-  Line(L"  log tee: ESP \\caihong-log.txt (2s timer + EoD + RTB flush)\n");
+  Line(L"  log tee: ESP \\caihong-log-NNN.txt (new file per boot; 2s timer + EoD + RTB flush)\n");
   Line(L"  no input channel in v1 (USB host/XHCI, serial, touch = vendor binaries)\n");
 #if CH_USB_WRITE_PROBES_ENABLE
   Line(L"  [6w]/[6x]/[6y] wrote regs (adjudication+replay+RPMH-probe no-op); RAM-only.\n");
