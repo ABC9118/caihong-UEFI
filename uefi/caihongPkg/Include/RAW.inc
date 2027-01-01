@@ -18,6 +18,19 @@ FILE FREEFORM = 21E9BDD9-6C3F-4F10-84A5-BBEC322741F1 {
   SECTION RAW = caihongPkg/Binaries/RawFiles/uefipil.cfg
 }
 #
+# 2027-01-01 USB A 路线第二轮：两个原厂 PIL 可执行不再作为 DXE 驱动打包
+# （binary-only INF 的 DEPEX 过不了 GenFds），改为 FREEFORM + PE32 节，
+# 由 CaiHongAdspPilDxe 在 BDS 应用级用 LoadImage/StartImage 现场拉起。
+# FFS 文件 GUID 与原厂 stock_pl2.bin 逐字一致。
+FILE FREEFORM = 8CF9C920-D5E6-4DAC-BEF9-6E6A4EEC7ADD {
+  SECTION UI = "PILProxyDxe"
+  SECTION PE32 = caihongPkg/Binaries/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.efi
+}
+FILE FREEFORM = 1D317734-4083-47C6-83EA-E3A42F2A6BFF {
+  SECTION UI = "PILDxe"
+  SECTION PE32 = caihongPkg/Binaries/QcomPkg/Drivers/PILDxe/PILDxe.efi
+}
+#
 # TODO（迭代 2，uefi-gate）：若决定嵌入红acted DTB 供 DtPlatformDxe 使用，
 # 在此处追加（GUID 25462CDA-221F-47DF-AC1D-259CFAA4E326）：
 #   FILE FREEFORM = 25462CDA-221F-47DF-AC1D-259CFAA4E326 {

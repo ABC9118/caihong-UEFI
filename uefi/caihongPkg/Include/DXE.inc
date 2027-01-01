@@ -48,11 +48,12 @@
   #   per-boot capid（giulia 同 SoC 实证，run#80 黑屏候选根因）。
   INF caihongPkg/Drivers/FdtDxe/FdtDxe.inf
 
-  # USB A-route: the stock PIL chain is intentionally NOT packed into the
-  # diagnostic FD. Binary-only PILDxe lost its stock AE37B942 DEPEX when
-  # GenFds wrapped it, so it dispatched unconditionally and hung before BDS.
-  # Keep the sources/binaries in-tree for provenance; re-enable only after
-  # the stock dependency gate is proven to survive FFS packaging.
+  # USB A-route 第二轮：两个原厂 PIL 可执行改走 RAW.inc 的 FREEFORM 文件，
+  # 不再作为 DXE 驱动派发（binary-only INF 的 DEPEX 过不了 GenFds）。
+  # CaiHongScmDxe 提供 gQcomScmProtocolGuid（原厂 PILDxe 的 SCM 依赖），
+  # CaiHongAdspPilDxe 在 BDS 应用级用 LoadImage/StartImage 拉起它们。
+  INF caihongPkg/Drivers/CaiHongScmDxe/CaiHongScmDxe.inf
+  INF caihongPkg/Drivers/CaiHongAdspPilDxe/CaiHongAdspPilDxe.inf
 
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
 

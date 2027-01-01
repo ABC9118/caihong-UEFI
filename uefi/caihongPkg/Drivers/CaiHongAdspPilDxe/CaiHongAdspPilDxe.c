@@ -19,6 +19,8 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiDriverEntryPoint.h>
+#include <Pi/PiFirmwareFile.h>
+#include <Protocol/FirmwareVolume2.h>
 #include <Protocol/PartitionInfo.h>
 #include <Protocol/SimpleFileSystem.h>
 
@@ -49,6 +51,73 @@ STATIC EFI_GUID  mPilGuid = {
 };
 
 STATIC BOOLEAN    mDone;
+
+STATIC EFI_GUID  mPilProxyFileGuid = {
+  0x8CF9C920, 0xD5E6, 0x4DAC, { 0xBE, 0xF9, 0x6E, 0x6A, 0x4E, 0xEC, 0x7A, 0xDD }
+};
+STATIC EFI_GUID  mPilFileGuid = {
+  0x1D317734, 0x4083, 0x47C6, { 0x83, 0xEA, 0xE3, 0xA4, 0x2F, 0x2A, 0x6B, 0xFF }
+};
+
+/**
+  Load one stock PIL executable from the FV and start it.
+
+  The two vendor PEs are packed as FREEFORM files (no dispatch) because a
+  binary-only INF cannot carry its DEPEX through GenFds. Starting them from
+  the BDS application level keeps them out of the DXE dispatch order while
+  still giving PILDxe the application context the stock charger flow uses.
+**/
+STATIC EFI_STATUS
+StartVendorPilImage (
+  IN EFI_GUID  *FileGuid,
+  IN CONST CHAR8  *Name
+  )
+{
+  EFI_STATUS                     Status;
+  EFI_HANDLE                     *Handles;
+  UINTN                          Count;
+  UINTN                          Index;
+  EFI_FIRMWARE_VOLUME2_PROTOCOL  *Fv;
+  VOID                           *Buffer;
+  UINTN                          Size;
+  UINT32                         AuthStatus;
+  EFI_HANDLE                     ImageHandle;
+
+  Handles = NULL;
+  Count   = 0;
+  Status  = gBS->LocateHandleBuffer (ByProtocol, &gEfiFirmwareVolume2ProtocolGuid, NULL, &Count, &Handles);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: no FV2 handles %r\n", Status));
+    return Status;
+  }
+
+  Status = EFI_NOT_FOUND;
+  for (Index = 0; Index < Count; Index++) {
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiFirmwareVolume2ProtocolGuid, (VOID **)&Fv))) {
+      continue;
+    }
+
+    Buffer     = NULL;
+    Size       = 0;
+    AuthStatus = 0;
+    Status     = Fv->ReadSection (Fv, FileGuid, EFI_SECTION_PE32, 0, &Buffer, &Size, &AuthStatus);
+    if (EFI_ERROR (Status) || (Buffer == NULL) || (Size == 0)) {
+      continue;
+    }
+
+    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: %a FV image size=%lu\n", Name, (UINT64)Size));
+    Status = gBS->LoadImage (FALSE, gImageHandle, NULL, Buffer, Size, &ImageHandle);
+    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: %a LoadImage=%r\n", Name, Status));
+    if (!EFI_ERROR (Status)) {
+      Status = gBS->StartImage (ImageHandle, NULL, NULL);
+      DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: %a StartImage=%r\n", Name, Status));
+    }
+    break;
+  }
+
+  FreePool (Handles);
+  return Status;
+}
 
 STATIC VOID
 AdspPilMarker (
@@ -414,6 +483,8 @@ CaiHongAdspPilStart (
     return EFI_NOT_FOUND;
   }
 
+  StartVendorPilImage (&mPilProxyFileGuid, "PILProxyDxe");
+  StartVendorPilImage (&mPilFileGuid, "PILDxe");
   StartAdsp (ModemHandle, SlotName);
   DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: BDS application-level start end\n"));
   return EFI_SUCCESS;

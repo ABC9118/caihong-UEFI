@@ -29,6 +29,7 @@
 
 [Protocols]
   gCaiHongAdspPilProtocolGuid
+  gEfiFirmwareVolume2ProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
 

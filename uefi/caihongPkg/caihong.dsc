@@ -222,8 +222,10 @@
   caihongPkg/Drivers/CaiHongUfsHc/CaiHongUfsHc.inf
   caihongPkg/Drivers/CaiHongSpmiKeys/CaiHongSpmiKeys.inf
   caihongPkg/Drivers/FdtDxe/FdtDxe.inf
-  # USB A-route: stock PIL implementation plus the board-side slot and
-  # partition bridge. See Binaries/PROVENANCE.md for exact extraction offsets.
+  # USB A-route 第二轮：SCM 协议提供方 + BDS 应用级 PIL 入口（原厂 PILDxe
+  # 与 PILProxyDxe 作为 FREEFORM 文件入 FV，见 Include/RAW.inc）。
+  caihongPkg/Drivers/CaiHongScmDxe/CaiHongScmDxe.inf
+  caihongPkg/Drivers/CaiHongAdspPilDxe/CaiHongAdspPilDxe.inf
   # iter3.48: CaiHongUsbPhy disabled (Synchronous Exception on XPU-locked clock regs; see DXE.inc note)
   # caihongPkg/Drivers/CaiHongUsbPhy/CaiHongUsbPhy.inf
   caihongPkg/Sec/Sec.inf

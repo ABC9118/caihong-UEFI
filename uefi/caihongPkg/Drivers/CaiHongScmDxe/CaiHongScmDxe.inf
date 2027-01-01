@@ -1,0 +1,34 @@
+## @file
+#  Minimal QCOM_SCM_PROTOCOL provider (SMC SIP syscall wrapper).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = CaiHongScmDxe
+  FILE_GUID                      = 5B3C7E92-9F14-4C8A-8D2E-6E71A0B4C3D5
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = CaiHongScmInitialize
+
+[Sources]
+  CaiHongScmDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  caihongPkg/caihong.dec
+  Silicon/Qualcomm/QcomPkg/QcomPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gQcomScmProtocolGuid
+
+[Depex]
+  TRUE
