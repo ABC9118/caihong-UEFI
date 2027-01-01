@@ -376,6 +376,10 @@
  *     free-poll window (12 reads, ~12 ms) so a frame the fw delivers without
  *     a fresh INT can still land; counted as ng=<reads>/<hits> in the health
  *     line. 12 reads stays well below the ~36-idle-read fw crash threshold.
+ *   - v1.4.0.36 = quiet log. v1.4.0.35 (wndump off) cut the miss rate roughly
+ *     in half (9 of 32 -> ~4 of 36), so the log IO is clearly part of it: the
+ *     remaining per-IOCTL / per-push / per-candidate lines are now off too
+ *     (TOUCH_VERBOSE_LOG 0). The health line and the EV tip log stay.
  *   - v1.4.0.35 = logging-load test. v1.4.0.34 lost 9 of 32 taps to INT-empty
  *     frames and nothing driver-side recovers them; the loop still wrote a 40
  *     frame hex wndump per touch window (a flush per frame) plus a health line
@@ -469,6 +473,7 @@
  * thresholds, frame-skip counter) is ungated; only the two unverified-on-
  * caihong write forms are gated. Must precede first use (power cb + thread). */
 #ifndef TOUCH_T1_NOISE
+#define TOUCH_VERBOSE_LOG 0u      /* v1.4.0.36: per-IOCTL / per-push / per-candidate logs off */
 #define TOUCH_T1_NOISE 0u
 #endif
 
@@ -2409,7 +2414,7 @@ static VOID TouchThread(PVOID Ctx) {
                 /* INT shows the data level: a touch frame is pending -> read. */
                 readViaInt = TRUE;
                 E->IntDataIters++;
-                if (E->IntDataLog < 64u) {
+                if (TOUCH_VERBOSE_LOG && E->IntDataLog < 64u) {
                     E->IntDataLog++;
                     LogAppendStr(E, "T1 int data #");
                     LogAppendHex(E, E->IntDataLog, 2);
@@ -2857,7 +2862,7 @@ nvt_do_read:
                         E->CandX[s] = nowX[s];
                         E->CandY[s] = nowY[s];
                         E->CandRun[s] = 1u;
-                     if (E->SuspLogCount < 160u) {
+                     if (TOUCH_VERBOSE_LOG && E->SuspLogCount < 160u) {
                             E->SuspLogCount++;
                             LogAppendTime(E);
                             LogAppendStr(E, " T1 susp first id="); LogAppendHex(E, (UCHAR)(s + 1u), 1);
@@ -3001,12 +3006,12 @@ nvt_do_read:
                 rpt[7] = (UCHAR)(scanTime & 0xFFu);
                 rpt[8] = (UCHAR)((scanTime >> 8) & 0xFFu);
                 rpt[9] = (k == 0u) ? (UCHAR)evCnt : 0u;
-                if (k == 0u && loggedEvents < 192u) {
+                if (TOUCH_VERBOSE_LOG && k == 0u && loggedEvents < 192u) {
                     LogAppendStr(E, "T1 push begin\r\n");
                     LogFlushToFile(E);
                 }
                 TouchPushHidReport(E, rpt, HID_TOUCH_REPORT_LEN);
-                if (k == 0u && loggedEvents < 192u) {
+                if (TOUCH_VERBOSE_LOG && k == 0u && loggedEvents < 192u) {
                     LogAppendStr(E, "T1 push done\r\n");
                     LogFlushToFile(E);
                 }
@@ -3293,7 +3298,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.35 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.36 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
@@ -3764,13 +3769,15 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     /* v1.4.0.9: HIDCLASS/mshidkmdf traffic was previously invisible; the
        crash window sits between START and an unexplained REMOVE, so log
        every internal IOCTL entry and dispatch return. */
-    LogAppendTime(E);
-    LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
-    LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
-    LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
-    LogAppendStr(E, "\r\n"); TouchIoctlLogFlush(E);
+    if (TOUCH_VERBOSE_LOG) {
+        LogAppendTime(E);
+        LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
+        LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
+        LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
+        LogAppendStr(E, "\r\n"); TouchIoctlLogFlush(E);
+    }
     NTSTATUS st = TouchInternalIoctlInner(DevObj, Irp);
-    if (st != STATUS_PENDING) {
+    if (TOUCH_VERBOSE_LOG && st != STATUS_PENDING) {
         LogAppendTime(E);
         LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
         LogAppendStr(E, " ret st=0x"); LogAppendHex(E, (ULONG)st, 8);
