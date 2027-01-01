@@ -1,0 +1,193 @@
+From be310be3e9e8638fceb15806b2febf94c14d3309 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:19:42 +0800
+Subject: [PATCH] fix(gpu): remove forged-MDL mappings of dxgmms2 PFNs causing
+ 0x1A(0x1233) BSOD
+
+---
+ drivers/tb710gpu/src/ddi.c | 161 ++++---------------------------------
+ 1 file changed, 17 insertions(+), 144 deletions(-)
+
+diff --git a/drivers/tb710gpu/src/ddi.c b/drivers/tb710gpu/src/ddi.c
+index 4dd716d..e6718ba 100644
+--- a/drivers/tb710gpu/src/ddi.c
++++ b/drivers/tb710gpu/src/ddi.c
+@@ -1072,54 +1072,17 @@ static VOID GartUnmap(SIZE_T OffsetInPages, SIZE_T Pages)
+ 
+ PVOID GartMapVa(ULONGLONG Addr, SIZE_T Bytes, PMDL *Mdl)
+ {
+-    SIZE_T first, pages, i;
+-    PMDL m;
+-    PPFN_NUMBER pfn;
+-    PVOID va;
+-    BOOLEAN ok = TRUE;
+-
+-    *Mdl = NULL;
+-    if (!g_GartLockInit || Addr < A740_APERTURE_BASE || (Addr & (PAGE_SIZE - 1)) != 0 ||
+-        Bytes == 0 || Bytes > A740_APERTURE_SIZE) {
+-        return NULL;
+-    }
+-    first = (SIZE_T)((Addr - A740_APERTURE_BASE) / PAGE_SIZE);
+-    pages = ROUND_TO_PAGES(Bytes) / PAGE_SIZE;
+-    if (first > GART_PAGES || pages > GART_PAGES - first) {
+-        return NULL;
+-    }
+-    m = (PMDL)ExAllocatePool2(POOL_FLAG_NON_PAGED, MmSizeOfMdl(NULL, pages * PAGE_SIZE), A740_POOL_TAG);
+-    if (m == NULL) {
+-        return NULL;
+-    }
+-    MmInitializeMdl(m, NULL, pages * PAGE_SIZE);
+-    pfn = MmGetMdlPfnArray(m);
+-    KeWaitForSingleObject(&g_GartLock, Executive, KernelMode, FALSE, NULL);
+-    if (g_Gart == NULL) {
+-        ok = FALSE;
+-    } else {
+-        for (i = 0; i < pages; i++) {
+-            pfn[i] = g_Gart[first + i];
+-            if (pfn[i] == 0) {
+-                ok = FALSE;
+-                break;
+-            }
+-        }
++    /* Do NOT fabricate a secondary MDL over dxgmms2 aperture PFNs: g_Gart holds PFNs owned
++     * by dxgmms2's MAP_APERTURE_SEGMENT MDLs, and building a second MDL with MDL_PAGES_LOCKED
++     * set by hand causes 0x1A MEMORY_MANAGEMENT (0x1233 unlocked PFN / cache-type conflict)
++     * on Windows 11 26100+. Aperture-backed surfaces are already mapped legally via
++     * IoBuildPartialMdl in AllocMapAperture() (Al->ApVa, read by AllocPixels()). */
++    UNREFERENCED_PARAMETER(Addr);
++    UNREFERENCED_PARAMETER(Bytes);
++    if (Mdl != NULL) {
++        *Mdl = NULL;
+     }
+-    if (ok) {
+-        m->MdlFlags |= MDL_PAGES_LOCKED;
+-        va = MmMapLockedPagesSpecifyCache(m, KernelMode, MmWriteCombined, NULL, FALSE,
+-                                          NormalPagePriority | MdlMappingNoExecute);
+-    } else {
+-        va = NULL;
+-    }
+-    KeReleaseMutex(&g_GartLock, FALSE);
+-    if (!ok || va == NULL) {
+-        ExFreePoolWithTag(m, A740_POOL_TAG);
+-        return NULL;
+-    }
+-    *Mdl = m;
+-    return va;
++    return NULL;
+ }
+ 
+ VOID GartUnmapVa(PVOID Va, PMDL Mdl)
+@@ -1830,103 +1793,13 @@ static NTSTATUS APIENTRY TgBuildPagingBuffer(const HANDLE hAdapter, DXGKARG_BUIL
+                     KeReleaseSpinLock(&proc->VmLock, oldIrql);
+                 }
+             }
+-            /* WDDM 2.x GpuMmu standard surfaces (primary, shadow, staging/BitBlt redirection,
+-             * CPU-visible GDI): dxgmms2 delivers backing system-memory PFNs via UPDATE_PAGE_TABLE
+-             * instead of MAP_APERTURE_SEGMENT. Build a locked MDL and map PtVa so AllocPixels()
+-             * + EngThread Blt() + 120Hz DispScanoutWork() read/write the exact pages win32k/DWM use. */
+-            if (u->PageTableLevel == 0u && u->hAllocation != NULL && u->NumPageTableEntries > 0u) {
+-                A740_ALLOCATION *ptAl = (A740_ALLOCATION *)u->hAllocation;
+-                if (ptAl->Bo == NULL && ptAl->Size >= PAGE_SIZE &&
+-                    ptAl->Size <= (64ULL * 1024ULL * 1024ULL) &&
+-                    ((ptAl->Desc.flags & TOPAZGPU_ALLOC_F_PRIMARY) != 0 ||
+-                     ptAl->Desc.kind == D3DKMDT_STANDARDALLOCATION_SHAREDPRIMARYSURFACE ||
+-                     ptAl->Desc.kind == D3DKMDT_STANDARDALLOCATION_SHADOWSURFACE ||
+-                     ptAl->Desc.kind == D3DKMDT_STANDARDALLOCATION_STAGINGSURFACE ||
+-                     ptAl->Desc.kind == D3DKMDT_STANDARDALLOCATION_GDISURFACE)) {
+-                    SIZE_T totalPages = ptAl->Size >> PAGE_SHIFT;
+-                    SIZE_T startPage = (SIZE_T)(u->AllocationOffsetInBytes >> PAGE_SHIFT);
+-                    BOOLEAN anyInvalid = FALSE;
+-                    BOOLEAN allCoherent = TRUE;
+-                    for (UINT idx = 0; idx < u->NumPageTableEntries; idx++) {
+-                        const DXGK_PTE *pte = &u->pPageTableEntries[u->Flags.Repeat ? 0u : idx];
+-                        if (!pte->Valid || pte->PageAddress == 0ULL) {
+-                            anyInvalid = TRUE;
+-                            break;
+-                        }
+-                        if (!pte->CacheCoherent) {
+-                            allCoherent = FALSE;
+-                        }
+-                    }
+-                    if (anyInvalid) {
+-                        if (ptAl->PtVa != NULL || ptAl->PtMdl != NULL) {
+-                            AllocUnmapPt(ptAl);
+-                        }
+-                    } else {
+-                        DispScanoutLock();
+-                        if (ptAl->PtVa != NULL && ptAl->PtMdl != NULL) {
+-                            PPFN_NUMBER curPfns = MmGetMdlPfnArray(ptAl->PtMdl);
+-                            BOOLEAN pfnChanged = FALSE;
+-                            for (UINT idx = 0; idx < u->NumPageTableEntries; idx++) {
+-                                SIZE_T pg = startPage + (SIZE_T)idx;
+-                                if (pg >= totalPages) {
+-                                    break;
+-                                }
+-                                const DXGK_PTE *pte = &u->pPageTableEntries[u->Flags.Repeat ? 0u : idx];
+-                                PFN_NUMBER pfn = (PFN_NUMBER)(pte->PageAddress + (u->Flags.Repeat ? (ULONGLONG)idx : 0ULL));
+-                                if (curPfns[pg] != pfn) {
+-                                    pfnChanged = TRUE;
+-                                    break;
+-                                }
+-                            }
+-                            if (pfnChanged) {
+-                                MmUnmapLockedPages(ptAl->PtVa, ptAl->PtMdl);
+-                                ptAl->PtVa = NULL;
+-                            }
+-                        }
+-                        if (ptAl->PtMdl == NULL) {
+-                            PMDL m = IoAllocateMdl(NULL, (ULONG)ptAl->Size, FALSE, FALSE, NULL);
+-                            if (m != NULL) {
+-                                m->MdlFlags |= MDL_PAGES_LOCKED;
+-                                RtlZeroMemory(MmGetMdlPfnArray(m), totalPages * sizeof(PFN_NUMBER));
+-                                ptAl->PtMdl = m;
+-                                ptAl->PtMappedPages = 0;
+-                            }
+-                        }
+-                        if (ptAl->PtMdl != NULL && ptAl->PtVa == NULL) {
+-                            PPFN_NUMBER pfns = MmGetMdlPfnArray(ptAl->PtMdl);
+-                            for (UINT idx = 0; idx < u->NumPageTableEntries; idx++) {
+-                                SIZE_T pg = startPage + (SIZE_T)idx;
+-                                if (pg >= totalPages) {
+-                                    break;
+-                                }
+-                                const DXGK_PTE *pte = &u->pPageTableEntries[u->Flags.Repeat ? 0u : idx];
+-                                PFN_NUMBER pfn = (PFN_NUMBER)(pte->PageAddress + (u->Flags.Repeat ? (ULONGLONG)idx : 0ULL));
+-                                if (pte->Valid && pfn != 0) {
+-                                    if (pfns[pg] == 0) {
+-                                        ptAl->PtMappedPages++;
+-                                    }
+-                                    pfns[pg] = pfn;
+-                                }
+-                            }
+-                            if (ptAl->PtMappedPages >= totalPages) {
+-                                MEMORY_CACHING_TYPE cacheType = allCoherent ? MmCached : MmWriteCombined;
+-                                PVOID va = MmMapLockedPagesSpecifyCache(
+-                                    ptAl->PtMdl, KernelMode, cacheType, NULL, FALSE,
+-                                    NormalPagePriority | MdlMappingNoExecute);
+-                                if (va != NULL) {
+-                                    static ULONG uptMapLog = 0;
+-                                    ptAl->PtVa = va;
+-                                    if (++uptMapLog <= 32u) {
+-                                        LogPrint("UpdatePT: mapped %p kind=%u (%llu pages, cache=%u) -> PtVa=%p\n",
+-                                                 ptAl, ptAl->Desc.kind, (ULONGLONG)totalPages, (ULONG)cacheType, va);
+-                                    }
+-                                }
+-                            }
+-                        }
+-                        DispScanoutUnlock();
+-                    }
+-                }
+-            }
++            /* Never CPU-map dxgmms2's UPDATE_PAGE_TABLE backing PFNs through a hand-forged MDL.
++             * Those pages belong to dxgmms2 and are not locked/referenced for our MDL; calling
++             * MmMapLockedPagesSpecifyCache on them (especially with MmWriteCombined on cached RAM)
++             * causes Bug Check 0x1A MEMORY_MANAGEMENT (0x1233, PFN unlocked) and stale mappings on
++             * eviction. GPU access uses the PTEs written above; CPU-side surface access uses legal
++             * Al->Bo (MsmBoMapKernelVa) or Al->ApVa (MAP_APERTURE_SEGMENT IoBuildPartialMdl), and
++             * display scanout prefers hardware zero-copy direct scanout (DispTryZeroCopyDirectScanout). */
+         }
+         break;
+     }
+-- 
+2.55.0.windows.3
+

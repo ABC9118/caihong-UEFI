@@ -1,0 +1,107 @@
+From f43a7828591930f1fa6e45be2b1cbb276d408365 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:29:54 +0800
+Subject: [PATCH] feat(gpu): implement WAIT_SCANOUT_IDLE(_V2) and SCANOUT_HINT
+ escapes to fix Vulkan WSI device lost
+
+UMD fd_wddm_wait_scanout_idle_v2() calls TOPAZGPU_NR_WAIT_SCANOUT_IDLE_V2 (0x1007), falling back
+to V1 (0x1005) on -ENOSYS. Both escapes were unimplemented (MsmValidateEscape -> -38), so the
+V1 fallback returned -38 with out_result left at TOPAZGPU_SCANOUT_DEVICE_LOST, making Turnip's
+WSI acquire fail with VK_ERROR_DEVICE_LOST once a swapchain image is re-acquired (~4th frame).
+
+This KMD only scans out DWM's composed primary; application WSI BOs are never displayed
+directly, so they are always scanout-idle. Return success with result=RETIRED.
+---
+ drivers/tb710gpu/src/adreno740_escape.h | 27 +++++++++++++++++++++++++
+ drivers/tb710gpu/src/msm.c              | 20 ++++++++++++++++++
+ drivers/tb710gpu/src/msm_validate.h     |  5 +++++
+ 3 files changed, 52 insertions(+)
+
+diff --git a/drivers/tb710gpu/src/adreno740_escape.h b/drivers/tb710gpu/src/adreno740_escape.h
+index e690a3d..9c70018 100644
+--- a/drivers/tb710gpu/src/adreno740_escape.h
++++ b/drivers/tb710gpu/src/adreno740_escape.h
+@@ -27,6 +27,33 @@
+ #define TOPAZGPU_NR_MMAP                    0x1001
+ #define TOPAZGPU_NR_MUNMAP                  0x1002
+ #define TOPAZGPU_NR_GEM_BY_IOVA             0x1003
++#define TOPAZGPU_NR_SCANOUT_HINT            0x1004
++#define TOPAZGPU_NR_WAIT_SCANOUT_IDLE       0x1005
++#define TOPAZGPU_NR_GET_MEM_STATS           0x1006
++#define TOPAZGPU_NR_WAIT_SCANOUT_IDLE_V2    0x1007
++
++#define TOPAZGPU_SCANOUT_RETIRED            0u
++#define TOPAZGPU_SCANOUT_BUSY               1u
++#define TOPAZGPU_SCANOUT_TIMEOUT            2u
++#define TOPAZGPU_SCANOUT_INVALID_ALLOC      3u
++#define TOPAZGPU_SCANOUT_DEVICE_LOST        4u
++
++#define TOPAZGPU_SCANOUT_F_POLL_ONLY        0x1u
++
++struct topazgpu_wait_scanout_idle {
++    unsigned handle;
++    unsigned timeout_ms;
++};
++
++struct topazgpu_wait_scanout_idle_v2 {
++    unsigned handle;
++    unsigned timeout_ms;
++    unsigned flags;
++    unsigned result;
++    unsigned reason;
++    unsigned reserved;
++    unsigned long long present_serial;
++};
+ 
+ #define A740_TRACK_MAGIC                    0x52543741u /* 'A7TR' */
+ #define A740_TRACK_MAX_SPAN_MS              1000u       /* Safety cap well below 2s WDDM TDR */
+diff --git a/drivers/tb710gpu/src/msm.c b/drivers/tb710gpu/src/msm.c
+index 7deb421..b4653e6 100644
+--- a/drivers/tb710gpu/src/msm.c
++++ b/drivers/tb710gpu/src/msm.c
+@@ -2936,6 +2936,26 @@ NTSTATUS MsmEscape(struct topazgpu_escape *E, PVOID Owner)
+         }
+         return STATUS_SUCCESS;
+     }
++    case TOPAZGPU_NR_SCANOUT_HINT: {
++        /* UMD hints that upcoming BOs are for direct scanout. On this KMD display scanout always
++         * reads DWM's composed primary, so there is nothing special to program. Acknowledge. */
++        E->ret = 0;
++        return STATUS_SUCCESS;
++    }
++    case TOPAZGPU_NR_WAIT_SCANOUT_IDLE:
++    case TOPAZGPU_NR_WAIT_SCANOUT_IDLE_V2: {
++        /* UMD's fd_wddm_wait_scanout_idle_v2() (Turnip WSI acquire): on our KMD an app's WSI BO is
++         * never scanned out directly (only DWM's primary is), so it is already scanout-idle.
++         * Returning success + RETIRED keeps UMD from falling back to V1 and misreporting
++         * DEVICE_LOST (which previously caused Vulkan device lost on first re-acquired frame). */
++        if (E->nr == TOPAZGPU_NR_WAIT_SCANOUT_IDLE_V2) {
++            struct topazgpu_wait_scanout_idle_v2 *r = (struct topazgpu_wait_scanout_idle_v2 *)d;
++            r->result = TOPAZGPU_SCANOUT_RETIRED;
++            r->reason = 0u;
++        }
++        E->ret = 0;
++        return STATUS_SUCCESS;
++    }
+     case TOPAZGPU_NR_SYNCOBJ_CREATE:
+     case TOPAZGPU_NR_SYNCOBJ_DESTROY:
+     case TOPAZGPU_NR_SYNCOBJ_HANDLE_TO_FD:
+diff --git a/drivers/tb710gpu/src/msm_validate.h b/drivers/tb710gpu/src/msm_validate.h
+index c1187ff..d97e6fc 100644
+--- a/drivers/tb710gpu/src/msm_validate.h
++++ b/drivers/tb710gpu/src/msm_validate.h
+@@ -103,6 +103,11 @@ static __inline int MsmValidateEscape(const struct topazgpu_escape *e)
+         break;
+     OP(DRM_COMMAND_BASE + DRM_MSM_SUBMITQUEUE_QUERY, drm_msm_submitqueue_query);
+     OP(DRM_COMMAND_BASE + DRM_MSM_VM_BIND, drm_msm_vm_bind);
++    case TOPAZGPU_NR_SCANOUT_HINT:
++        need = 4u;
++        break;
++    OP(TOPAZGPU_NR_WAIT_SCANOUT_IDLE, topazgpu_wait_scanout_idle);
++    OP(TOPAZGPU_NR_WAIT_SCANOUT_IDLE_V2, topazgpu_wait_scanout_idle_v2);
+     default:
+         return -38;
+     }
+-- 
+2.55.0.windows.3
+

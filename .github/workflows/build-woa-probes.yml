@@ -1,0 +1,107 @@
+name: build-woa-probes
+
+# Builds the vendored OPD2404 GPU capability probes (vendor/woa-opd2404/tools/
+# gpu_probes) as CRT-free ARM64 executables for the full-Windows retest stage.
+# Clang + lld-link against the Windows SDK um headers/libs; vk_probe also needs
+# the Khronos Vulkan-Headers. Subsystem version is 6.02 on purpose - 10.00 links
+# but fails to start with 0xC000007B on the device (upstream README).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/woa-driver-test]
+    paths:
+      - '.github/workflows/build-woa-probes.yml'
+      - 'vendor/woa-opd2404/tools/gpu_probes/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-woa-probes
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate LLVM toolchain
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -property installationPath
+          $llvm = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          foreach ($t in 'clang.exe', 'lld-link.exe') {
+            if (-not (Test-Path (Join-Path $llvm $t))) { throw "missing $t under $llvm" }
+          }
+          Add-Content $env:GITHUB_PATH $llvm
+          clang --version | Select-Object -First 1
+
+      - name: Fetch Vulkan headers (vk_probe)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Headers C:\vkh
+          if (-not (Test-Path C:\vkh\include\vulkan\vulkan.h)) { throw 'vulkan.h missing' }
+
+      - name: Build probes (ARM64, CRT-free, subsystem 6.02)
+        shell: pwsh
+        run: |
+          $src = "$env:GITHUB_WORKSPACE\vendor\woa-opd2404\tools\gpu_probes"
+          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
+          $ver = (Get-ChildItem "$w10\Include" -Directory | Select-Object -First 1).Name
+          $libdir = Join-Path $w10 "Lib\$ver\um\arm64"
+          foreach ($lib in 'kernel32.lib', 'user32.lib', 'gdi32.lib') {
+            if (-not (Test-Path (Join-Path $libdir $lib))) {
+              Get-ChildItem $libdir -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.Name }
+              throw "SDK ARM64 lib missing: $lib"
+            }
+          }
+          $out = 'C:\build\probes'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Set-Location $out
+          [Environment]::CurrentDirectory = (Get-Location).Path
+          $cflags = @(
+            '--target=aarch64-pc-windows-msvc', '-O2',
+            '-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-mno-stack-arg-probe',
+            '-fms-extensions', '-fms-compatibility', '-fms-compatibility-version=19.38',
+            '-D_ARM64_', '-DARM64', '-D_WIN64',
+            '-isystem', "$w10\Include\$ver\um",
+            '-isystem', "$w10\Include\$ver\shared",
+            '-isystem', "$w10\Include\$ver\ucrt",
+            '-isystem', 'C:\vkh\include',
+            '-w'
+          )
+          $map = @{
+            'present_test.cpp' = 'PresentTest.exe'
+            'draw_probe.cpp'   = 'DrawProbe.exe'
+            'gl_probe.cpp'     = 'GlProbe.exe'
+            'refresh_probe.cpp'= 'RefreshProbe.exe'
+            'vk_probe.cpp'     = 'VkProbe.exe'
+          }
+          foreach ($k in $map.Keys) {
+            $obj = [IO.Path]::GetFileNameWithoutExtension($k) + '.obj'
+            Write-Host "[CC] $k"
+            & clang @cflags -I "$src" -c (Join-Path $src $k) -o $obj
+            if ($LASTEXITCODE -ne 0) { throw "compile failed: $k" }
+            & lld-link /NOLOGO /NODEFAULTLIB /ENTRY:entry_point /SUBSYSTEM:CONSOLE,6.02 `
+              /MACHINE:ARM64 /OUT:$($map[$k]) $obj `
+              (Join-Path $libdir 'kernel32.lib') (Join-Path $libdir 'user32.lib') (Join-Path $libdir 'gdi32.lib')
+            if ($LASTEXITCODE -ne 0) { throw "link failed: $k" }
+            $b = [IO.File]::ReadAllBytes($map[$k])
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            $mach = [BitConverter]::ToUInt16($b, $pe + 4)
+            Write-Host ("{0} {1:n0} bytes machine=0x{2:X4}" -f $map[$k], $b.Length, $mach)
+            if ($mach -ne 0xAA64) { throw "not ARM64: $($map[$k])" }
+          }
+          Get-ChildItem $out | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
+
+      - name: Upload probes artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-probes-arm64
+          path: C:\build\probes\*.exe
+          if-no-files-found: error
+          retention-days: 30

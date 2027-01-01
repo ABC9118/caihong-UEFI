@@ -1,0 +1,336 @@
+From 1f266fa518d38afea3fce823379518ffb49fc93a Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:23:14 +0800
+Subject: [PATCH] disp: fix DFPS refresh-rate switching (real boot Hz, 144Hz
+ timing/HCTL, PROG_FETCH_START, same-frame DCS)
+
+Fixes all 7 OPD2404 refresh modes (120/144/90/60/50/48/30) on tb710gpu:
+- detect the real UEFI-left timing (60Hz 738x4712) in DispProbeMdpPipesAndIntf and stop DispStart from resetting g_HwPanelHz back to 120, so the first CommitVidPn really executes 60->120.
+- 144Hz (htotal 738->615): derive DSI_ACTIVE_H and DPU DISP_HCTL/DISP_DATA_HCTL from Hpw/Hbp, and always reprogram PROG_FETCH_START as line 2331 * htotal + 1 (the old vtotal-relative formula produced line 2798 at 144Hz and lines 760/7043 for 90/30Hz, stalling DPU/DSI).
+- arm DSI/DPU double-buffered timing and schedule the b2/b3 LP DCS (FF10/FB01 page select) in the same frame, with a DSI state pre-check before touching timing.
+- log DSI/DPU register readback before/after each switch.
+---
+ drivers/tb710gpu/src/disp.c | 171 ++++++++++++++++++++++++++++--------
+ 1 file changed, 134 insertions(+), 37 deletions(-)
+
+diff --git a/drivers/tb710gpu/src/disp.c b/drivers/tb710gpu/src/disp.c
+index 3f29827..afdde43 100644
+--- a/drivers/tb710gpu/src/disp.c
++++ b/drivers/tb710gpu/src/disp.c
+@@ -81,6 +81,8 @@ typedef struct _TB710_REFRESH_MODE {
+     UINT  Hz;
+     ULONG Htotal;
+     ULONG Vtotal;
++    ULONG Hpw;      /* horizontal pulse width (DSI/DPU line units) */
++    ULONG Hbp;      /* horizontal back porch (DSI/DPU line units) */
+     UCHAR DcsB2;
+     UCHAR DcsB3;
+ } TB710_REFRESH_MODE;
+@@ -88,15 +90,16 @@ typedef struct _TB710_REFRESH_MODE {
+ /* OnePlus OPD2404 CSOT NT36532 stock DFPS modes (constant 1.2548768 GHz DSI bitclk, DSC 1500x2120 dual-DSI):
+  *   htotal/vtotal from the live stock FDT qcom,dsi-dfps-{h,v}* lists (htotal*vtotal*hz = 208,647,360):
+  *   120/60/30 Hz share b2=0x91/b3=0x40 (VFP-only switching, no DCS needed);
+- *   144 Hz (htotal=615, b2=0x00/b3=0x00) and 90/50/48 Hz (b2=0x00/b3=0x80) use the 2-packet LP DCS select. */
++ *   144 Hz (htotal=615, b2=0x00/b3=0x00) and 90/50/48 Hz (b2=0x00/b3=0x80) use the 2-packet LP DCS select.
++ *   Hpw/Hbp from the stock FDT dsi h-pulse-width/h-back-porch (20/100 for htotal 738; 20/38 for 144Hz htotal 615). */
+ static const TB710_REFRESH_MODE kTb710RefreshModes[] = {
+-    { 120u, 738u, 2356u, 0x91u, 0x40u },
+-    { 144u, 615u, 2356u, 0x00u, 0x00u },
+-    {  90u, 738u, 3141u, 0x00u, 0x80u },
+-    {  60u, 738u, 4712u, 0x91u, 0x40u },
+-    {  50u, 738u, 5654u, 0x00u, 0x80u },
+-    {  48u, 738u, 5890u, 0x00u, 0x80u },
+-    {  30u, 738u, 9424u, 0x91u, 0x40u },
++    { 120u, 738u, 2356u, 20u, 100u, 0x91u, 0x40u },
++    { 144u, 615u, 2356u, 20u,  38u, 0x00u, 0x00u },
++    {  90u, 738u, 3141u, 20u, 100u, 0x00u, 0x80u },
++    {  60u, 738u, 4712u, 20u, 100u, 0x91u, 0x40u },
++    {  50u, 738u, 5654u, 20u, 100u, 0x00u, 0x80u },
++    {  48u, 738u, 5890u, 20u, 100u, 0x00u, 0x80u },
++    {  30u, 738u, 9424u, 20u, 100u, 0x91u, 0x40u },
+ };
+ #define TB710_REFRESH_MODE_COUNT ((ULONG)RTL_NUMBER_OF(kTb710RefreshModes))
+ 
+@@ -1559,9 +1562,24 @@ static VOID DispProbeMdpPipesAndIntf(VOID)
+                 }
+                 g_IntfVtotal = vtotal;
+                 g_IntfTimingValid = TRUE;
+-                g_HwPanelHz = 120u;
+-                LogPrint("disp: DPU10 INTF1 LIVE en=%u htotal=%u vtotal=%u line=%u frame=%u fetchDelta=%u/%u (PLL active)\n",
+-                         en, htotal, vtotal, lcnt, fcnt, g_IntfFetchDelta[0], g_IntfFetchDelta[1]);
++                {
++                    /* v1.4.0.30 fix: never assume the UEFI-left timing is 120Hz.
++                     * OPD2404 UEFI leaves DPU/DSI at 60Hz (738x4712) while
++                     * Windows thinks 120Hz, so CommitVidPn(hz=120) skipped the
++                     * hardware switch. Detect the real live mode from INTF1
++                     * htotal/vtotal so the first commit does a real DFPS switch. */
++                    UINT liveHz = 0u;
++                    for (ULONG mi = 0u; mi < TB710_REFRESH_MODE_COUNT; mi++) {
++                        if (kTb710RefreshModes[mi].Htotal == htotal &&
++                            kTb710RefreshModes[mi].Vtotal == vtotal) {
++                            liveHz = kTb710RefreshModes[mi].Hz;
++                            break;
++                        }
++                    }
++                    g_HwPanelHz = liveHz ? liveHz : 120u;
++                }
++                LogPrint("disp: DPU10 INTF1 LIVE en=%u htotal=%u vtotal=%u line=%u frame=%u fetchDelta=%u/%u (PLL active) liveHz=%u\n",
++                         en, htotal, vtotal, lcnt, fcnt, g_IntfFetchDelta[0], g_IntfFetchDelta[1], g_HwPanelHz);
+                 LogPrint("disp: INTF1 cfg=0x%x cfg2=0x%x hsync=0x%x vper=%u vpw=%u dv=%u..%u av=%u..%u dh=0x%x ddh=0x%x fetch=%u\n",
+                          MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_CONFIG_REG),
+                          MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_CONFIG2_REG),
+@@ -1703,6 +1721,7 @@ NTSTATUS DispStart(PDXGKRNL_INTERFACE Dxgk)
+         InterlockedExchange64(&g_ModeSwitchHoldUntilQpc, 0);
+         InterlockedExchange(&g_ModeSwitchSkippedFrames, 0);
+         g_DispHibernated = FALSE;
++        g_HwPanelHz = 0; /* probe detects the real UEFI-left timing (60Hz on OPD2404) */
+         DispProbeMdpPipesAndIntf();
+     }
+ 
+@@ -1721,7 +1740,8 @@ NTSTATUS DispStart(PDXGKRNL_INTERFACE Dxgk)
+     g_MpoFlushNeedsHwCheck = 0;
+     g_VsyncEnabled = 0;
+     g_TargetHz = 120;
+-    g_HwPanelHz = 0;
++    /* NOTE: do NOT reset g_HwPanelHz here; DispProbeMdpPipesAndIntf() above already
++     * detected the live timing (60Hz on OPD2404). v1.4.0.30 fix. */
+     g_ScanCount = 0;
+     g_ScanWinCount = 0;
+     g_ScanUsSum = 0;
+@@ -1794,7 +1814,9 @@ NTSTATUS DispStart(PDXGKRNL_INTERFACE Dxgk)
+         }
+     }
+ 
+-    g_HwPanelHz = 120u;
++    if (g_HwPanelHz == 0u) {
++        g_HwPanelHz = 120u; /* fallback only when live INTF timing was unreadable */
++    }
+     Ktz8866InitHardware();
+ 
+     InterlockedExchange(&g_DispLowPower, 0);
+@@ -4139,8 +4161,8 @@ static VOID DispDsiStageBondedCmd(volatile UCHAR *Dsi, ULONG DmaPa, ULONG Len, U
+  */
+ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+ {
+-    static const UCHAR kCmdRegs[2] = { 0xB2u, 0xB3u };
+-    UCHAR cmdVals[2] = { B2, B3 };
++    static const UCHAR kCmdRegs[4] = { 0xFFu, 0xFBu, 0xB2u, 0xB3u };
++    UCHAR cmdVals[4] = { 0x10u, 0x01u, B2, B3 };
+     const ULONG schedLine = TB710_DSI_DMA_SCHED_LINE;
+     ULONG waitMs = 0u, intr0 = 0u, intr1 = 0u, st0 = 0u, st1 = 0u;
+     ULONG origDma0, origDma1, origCtrl1_0, origCtrl1_1;
+@@ -4171,13 +4193,13 @@ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+         }
+     }
+ 
+-    /* Pack 2x 2-byte DCS Long Write (0x39) in MSM embedded DMA format (8B each = 16B total) */
+-    for (ULONG i = 0u; i < 2u; i++) {
++    /* Pack 4x 2-byte DCS Long Write (0x39): FF10 page select + FB01 + B2/B3 (32B total) */
++    for (ULONG i = 0u; i < 4u; i++) {
+         PUCHAR p = g_DsiCmdVa + i * 8u;
+         p[0] = 0x02u;                            /* WC LSB = 2 */
+         p[1] = 0x00u;                            /* WC MSB = 0 */
+         p[2] = 0x39u;                            /* MIPI_DSI_DCS_LONG_WRITE, VC=0 */
+-        p[3] = (i == 1u) ? 0xC0u : 0x40u;        /* BIT(6)=LONG, BIT(7)=LAST on final cmd */
++        p[3] = (i == 3u) ? 0xC0u : 0x40u;        /* BIT(6)=LONG, BIT(7)=LAST on final cmd */
+         p[4] = kCmdRegs[i];
+         p[5] = cmdVals[i];
+         p[6] = 0xFFu;
+@@ -4201,8 +4223,8 @@ static BOOLEAN DispDsiSendFpsDcs(UINT PrevHz, UCHAR B2, UCHAR B3)
+     origCtrl1_0 = MmioR32(g_Dsi0Va, DSI_REG_CMD_DMA_CTRL1);
+     origCtrl1_1 = MmioR32(g_Dsi1Va, DSI_REG_CMD_DMA_CTRL1);
+ 
+-    DispDsiStageBondedCmd(g_Dsi0Va, (ULONG)g_DsiCmdPa, 16u, schedLine, TRUE);
+-    DispDsiStageBondedCmd(g_Dsi1Va, (ULONG)g_DsiCmdPa, 16u, schedLine, FALSE);
++    DispDsiStageBondedCmd(g_Dsi0Va, (ULONG)g_DsiCmdPa, 32u, schedLine, TRUE);
++    DispDsiStageBondedCmd(g_Dsi1Va, (ULONG)g_DsiCmdPa, 32u, schedLine, FALSE);
+ 
+     /* Stock bonded trigger order: arm slave DSI1 FIRST, then kickoff master DSI0 */
+     __dsb(_ARM64_BARRIER_SY);
+@@ -4781,6 +4803,28 @@ static VOID DispHwPanelWake(VOID)
+  *   3) Update INTF_1/2 HSYNC_CTL, VSYNC_PERIOD/PW, DISP_V_START/END, PROG_FETCH_START + CTL_INTF_FLUSH + CTL_FLUSH
+  *   4) Wait for next VSync frame boundary (+ fetch margin), then clear DSI_TIMING_DB_MODE (0x1E8=0)
+  */
++static BOOLEAN DispDsiDcsPrecheck(VOID)
++{
++    ULONG st0, st1;
++    if (g_DsiCmdStuck || g_Dsi0Va == NULL || g_Dsi1Va == NULL || g_DsiCmdVa == NULL ||
++        g_DsiCmdPa == 0ULL || g_DsiCmdPa > 0xFFFFFFFFULL || g_DispCcVa == NULL) {
++        LogPrint("disp: DSI DCS precheck skip (stuck=%u pa=0x%llx)\n", g_DsiCmdStuck ? 1u : 0u, g_DsiCmdPa);
++        return FALSE;
++    }
++    if (!IsG116GateOpen(g_DispCcVa, TRUE) ||
++        (MmioR32(g_DispCcVa, SHENG_CC_ESC1_CBCR) & 0x80000001u) != 1u) {
++        LogPrint("disp: DSI DCS precheck skip (ESC0/ESC1 clock closed)\n");
++        return FALSE;
++    }
++    st0 = MmioR32(g_Dsi0Va, DSI_REG_STATUS0);
++    st1 = MmioR32(g_Dsi1Va, DSI_REG_STATUS0);
++    if ((st0 & 0x8u) == 0u || (st1 & 0x8u) == 0u || (st0 & 0x3u) != 0u || (st1 & 0x3u) != 0u) {
++        LogPrint("disp: DSI DCS precheck skip (bad pre-state st=0x%x/0x%x)\n", st0, st1);
++        return FALSE;
++    }
++    return TRUE;
++}
++
+ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+ {
+     static const ULONG kIntfOff[2] = { DPU_INTF1_OFFSET, DPU_INTF2_OFFSET };
+@@ -4790,6 +4834,7 @@ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+     ULONG frameBefore = 0u, frameAfter = 0u, waitMs = 0u;
+     ULONG curLineAtArm = 0u;
+     ULONG preTot0 = 0u, preDb0 = 0u;
++    ULONG intfAct = 0u;
+     BOOLEAN locked = FALSE;
+ 
+     if (g_MdpVa == NULL || mode == NULL ||
+@@ -4826,40 +4871,51 @@ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+         }
+     }
+ 
++    ULONG newHtotal = mode->Htotal;
++    ULONG newVtotal = mode->Vtotal;
++    ULONG newTotReg = (((newVtotal - 1u) & 0xFFFFu) << 16) | ((newHtotal - 1u) & 0xFFFFu);
++    /* v1.4.0.30 fix: htotal changes (144Hz: 738->615) also shift the active
++     * window start (hpw+hbp: 120->58) and width stays 500 DSI pixels per link
++     * (1500 panel px compressed 24->8bpp). The original code only wrote
++     * DSI_TOTAL / DPU HSYNC_CTL, leaving DSI_ACTIVE_H and DPU DISP_HCTL /
++     * DISP_DATA_HCTL at 120Hz values -> 144Hz scanout black. Derive all three
++     * from the mode's Hpw/Hbp; for 120Hz this reproduces the live values
++     * 0x026c0078 / 0x026b0078 / 0x01710078 exactly. */
++    ULONG hstart = mode->Hpw + mode->Hbp;
++    ULONG dsiActiveH = (((hstart + 500u) & 0xFFFFu) << 16) | (hstart & 0xFFFFu);
++    ULONG dpuDispHctl = (((hstart + 500u - 1u) & 0xFFFFu) << 16) | (hstart & 0xFFFFu);
++    ULONG dpuDataHctl = (((hstart + 250u - 1u) & 0xFFFFu) << 16) | (hstart & 0xFFFFu);
++
+     {
+         const TB710_REFRESH_MODE *prevMode = Tb710LookupRefreshMode(prevHz);
+         BOOLEAN needDcs = (prevMode == NULL) ||
+                           prevMode->DcsB2 != mode->DcsB2 ||
+                           prevMode->DcsB3 != mode->DcsB3;
+-        if (needDcs && !DispDsiSendFpsDcs(prevHz, mode->DcsB2, mode->DcsB3)) {
+-            LogPrint("disp: HW DFPS switch -> %uHz ABORTED (DSI DCS TX failed; keeping %uHz timing)\n",
+-                     Hz, prevHz);
++        if (needDcs && !DispDsiDcsPrecheck()) {
++            LogPrint("disp: HW DFPS switch -> %uHz ABORTED (DSI DCS precheck failed; timing untouched, keeping %uHz)\n", Hz, prevHz);
+             InterlockedExchange(&g_DfpsInProgress, 0);
+             if (locked) KeReleaseMutex(&g_ScanLock, FALSE);
+             return FALSE;
+         }
+-    }
+-
+-    ULONG newHtotal = mode->Htotal;
+-    ULONG newVtotal = mode->Vtotal;
+-    ULONG newTotReg = (((newVtotal - 1u) & 0xFFFFu) << 16) | ((newHtotal - 1u) & 0xFFFFu);
+ 
+-    while (InterlockedCompareExchange(&g_DirectFlipBusy, 1, 0) != 0) {
+-        KeStallExecutionProcessor(1u);
+-    }
++        while (InterlockedCompareExchange(&g_DirectFlipBusy, 1, 0) != 0) {
++            KeStallExecutionProcessor(1u);
++        }
+ 
+-    frameBefore = MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_FRAME_COUNT_REG);
++        frameBefore = MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_FRAME_COUNT_REG);
+     if (g_Dsi0Va != NULL) {
+         preTot0 = MmioR32(g_Dsi0Va, DSI_REG_TOTAL);
+         preDb0  = MmioR32(g_Dsi0Va, DSI_REG_TIMING_DB_MODE);
+         MmioW32(g_Dsi0Va, DSI_REG_TIMING_DB_MODE, 1u);
+         MmioW32(g_Dsi0Va, DSI_REG_TOTAL, newTotReg);
++        MmioW32(g_Dsi0Va, DSI_REG_ACTIVE_H, dsiActiveH);
+         MmioW32(g_Dsi0Va, DSI_REG_TIMING_FLUSH, 1u);
+     }
+     if (g_Dsi1Va != NULL) {
+         (void)MmioR32(g_Dsi1Va, DSI_REG_TOTAL);
+         MmioW32(g_Dsi1Va, DSI_REG_TIMING_DB_MODE, 1u);
+         MmioW32(g_Dsi1Va, DSI_REG_TOTAL, newTotReg);
++        MmioW32(g_Dsi1Va, DSI_REG_ACTIVE_H, dsiActiveH);
+         MmioW32(g_Dsi1Va, DSI_REG_TIMING_FLUSH, 1u);
+     }
+     for (ULONG i = 0u; i < 2u; i++) {
+@@ -4873,22 +4929,31 @@ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+         ULONG curVtotal = vper / curHtotal;
+         if (curVtotal >= 2100u && curVtotal <= 10000u) {
+             ULONG hpw = g_IntfHpw[i] ? g_IntfHpw[i] : 8u;
++            if (mode->Hpw != 0u) hpw = mode->Hpw;
+             ULONG newVper = newVtotal * newHtotal;
+             if (newHtotal != curHtotal) {
+                 MmioW32(g_MdpVa, base + DPU_INTF_HSYNC_CTL, (newHtotal << 16) | hpw);
+                 MmioW32(g_MdpVa, base + DPU_INTF_VSYNC_PW_F0, 2u * newHtotal);
+                 MmioW32(g_MdpVa, base + DPU_INTF_DISP_V_START_F0, TB710_VBP_START_LINE * newHtotal);
+                 MmioW32(g_MdpVa, base + DPU_INTF_DISP_V_END_F0, (TB710_VBP_START_LINE + TB710_FB_HEIGHT) * newHtotal - 1u);
++                MmioW32(g_MdpVa, base + DPU_INTF_DISP_HCTL, dpuDispHctl);
++                MmioW32(g_MdpVa, base + DPU_INTF_DISP_DATA_HCTL, dpuDataHctl);
+             }
+             MmioW32(g_MdpVa, base + DPU_INTF_VSYNC_PERIOD_F0, newVper);
+-            if (g_IntfFetchEnabled[i] && newVtotal > g_IntfFetchLines[i]) {
+-                MmioW32(g_MdpVa, base + DPU_INTF_PROG_FETCH_START,
+-                        (newVtotal - g_IntfFetchLines[i]) * newHtotal + 1u);
+-            }
++            /* v1.4.0.31 fix: PROG_FETCH_START is a pixel count = line * htotal + 1, and
++             * the fetch line is always the first VFP line (2331 = 210+2120+1), independent
++             * of vtotal. The old code derived it as (vtotal - g_IntfFetchLines) where
++             * g_IntfFetchLines was captured from the UEFI 60Hz state (vtotal 4712 -> 2381),
++             * which only happens to work for vtotal 2356/4712 (120/60Hz):
++             *   144Hz: guard skipped update -> stale 2331*738+1 = line 2798 > vtotal 2356
++             *   90Hz : wrote (3141-2381)=760 -> line 760 (mid-active!) -> DSI died
++             *   50/48/30: likewise wrong lines. Now always line 2331 * newHtotal + 1. */
++            MmioW32(g_MdpVa, base + DPU_INTF_PROG_FETCH_START,
++                    TB710_DSI_DMA_SCHED_LINE * newHtotal + 1u);
+             activeCnt++;
+         }
+     }
+-    ULONG intfAct = 0u;
++    intfAct = 0u;
+     if (activeCnt > 0u) {
+         intfAct = MmioR32(g_MdpVa, g_ActiveCtlOff + DPU_CTL_INTF_ACTIVE);
+         if (intfAct == 0u) intfAct = 0x6u;
+@@ -4897,6 +4962,25 @@ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+         MmioW32(g_MdpVa, g_ActiveCtlOff + DPU_CTL_FLUSH, DPU_CTL_FLUSH_INTF_CTL);
+     }
+ 
++        /* v1.4.0.30 ordering fix: the b2/b3 LP DCS must be scheduled in the SAME
++         * frame as the armed DSI/DPU timing shadow so the panel DDIC and the host
++         * latch the new rate on the same VSync edge (stock msm ordering). The
++         * old code sent DCS first (blocking until VFP line 2331 of the current
++         * frame) and only then armed timing; the host latch therefore landed one
++         * frame after the panel switch -> 90Hz white-noise band, 144Hz black,
++         * DSI link dropping to status 0x2000 and all later DCS skipping. */
++        if (needDcs && !DispDsiSendFpsDcs(prevHz, mode->DcsB2, mode->DcsB3)) {
++            LogPrint("disp: HW DFPS switch -> %uHz ABORTED (DSI DCS TX failed after timing arm; keeping %uHz timing)\n",
++                     Hz, prevHz);
++            if (g_Dsi0Va != NULL) MmioW32(g_Dsi0Va, DSI_REG_TIMING_DB_MODE, 0u);
++            if (g_Dsi1Va != NULL) MmioW32(g_Dsi1Va, DSI_REG_TIMING_DB_MODE, 0u);
++            InterlockedExchange(&g_DirectFlipBusy, 0);
++            InterlockedExchange(&g_DfpsInProgress, 0);
++            if (locked) KeReleaseMutex(&g_ScanLock, FALSE);
++            return FALSE;
++        }
++    }
++
+     InterlockedExchange(&g_DirectFlipBusy, 0);
+ 
+     /* Wait for VSync to latch both DPU INTF and DSI shadow timing before clearing TIMING_DB_MODE */
+@@ -4933,6 +5017,19 @@ static BOOLEAN DispHwSetRefreshHz(UINT Hz)
+                  g_Dsi0Va ? MmioR32(g_Dsi0Va, DSI_REG_TOTAL) : 0u,
+                  g_Dsi0Va ? MmioR32(g_Dsi0Va, DSI_REG_TIMING_DB_MODE) : 0u,
+                  MmioR32(g_MdpVa, g_ActiveCtlOff + DPU_CTL_FLUSH));
++        LogPrint("disp: DFPS post st=0x%x/0x%x tot=0x%x/0x%x actH=0x%x/0x%x intf1h=0x%x intf1dh=0x%x intf1ddh=0x%x intf1vper=%u intf1pw=%u fetch=%u\n",
++                 g_Dsi0Va ? MmioR32(g_Dsi0Va, DSI_REG_STATUS0) : 0u,
++                 g_Dsi1Va ? MmioR32(g_Dsi1Va, DSI_REG_STATUS0) : 0u,
++                 g_Dsi0Va ? MmioR32(g_Dsi0Va, DSI_REG_TOTAL) : 0u,
++                 g_Dsi1Va ? MmioR32(g_Dsi1Va, DSI_REG_TOTAL) : 0u,
++                 g_Dsi0Va ? MmioR32(g_Dsi0Va, DSI_REG_ACTIVE_H) : 0u,
++                 g_Dsi1Va ? MmioR32(g_Dsi1Va, DSI_REG_ACTIVE_H) : 0u,
++                 MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_HSYNC_CTL),
++                 MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_DISP_HCTL),
++                 MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_DISP_DATA_HCTL),
++                 MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_VSYNC_PERIOD_F0),
++                 MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_VSYNC_PW_F0),
++                 MmioR32(g_MdpVa, DPU_INTF1_OFFSET + DPU_INTF_PROG_FETCH_START));
+     }
+ 
+     InterlockedExchange(&g_DfpsInProgress, 0);
+-- 
+2.55.0.windows.3
+

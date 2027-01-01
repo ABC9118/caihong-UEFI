@@ -344,6 +344,57 @@
  *     single-frame-noise protection degrades - the INT gate already blocks the
  *     noise class it was built for (v1418 storm was pre-gating), and pd= tracks
  *     any regression (v1428: pd=0001).
+ *   - v1.4.0.30 = INT-triggered first frame confirms immediately (upstream
+ *     issue #2, finding 1). v1429-style logs showed a valid single-frame tap
+ *     ("T1 wndump w=25: 0A 0D 51 35 7A 07 ..." then all FF next frame) being
+ *     dropped by the 2-frame persist filter (CandRun<2 -> no EV tip, no down
+ *     ever reaches Windows), and every touch losing its first frame to the
+ *     confirm delay. An INT-triggered read is already proven by the INT gate,
+ *     so it confirms on the first frame; free-poll reads (gate off / no INT
+ *     line) keep the 2-frame noise filter unchanged.
+ *   - v1.4.0.31 = diagnostics that can see a whole session + INT-empty retry.
+ *     The v1.4.0.30 boot hit every log cap (EV tip / susp first / int data all
+ *     stopped at 48/24) so the second half of the session was blind; caps are
+ *     raised (EV 192, susp 160, int data 64, nodata 64, wndump 24 windows,
+ *     gate log 192, hold-refresh 64, FWmax 48, multi 32). Upstream issue #2
+ *     finding 2 (INT pulse with an all-FF EVENT_BUF, plain re-reads stayed
+ *     empty) gets a new lever: re-select the EVENT_BUF page and re-read once
+ *     after 3 ms; counted as rs=<try>/<ok> in the health line.
+ *   - v1.4.0.32 = non-blocking INT-gate re-arm (the v1.4.0.31 boot's real
+ *     miss source). The log showed taps every ~0.13 s: each touch disarms the
+ *     gate, then the re-arm waited 30 idle reads AND ran an 8 x DelayMs(5)
+ *     majority vote - a ~70 ms hole per tap in which nothing is sampled and a
+ *     fast tap leaves no trace at all. The vote is now one GPIO sample per
+ *     loop iteration (8 iterations, reads keep running) and the idle-rearm
+ *     threshold drops 30 -> 12 reads, so the hole shrinks to ~20 ms. The page
+ *     resync retry (v1.4.0.31) recovered 0 of 16 INT-empty frames and stays as
+ *     a counter only.
+ *   - v1.4.0.33 = post-nodata free-poll grace. The v1.4.0.32 boot showed the
+ *     re-arm hole is gone (re-arm ~17 ms after release, 0 arm aborts) yet
+ *     rapid taps still hit INT-high/EVENT_BUF-FF frames (9 of 33 in the fast
+ *     stretch). New lever: after such an empty frame the gate opens a short
+ *     free-poll window (12 reads, ~12 ms) so a frame the fw delivers without
+ *     a fresh INT can still land; counted as ng=<reads>/<hits> in the health
+ *     line. 12 reads stays well below the ~36-idle-read fw crash threshold.
+ *   - v1.4.0.37 = OEM probe-default host commands (upstream issue #2 finding
+ *     4): EDGE_LIMIT {0x7A,40}, CHARGE {0x51}, WATER_POLLING {0x7F,0x07}
+ *     sent once after the firmware download. Upstream measured them accepted
+ *     but neutral; this build confirms it on our firmware.
+ *   - v1.4.0.36 = quiet log. v1.4.0.35 (wndump off) cut the miss rate roughly
+ *     in half (9 of 32 -> ~4 of 36), so the log IO is clearly part of it: the
+ *     remaining per-IOCTL / per-push / per-candidate lines are now off too
+ *     (TOUCH_VERBOSE_LOG 0). The health line and the EV tip log stay.
+ *   - v1.4.0.35 = logging-load test. v1.4.0.34 lost 9 of 32 taps to INT-empty
+ *     frames and nothing driver-side recovers them; the loop still wrote a 40
+ *     frame hex wndump per touch window (a flush per frame) plus a health line
+ *     every 2500 ticks. Both are now off/quieter (wndump cap 0, health 12000)
+ *     to see whether the fw's empty-frame behaviour is timing-sensitive.
+ *   - v1.4.0.34 = the user's remaining loss is in the fastest tap bursts; the
+ *     grace window recovered 0 and the nodata turns out to be a pre-pulse (the
+ *     real frame follows within a few ms in 9 of 10 cases). The last blind
+ *     stretch is the re-arm itself: 12 idle reads + an 8-sample vote (~17 ms).
+ *     Both are cut to the bone: re-arm starts after 2 idle reads and the vote
+ *     needs 4 samples (abort if >=2 read high), so the hole drops to ~5 ms.
  */
 
 #include "wdm_arm64.h"
@@ -426,6 +477,7 @@
  * thresholds, frame-skip counter) is ungated; only the two unverified-on-
  * caihong write forms are gated. Must precede first use (power cb + thread). */
 #ifndef TOUCH_T1_NOISE
+#define TOUCH_VERBOSE_LOG 0u      /* v1.4.0.36: per-IOCTL / per-push / per-candidate logs off */
 #define TOUCH_T1_NOISE 0u
 #endif
 
@@ -766,6 +818,17 @@ typedef struct _TOUCH_DEV_EXT {
     BOOLEAN        IntIdleValid;     /* v1.4.0.21: boot-sampled INT idle level is valid */
     ULONG          IntIdleLevel;     /* v1.4.0.21: majority-sampled INT idle level (0/1) */
     ULONGLONG      IntFallbackQpc;   /* v1.4.0.23: unused (fallback removed); kept for layout */
+    BOOLEAN        ArmPending;       /* v1.4.0.32 non-blocking INT gate arm vote in progress */
+    ULONG          ArmOnes;          /* v1.4.0.32 arm vote: samples that read high */
+    ULONG          ArmCount;         /* v1.4.0.32 arm vote: samples taken */
+    BOOLEAN        ArmIsFill;        /* v1.4.0.32 arm vote tag: TRUE = initial (fill) arm */
+    ULONG          ArmIter;          /* v1.4.0.32 arm vote: iteration the vote started */
+    ULONG          ArmRetries;       /* v1.4.0.32 arm votes aborted because the line was not idle */
+    ULONG          NoDataGrace;      /* v1.4.0.33 free-poll reads left after an INT-empty frame */
+    ULONG          NoDataGraceReads; /* v1.4.0.33 total grace reads (diagnostic) */
+    ULONG          NoDataGraceHits;  /* v1.4.0.33 grace reads that delivered a contact frame */
+    ULONG          IntResyncTry;     /* v1.4.0.31 INT-empty frame: page-resync + re-read attempts */
+    ULONG          IntResyncOk;      /* v1.4.0.31 resync re-read that recovered a contact frame */
     ULONG          IntDataIters;     /* v1.4.0.21: iterations where INT showed the data level */
     ULONG          IntDataLog;       /* v1.4.0.21: rate-limited data-level log count (cap 24 since v1.4.0.28) */
     ULONG          FallbackReads;    /* v1.4.0.23: fallback removed, stays 0 (forensic confirmation) */
@@ -1296,6 +1359,28 @@ static VOID NvtEngReset(PTOUCH_DEV_EXT E) {
  * the mainline-adjacent NT36672A RFC port: 0xFF + addr>>15 + addr>>7). */
 static BOOLEAN NvtSendHostCommand(PTOUCH_DEV_EXT E, UCHAR cmd) {
     return NvtWriteAddr(E, NVT_HOST_CMD_ADDR, cmd);
+}
+
+/* v1.4.0.37: 2-byte host command {cmd, val} at EVENT_MAP_HOST_CMD + the
+ * fw-clear readback poll (same shape as the charge helper, but always
+ * compiled). Used for the OEM probe-default commands from upstream issue #2
+ * finding 4 that our driver never sent: EDGE_LIMIT {0x7A, 40}, CHARGE {0x51},
+ * WATER_POLLING {0x7F, 0x07}. */
+static BOOLEAN NvtHostCmd2(PTOUCH_DEV_EXT E, UCHAR cmd, UCHAR val) {
+    UCHAR buf[3];
+    ULONG i;
+    if (!NvtSetPage(E, NVT_HOST_CMD_ADDR)) return FALSE;
+    buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+    buf[1] = cmd;
+    buf[2] = val;
+    if (!NvtSpiWrite(E, buf, 3u)) return FALSE;
+    for (i = 0; i < 20u; i++) {
+        memset(buf, 0, sizeof(buf));
+        buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+        if (NvtSpiRead(E, buf, 2u) && buf[1] == 0x00u) return TRUE;
+        DelayMs(1);
+    }
+    return FALSE;
 }
 
 #if TOUCH_T1_NOISE
@@ -2000,29 +2085,60 @@ static VOID StarveNote(PTOUCH_DEV_EXT E, UCHAR cls, ULONG iter) {
  * post-touch re-arm (FastIdleRun>=30). Polarity-agnostic majority vote over
  * ~40 ms rejects single-sample noise; sets IntIdleValid so the gate block
  * can skip idle EVENT_BUF reads (the fw-crash source). */
+/* v1.4.0.32: NON-BLOCKING arm. The old 8 x DelayMs(5) majority vote was a
+ * ~40 ms hole right after every touch (plus the 30 idle reads before it), and
+ * the v1.4.0.31 boot showed rapid single taps landing in that hole and
+ * vanishing with no log line at all. The vote is now one GPIO sample per loop
+ * iteration (reads keep running), 8 samples ~1 ms apart. A vote that reads
+ * mostly high is not idle -> abort and let the idle counter restart. */
 static VOID NvtArmIntGate(PTOUCH_DEV_EXT E, PCSTR tag, ULONG iter) {
-    ULONG ones = 0;
-    for (ULONG s = 0; s < 8u; s++) {
-        ones += (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u);
-        DelayMs(5);
+    E->ArmPending = TRUE;
+    E->ArmOnes = 0u;
+    E->ArmCount = 0u;
+    E->ArmIsFill = (tag[0] == 'f') ? TRUE : FALSE;
+    E->ArmIter = iter;
+}
+
+/* Called once per loop iteration while the vote is running. Returns TRUE when
+ * the vote finished (armed or aborted). */
+static BOOLEAN NvtArmVoteStep(PTOUCH_DEV_EXT E) {
+    if (!E->ArmPending) return FALSE;
+    if (E->Gpio162Base != NULL) {
+        E->ArmOnes += (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u);
     }
-    E->IntIdleLevel = (ones >= 4u) ? 1u : 0u;
+    E->ArmCount++;
+    if (E->ArmCount < 4u) return FALSE;
+    E->ArmPending = FALSE;
+    if (E->ArmOnes >= 2u) {
+        E->ArmRetries++;
+        E->FastIdleRun = 0;
+        if (E->IntGateLog < 192u) {
+            E->IntGateLog++;
+            LogAppendStr(E, "T1 int gate arm abort (not idle) @iter="); LogAppendHex(E, E->ArmIter, 4);
+            LogAppendStr(E, " ones="); LogAppendHex(E, E->ArmOnes, 2);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
+        return TRUE;
+    }
+    E->IntIdleLevel = 0u;
     E->IntIdleValid = TRUE;
     E->IntGated = TRUE;
     E->IntFallbackQpc = 0ULL;
-    if (E->IntGateLog < 96u) {
+    if (E->IntGateLog < 192u) {
         E->IntGateLog++;
         LogAppendStr(E, "T1 int gate on (");
-        LogAppendStr(E, tag);
+        LogAppendStr(E, E->ArmIsFill ? "fill" : "rearm");
         LogAppendStr(E, ") @iter=");
-        LogAppendHex(E, iter, 4);
+        LogAppendHex(E, E->ArmIter, 4);
         LogAppendStr(E, " idle=");
         LogAppendHex(E, E->IntIdleLevel, 1);
         LogAppendStr(E, " ones=");
-        LogAppendHex(E, ones, 2);
+        LogAppendHex(E, E->ArmOnes, 2);
+        LogAppendStr(E, " nb=1");
         LogAppendStr(E, "\r\n");
         LogFlushToFile(E);
     }
+    return TRUE;
 }
 
 static VOID TouchThread(PVOID Ctx) {
@@ -2069,6 +2185,18 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, " sclkDiv="); LogAppendHex(E, E->SclkDiv, 1);
         LogAppendStr(E, " pid=0x"); LogAppendHex(E, E->FwPid, 4);
         LogAppendStr(E, "\r\n");
+        /* v1.4.0.37: OEM probe-default commands (upstream issue #2, finding 4).
+         * Upstream measured them as accepted (readback 0x00) but neutral; sent
+         * once here so this build can confirm on the same firmware. */
+        {
+            BOOLEAN e1 = NvtHostCmd2(E, 0x7Au, 0x28u); /* EDGE_LIMIT 40 */
+            BOOLEAN e2 = NvtHostCmd2(E, 0x51u, 0x00u); /* CHARGE (DC) */
+            BOOLEAN e3 = NvtHostCmd2(E, 0x7Fu, 0x07u); /* WATER_POLLING */
+            LogAppendStr(E, "T1 oeminit edge="); LogAppendHex(E, e1 ? 1u : 0u, 1);
+            LogAppendStr(E, " chg="); LogAppendHex(E, e2 ? 1u : 0u, 1);
+            LogAppendStr(E, " water="); LogAppendHex(E, e3 ? 1u : 0u, 1);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
 #if TOUCH_T1_NOISE
         /* boot-time AC form (Lenovo patch 9: 开机下发 0x53); ACDC callback
            maintains thereafter. enrich: 2-byte direct form {0x53,0x00} +
@@ -2257,10 +2385,12 @@ static VOID TouchThread(PVOID Ctx) {
          * crash signature, so it accumulates straight through the heartbeat
          * interleaving. At >=30 idle reads (~120 ms untouched) re-sample the
          * INT idle level and re-arm the gate. */
-        if (E->Gpio162Base != NULL && !E->IntGated && E->FastIdleRun >= 30u) {
+        if (E->Gpio162Base != NULL && !E->IntGated && !E->ArmPending && E->FastIdleRun >= 2u) {
             NvtArmIntGate(E, "rearm", loopIter);
             E->FastIdleRun = 0;
         }
+        /* v1.4.0.32: advance the non-blocking arm vote (one sample per loop). */
+        if (E->ArmPending) (VOID)NvtArmVoteStep(E);
         /* v1.4.0.21: INT-gated idle reads (Android model). v1420 forensics:
            the fw dies from the IDLE EVENT_BUF read count (36-255 consecutive
            idle reads = crash, variable; real touch data keeps it alive), and
@@ -2275,6 +2405,16 @@ static VOID TouchThread(PVOID Ctx) {
            NULL or an un-sampled idle level -> always read (old behavior). */
         BOOLEAN readViaInt = FALSE; /* v1.4.0.28: this iteration's read was INT-triggered */
         if (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid) {
+            /* v1.4.0.33: after an INT pulse whose EVENT_BUF was all FF, the
+             * fw sometimes delivers the frame a few ms later WITHOUT another
+             * INT. Open a short free-poll grace window (reads every loop
+             * iteration, no INT needed) so that frame can still land; 12
+             * reads stays far below the ~36-idle-read fw crash threshold. */
+            if (E->NoDataGrace > 0u && !E->IntBackoff) {
+                E->NoDataGrace--;
+                E->NoDataGraceReads++;
+                goto nvt_do_read;
+            }
             if (E->IntBackoff) {
                 /* v1.4.0.28: heartbeat-FF backoff. Six consecutive INT-high
                  * reads with no valid contact = the fw pulsing INT on idle
@@ -2312,7 +2452,7 @@ static VOID TouchThread(PVOID Ctx) {
                 /* INT shows the data level: a touch frame is pending -> read. */
                 readViaInt = TRUE;
                 E->IntDataIters++;
-                if (E->IntDataLog < 24u) {
+                if (TOUCH_VERBOSE_LOG && E->IntDataLog < 64u) {
                     E->IntDataLog++;
                     LogAppendStr(E, "T1 int data #");
                     LogAppendHex(E, E->IntDataLog, 2);
@@ -2337,6 +2477,7 @@ static VOID TouchThread(PVOID Ctx) {
         /* v1.4.0.24: this iteration reached the read (gate off, or INT showed
          * the data level). Count it toward the re-arm threshold; gated-skip
          * iterations (INT idle -> continue) never get here. */
+nvt_do_read:
         E->FastIdleRun++;
 
         /* Read 108-byte touch frame from EVENT_BUF_ADDR (offset 0x00) */
@@ -2361,6 +2502,21 @@ static VOID TouchThread(PVOID Ctx) {
                     NvtSetPage(E, NVT_EVENT_BUF_ADDR);
                 }
                 continue;
+            }
+            /* v1.4.0.31 (upstream issue #2, finding 2): the fw pulses INT with
+             * an all-FF EVENT_BUF ("INT empty frame") - the tap is lost
+             * because the buffer read happens to see no contact yet. Plain
+             * delayed re-reads stayed empty (upstream tried 4 x 5 ms), so try
+             * a different lever first: re-select the EVENT_BUF page and read
+             * once more after 3 ms (a drifted page pointer would hide the
+             * frame that the same pulse carries). Counts rs=<try>/<ok>. */
+            if (readViaInt && pt[1] == 0xFFu) {
+                E->IntResyncTry++;
+                NvtSetPage(E, NVT_EVENT_BUF_ADDR);
+                DelayMs(3);
+                if (NvtSpiRead(E, pt, POINT_DATA_LEN + 1u) && pt[1] != 0xFFu) {
+                    E->IntResyncOk++;
+                }
             }
             /* v1.4.0.16: starvation-window classification of every frame that
                reads back: 1 = fd/fe crash placeholder, 2 = real data,
@@ -2508,7 +2664,7 @@ static VOID TouchThread(PVOID Ctx) {
                        v1.4.0.24: this FillRun arm is now the INITIAL-arm
                        fallback; the robust post-touch re-arm lives above the
                        gate block (FastIdleRun>=30) and normally fires first. */
-                    if (E->Gpio162Base != NULL && !E->IntGated && E->FillRun >= 30u) {
+                    if (E->Gpio162Base != NULL && !E->IntGated && !E->ArmPending && E->FillRun >= 30u) {
                         NvtArmIntGate(E, "fill", loopIter);
                     }
                     /* v1.4.0.14 frame forensics: dump the first two FF frames
@@ -2600,7 +2756,7 @@ static VOID TouchThread(PVOID Ctx) {
                    new max, so a corner-tap session reveals the true space. */
                 if (fx > E->FwMaxX) {
                     E->FwMaxX = (USHORT)fx;
-                    if (E->FwMaxLogCount < 24u) {
+                    if (E->FwMaxLogCount < 48u) {
                         E->FwMaxLogCount++;
                         LogAppendTime(E);
                         LogAppendStr(E, " FWmax x="); LogAppendHex(E, fx, 4);
@@ -2610,7 +2766,7 @@ static VOID TouchThread(PVOID Ctx) {
                 }
                 if (fy > E->FwMaxY) {
                     E->FwMaxY = (USHORT)fy;
-                    if (E->FwMaxLogCount < 24u) {
+                    if (E->FwMaxLogCount < 48u) {
                         E->FwMaxLogCount++;
                         LogAppendTime(E);
                         LogAppendStr(E, " FWmax y="); LogAppendHex(E, fy, 4);
@@ -2642,9 +2798,10 @@ static VOID TouchThread(PVOID Ctx) {
          * and must NOT disarm the gate. A real touch disarms -> fast polling
          * for responsiveness; the gate re-arms via FastIdleRun once the
          * contact ends. */
+        if (anyDown && E->NoDataGraceReads != 0u && E->NoDataGrace > 0u) E->NoDataGraceHits++;
         if (E->IntGated && anyDown) {
             E->IntGated = FALSE;
-            if (E->IntGateLog < 96u) {
+            if (E->IntGateLog < 192u) {
                 E->IntGateLog++;
                 LogAppendStr(E, "T1 int gate off @iter=");
                 LogAppendHex(E, loopIter, 4);
@@ -2656,7 +2813,10 @@ static VOID TouchThread(PVOID Ctx) {
         /* v1.4.0.27: arm a raw-frame dump on EVERY new contact window, gated or
          * not (the gate-off block above only fires while gated). 12 windows x 40
          * frames keeps the log lean while covering a whole test session. */
-        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 12u) {
+        /* v1.4.0.35: per-frame wndump logging disabled - it wrote 40 hex lines
+         * with a flush per frame to the ESP, the heaviest per-iteration cost in
+         * the loop. Re-enable by raising the cap back to 24u. */
+        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 0u) {
             E->WindowDumpCount++;
             E->WindowDumpRemain = 40u;
             LogAppendStr(E, "T1 wndump arm #"); LogAppendHex(E, E->WindowDumpCount, 2);
@@ -2672,6 +2832,7 @@ static VOID TouchThread(PVOID Ctx) {
         if (readViaInt && !anyDown) {
             E->IntNoData++;
             E->IntNoDataStreak++;
+            E->NoDataGrace = 12u; /* v1.4.0.33: short free-poll grace window */
             if (E->IntNoDataStreak >= 6u && !E->IntBackoff) {
                 E->IntBackoff = TRUE;
                 E->IntQuietRun = 0u;
@@ -2680,7 +2841,7 @@ static VOID TouchThread(PVOID Ctx) {
                 LogAppendStr(E, " T1 int backoff on (streak) @iter="); LogAppendHex(E, loopIter, 4);
                 LogAppendStr(E, "\r\n"); LogFlushToFile(E);
             }
-            if (E->IntNoDataLog < 24u) {
+            if (E->IntNoDataLog < 64u) {
                 E->IntNoDataLog++;
                 LogAppendTime(E);
                 LogAppendStr(E, " T1 int nodata #"); LogAppendHex(E, E->IntNoDataLog, 2);
@@ -2739,7 +2900,7 @@ static VOID TouchThread(PVOID Ctx) {
                         E->CandX[s] = nowX[s];
                         E->CandY[s] = nowY[s];
                         E->CandRun[s] = 1u;
-                     if (E->SuspLogCount < 48u) {
+                     if (TOUCH_VERBOSE_LOG && E->SuspLogCount < 160u) {
                             E->SuspLogCount++;
                             LogAppendTime(E);
                             LogAppendStr(E, " T1 susp first id="); LogAppendHex(E, (UCHAR)(s + 1u), 1);
@@ -2748,7 +2909,13 @@ static VOID TouchThread(PVOID Ctx) {
                             LogAppendStr(E, " b5="); LogAppendHex(E, pt[1u + 6u * s + 5u], 2);
                             LogAppendStr(E, "\r\n"); LogFlushToFile(E);
                         }
-                        continue;
+                        /* v1.4.0.30 (upstream issue #2, finding 1): a read the
+                         * INT gate triggered already proves a real touch frame,
+                         * so the first frame confirms immediately - a valid
+                         * single-frame tap is no longer eaten by the 2-frame
+                         * filter and every touch starts one frame earlier.
+                         * Free-poll reads keep the noise filter. */
+                        if (!readViaInt) continue;
                     }
                     E->CandRun[s]++;
                     if (E->CandRun[s] < 2u) continue;
@@ -2804,7 +2971,7 @@ static VOID TouchThread(PVOID Ctx) {
                     /* No-move refresh push: phantom-suspect stats, so the
                        next boot can tell held fingers from systematic noise. */
                     E->HoldRefresh++;
-                     if (E->HoldRefreshLog < 24u) {
+                     if (E->HoldRefreshLog < 64u) {
                         E->HoldRefreshLog++;
                         LogAppendTime(E);
                         LogAppendStr(E, " T1 hold-refresh #"); LogAppendHex(E, E->HoldRefresh, 4);
@@ -2846,7 +3013,7 @@ static VOID TouchThread(PVOID Ctx) {
         /* v1.4.0.12: multi-contact proof - rate-limited dump of frames that
            carry 2+ events, so multi-touch behavior is verifiable from the
            ESP log without flooding it. */
-        if (evCnt >= 2u && E->MultiLogCount < 16u) {
+        if (evCnt >= 2u && E->MultiLogCount < 32u) {
             E->MultiLogCount++;
             LogAppendTime(E);
             LogAppendStr(E, " multi evCnt="); LogAppendHex(E, evCnt, 1);
@@ -2877,17 +3044,17 @@ static VOID TouchThread(PVOID Ctx) {
                 rpt[7] = (UCHAR)(scanTime & 0xFFu);
                 rpt[8] = (UCHAR)((scanTime >> 8) & 0xFFu);
                 rpt[9] = (k == 0u) ? (UCHAR)evCnt : 0u;
-                if (k == 0u && loggedEvents < 48u) {
+                if (TOUCH_VERBOSE_LOG && k == 0u && loggedEvents < 192u) {
                     LogAppendStr(E, "T1 push begin\r\n");
                     LogFlushToFile(E);
                 }
                 TouchPushHidReport(E, rpt, HID_TOUCH_REPORT_LEN);
-                if (k == 0u && loggedEvents < 48u) {
+                if (TOUCH_VERBOSE_LOG && k == 0u && loggedEvents < 192u) {
                     LogAppendStr(E, "T1 push done\r\n");
                     LogFlushToFile(E);
                 }
             }
-            if (loggedEvents < 48u) {
+            if (loggedEvents < 192u) {
                 loggedEvents++;
                 LogAppendStr(E, "EV tip="); LogAppendHex(E, ev[0].tip, 1);
                 LogAppendStr(E, " x=0x"); LogAppendHex(E, ev[0].x, 4);
@@ -3007,7 +3174,7 @@ static VOID TouchThread(PVOID Ctx) {
          * never landed in the log. */
         if (anyDown) { E->IdleFrames = 0; E->FastIdleRun = 0; } else E->IdleFrames++;
         E->LastAnyDown = anyDown; /* v1.4.0.27 window-transition tracker */
-        if (E->HealthTicks >= 2500u) {
+        if (E->HealthTicks >= 12000u) { /* v1.4.0.35: quieter health cadence */
             E->HealthTicks = 0;
             LogAppendStr(E, "T1 health: skip="); LogAppendHex(E, E->FrameSkipCount, 4);
             LogAppendStr(E, " rpt="); LogAppendHex(E, E->ReportsSent, 4);
@@ -3026,6 +3193,10 @@ static VOID TouchThread(PVOID Ctx) {
             LogAppendStr(E, " qpeak="); LogAppendHex(E, E->QueuePeak, 4);
             LogAppendStr(E, " nod="); LogAppendHex(E, E->IntNoData, 4);
             LogAppendStr(E, " bk="); LogAppendHex(E, E->IntBackoffs, 2);
+            LogAppendStr(E, " rs="); LogAppendHex(E, E->IntResyncTry, 3);
+            LogAppendStr(E, "/"); LogAppendHex(E, E->IntResyncOk, 3);
+            LogAppendStr(E, " ng="); LogAppendHex(E, E->NoDataGraceReads, 4);
+            LogAppendStr(E, "/"); LogAppendHex(E, E->NoDataGraceHits, 3);
             LogAppendStr(E, " oor="); LogAppendHex(E, E->OorDrop, 4);
             LogAppendStr(E, " evt="); LogAppendHex(E, E->EvtSkip, 4);
 #if TOUCH_T1_PEN
@@ -3165,7 +3336,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.29 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.37 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog oeminit densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
@@ -3636,13 +3807,15 @@ static NTSTATUS TouchInternalIoctl(PDEVICE_OBJECT DevObj, PIRP Irp) {
     /* v1.4.0.9: HIDCLASS/mshidkmdf traffic was previously invisible; the
        crash window sits between START and an unexplained REMOVE, so log
        every internal IOCTL entry and dispatch return. */
-    LogAppendTime(E);
-    LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
-    LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
-    LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
-    LogAppendStr(E, "\r\n"); TouchIoctlLogFlush(E);
+    if (TOUCH_VERBOSE_LOG) {
+        LogAppendTime(E);
+        LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
+        LogAppendStr(E, " in="); LogAppendHex(E, inLen, 4);
+        LogAppendStr(E, " out="); LogAppendHex(E, outLen, 4);
+        LogAppendStr(E, "\r\n"); TouchIoctlLogFlush(E);
+    }
     NTSTATUS st = TouchInternalIoctlInner(DevObj, Irp);
-    if (st != STATUS_PENDING) {
+    if (TOUCH_VERBOSE_LOG && st != STATUS_PENDING) {
         LogAppendTime(E);
         LogAppendStr(E, " IOCTL 0x"); LogAppendHex(E, code, 8);
         LogAppendStr(E, " ret st=0x"); LogAppendHex(E, (ULONG)st, 8);

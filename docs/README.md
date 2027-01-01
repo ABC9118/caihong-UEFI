@@ -26,6 +26,7 @@
 - `windows-install-guide.md` — Windows 镜像安装指南（**v0.2，2026-12-24**：v2 刻录模型；警告 14 条红线/分区 GB 数学/ GitHub Actions 用法（build+release dispatch、ISO 24h 直链官方页获取法）/ISO 自定义/boot 镜像上传位置/产物 5 件/安卓两阶段+Windows fastboot 双方案/过渡启动 BCD 重定向/验证门/回滚表/v2 边界）
 - `uefi-windows-deploy-guide.md` — flash-app Windows 部署路径的 UEFI 侧修改指导（2027-01-01：efivars 运行时结论 / ESP 枚举 / UKI 回落冲突 / 可选 Windows 文件条目）
 - `pe-boot-transition-runbook.md` — Windows 默认启动切 WinPE 的完整操作手册（2026-12-28：ESP/BCD/WIM 备份、ARM64 启动卷与多卷陷阱、默认项切换、PE 条目 `0x25000031` 内存残留清理、`fastboot boot` 诊断启动、PE/驱动/触摸三级验收、故障判读与回滚）
+- `woa-driver-test-sequence.md` — WoA 驱动测试顺序（2027-01-01：PE 测 USB → 触摸 → ycccx 驱动补丁（Wi-Fi/GPU）→ 完整 Windows 11 → 重测驱动；每阶段入口、判据、证据、回滚，含节点冲突与 UMD 前提）
 - `winimg-R6-bake-netfix-2026-12-25.md` — winimg 首启进桌面净解 bake 规范（2026-12-25 实机验证达成桌面；R6 姿势=state7/flag3 跳 specialize+Setup\CmdLine→oc.cmd+活体激活 Administrator+Winlogon 自动登录+unattend 兜底+ESP boot.wim hold；§3 配方/§4 验证门/§8 CI 集成检查单；**脱敏版，原始含 GUID/序列号件在工作区根与 flash 取证区**）
 - `stage3-peripheral-bringup-plan.md` — 外设 bring-up 路线
 - `stage3-uefi-options.md` — UEFI 路线选项

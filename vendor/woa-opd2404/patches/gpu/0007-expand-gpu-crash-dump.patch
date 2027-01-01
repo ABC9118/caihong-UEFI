@@ -1,0 +1,54 @@
+From 4225d00d8a8a9842ed6f34817aaa48a7fc5a5c11 Mon Sep 17 00:00:00 2001
+From: ycccx <183228395+ycccx@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:10 +0800
+Subject: [PATCH] diag(gpu): enlarge crash log buffer and IB1 window for PM4
+ fault analysis
+
+---
+ drivers/tb710gpu/src/hw.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/tb710gpu/src/hw.c b/drivers/tb710gpu/src/hw.c
+index 8688f02..824ffa2 100644
+--- a/drivers/tb710gpu/src/hw.c
++++ b/drivers/tb710gpu/src/hw.c
+@@ -4270,11 +4270,11 @@ static VOID HwDumpFaultStateLocked(PCSTR Reason, ULONG ErrStatus)
+              fsr, fsynr0, fsynr1, uchePf, rbbmSt, cpRptr);
+ 
+     /* Full mainline-style devcoredump written to C:\Users\Public\adreno740_crash.log */
+-    PCHAR dump = (PCHAR)ExAllocatePool2(POOL_FLAG_NON_PAGED, 12288u, A740_POOL_TAG);
++    PCHAR dump = (PCHAR)ExAllocatePool2(POOL_FLAG_NON_PAGED, 65536u, A740_POOL_TAG);
+     if (dump != NULL) {
+         SIZE_T pos = 0;
+         CHAR *end = dump;
+-        SIZE_T rem = 12288u;
++        SIZE_T rem = 65536u;
+         ULONGLONG hwRbBase = ((ULONGLONG)KgslR32(0x0801u) << 32) | KgslR32(0x0800u);
+         ULONG hwRing = g_CurRing;
+         for (ULONG r = 0; r < g_ActiveRings; r++) {
+@@ -4325,7 +4325,7 @@ static VOID HwDumpFaultStateLocked(PCSTR Reason, ULONG ErrStatus)
+             }
+         }
+         if (ib1Base != 0ULL && KeGetCurrentIrql() == PASSIVE_LEVEL && hwRing < A740_NR_RINGS) {
+-            ULONG ibDw[16];
++            ULONG ibDw[192];
+             ULONGLONG readTtbr0 = (hwTtbr0Pa != 0ULL) ? hwTtbr0Pa : g_RingTtbr0Pa[hwRing];
+             ULONG got = MsmReadIovaDwords(readTtbr0, ib1Base, ibDw, 16u);
+             if (got == 0u && readTtbr0 != g_RingTtbr0Pa[hwRing]) {
+@@ -4357,9 +4357,10 @@ static VOID HwDumpFaultStateLocked(PCSTR Reason, ULONG ErrStatus)
+                 if (ib1Total >= ib1Rem && ib1Total > 0u) {
+                     ULONG curOff = ib1Total - ib1Rem;
+                     ULONG startDw = (ib1Rem == 0u)
+-                                    ? ((ib1Total > 16u) ? (ib1Total - 16u) : 0u)
+-                                    : ((curOff >= 8u) ? (curOff - 8u) : 0u);
+-                    ULONG gotCur = MsmReadIovaDwords(readTtbr0, ib1Base + (ULONGLONG)startDw * 4ULL, ibDw, 16u);
++                                    ? ((ib1Total > 64u) ? (ib1Total - 64u) : 0u)
++                                    : ((curOff >= 96u) ? (curOff - 96u) : 0u);
++                    ULONG wantCur = (ib1Total - startDw > 192u) ? 192u : (ib1Total - startDw);
++                    ULONG gotCur = MsmReadIovaDwords(readTtbr0, ib1Base + (ULONGLONG)startDw * 4ULL, ibDw, wantCur);
+                     if (gotCur > 0u) {
+                         (void)RtlStringCbPrintfExA(end, rem, &end, &rem, 0,
+                             "IB1[0x%llx] around cur=0x%x (total=0x%x rem=0x%x):\r\n",
+-- 
+2.55.0.windows.3
+
