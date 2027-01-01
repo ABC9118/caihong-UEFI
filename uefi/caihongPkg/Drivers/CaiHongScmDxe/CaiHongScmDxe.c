@@ -26,13 +26,36 @@ CaiHongScmSmc (
   IN OUT UINT64  Args[8]
   )
 {
+  //
+  // Bind each argument to the architectural register the SMC ABI prescribes.
+  // Plain "+r" operands let the compiler pick any register, which silently
+  // breaks the call.
+  //
+  register UINT64  X0 __asm__ ("x0") = Args[0];
+  register UINT64  X1 __asm__ ("x1") = Args[1];
+  register UINT64  X2 __asm__ ("x2") = Args[2];
+  register UINT64  X3 __asm__ ("x3") = Args[3];
+  register UINT64  X4 __asm__ ("x4") = Args[4];
+  register UINT64  X5 __asm__ ("x5") = Args[5];
+  register UINT64  X6 __asm__ ("x6") = Args[6];
+  register UINT64  X7 __asm__ ("x7") = Args[7];
+
   __asm__ volatile (
     "smc #0"
-    : "+r" (Args[0]), "+r" (Args[1]), "+r" (Args[2]), "+r" (Args[3]),
-      "+r" (Args[4]), "+r" (Args[5]), "+r" (Args[6]), "+r" (Args[7])
+    : "+r" (X0), "+r" (X1), "+r" (X2), "+r" (X3),
+      "+r" (X4), "+r" (X5), "+r" (X6), "+r" (X7)
     :
     : "memory"
     );
+
+  Args[0] = X0;
+  Args[1] = X1;
+  Args[2] = X2;
+  Args[3] = X3;
+  Args[4] = X4;
+  Args[5] = X5;
+  Args[6] = X6;
+  Args[7] = X7;
 }
 
 STATIC EFI_STATUS
@@ -70,9 +93,12 @@ CaiHongScmSipSysCall (
 
   DEBUG ((
     DEBUG_ERROR,
-    "CaiHongScm: sip id=0x%x param=0x%x ret=0x%lx res=%lx,%lx,%lx,%lx\n",
+    "CaiHongScm: sip id=0x%x param=0x%x arg=%lx,%lx,%lx ret=0x%lx res=%lx,%lx,%lx,%lx\n",
     SmcId,
     ParamId,
+    (Parameters != NULL) ? Parameters[0] : 0,
+    (Parameters != NULL) ? Parameters[1] : 0,
+    (Parameters != NULL) ? Parameters[2] : 0,
     Args[0],
     Results[0],
     Results[1],
