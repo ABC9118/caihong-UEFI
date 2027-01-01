@@ -458,6 +458,13 @@ static VOID PhyWriteSeq(VOID) {
   LogLine("w GCC+0x39068 phy_pipe |1");
   WR(g_Gcc, 0x39068, RD(g_Gcc, 0x39068) | 1u);
   KeStallExecutionProcessor(1000);
+  LogHex("post GCC usb30_prim GDSC", RD(g_Gcc, 0x39004));
+  LogHex("post GCC usb3_phy GDSC", RD(g_Gcc, 0x50018));
+  LogHex("post TCSR usb3 clkref", RD(g_Tcsr, UPHY_TCSR_USB3_CLKREF));
+  LogHex("post TCSR usb2 clkref", RD(g_Tcsr, UPHY_TCSR_USB2_CLKREF));
+  LogHex("post GCC phy_aux", RD(g_Gcc, 0x39060));
+  LogHex("post GCC phy_com_aux", RD(g_Gcc, 0x39064));
+  LogHex("post GCC phy_pipe", RD(g_Gcc, 0x39068));
   LogLine("clocks done");
 
 #if USBPHY_WRITE_STAGE >= 2
@@ -472,6 +479,9 @@ static VOID PhyWriteSeq(VOID) {
     WR(g_Periph, UPHY_EUSB2_OFF + mUrEusb2Replay[i][0], mUrEusb2Replay[i][1]);
   }
   KeStallExecutionProcessor(400);
+  LogHex("post eUSB2 0x94", RD(g_Periph, UPHY_EUSB2_OFF + 0x94));
+  LogHex("post eUSB2 0x64", RD(g_Periph, UPHY_EUSB2_OFF + 0x64));
+  LogHex("post eUSB2 0x130", RD(g_Periph, UPHY_EUSB2_OFF + 0x130));
   LogLine("eUSB2 table done");
 #endif
 
