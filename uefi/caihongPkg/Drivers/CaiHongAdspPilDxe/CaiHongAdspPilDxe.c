@@ -20,6 +20,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiDriverEntryPoint.h>
 #include <Pi/PiFirmwareFile.h>
+#include <Guid/EventGroup.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/PartitionInfo.h>
 #include <Protocol/SimpleFileSystem.h>
@@ -470,7 +471,6 @@ CaiHongAdspPilStart (
     return EFI_SUCCESS;
   }
 
-  mDone = TRUE;
   AdspPilMarker ("CaiHongAdspPil: app-level start begin\r\n");
   DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: BDS application-level start begin\n"));
   ModemHandle = FindActiveModemHandle (&SlotName);
@@ -483,6 +483,7 @@ CaiHongAdspPilStart (
     return EFI_NOT_FOUND;
   }
 
+  mDone = TRUE;
   StartVendorPilImage (&mPilProxyFileGuid, "PILProxyDxe");
   StartVendorPilImage (&mPilFileGuid, "PILDxe");
   StartAdsp (ModemHandle, SlotName);
@@ -495,6 +496,23 @@ STATIC CAIHONG_ADSP_PIL_PROTOCOL  mAdspPilProtocol = {
   CaiHongAdspPilStart
 };
 
+/**
+  ReadyToBoot retry: BDS AfterConsole runs before block devices are
+  connected, so the modem partition handle only exists later.
+**/
+STATIC VOID
+EFIAPI
+CaiHongAdspPilReadyToBoot (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = CaiHongAdspPilStart ();
+  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: ReadyToBoot start=%r\n", Status));
+}
+
 EFI_STATUS
 EFIAPI
 CaiHongAdspPilInitialize (
@@ -503,6 +521,7 @@ CaiHongAdspPilInitialize (
   )
 {
   EFI_STATUS  Status;
+  EFI_EVENT   ReadyToBootEvent;
 
   Status = gBS->InstallProtocolInterface (
                   &ImageHandle,
@@ -511,5 +530,16 @@ CaiHongAdspPilInitialize (
                   &mAdspPilProtocol
                   );
   DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: install app-level entry %r\n", Status));
-  return Status;
+
+  ReadyToBootEvent = NULL;
+  Status           = gBS->CreateEventEx (
+                            EVT_NOTIFY_SIGNAL,
+                            TPL_APPLICATION,
+                            CaiHongAdspPilReadyToBoot,
+                            NULL,
+                            &gEfiEventReadyToBootGuid,
+                            &ReadyToBootEvent
+                            );
+  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: ReadyToBoot callback %r\n", Status));
+  return EFI_SUCCESS;
 }
