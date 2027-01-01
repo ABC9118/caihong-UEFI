@@ -45,6 +45,7 @@
   MsCorePkg/MsCorePkg.dec
   MsGraphicsPkg/MsGraphicsPkg.dec
   SiliciumPkg/SiliciumPkg.dec
+  caihongPkg/caihong.dec
 
 [LibraryClasses]
   PcdLib
@@ -65,6 +66,7 @@
   UefiBootManagerLib
 
 [Protocols]
+  gCaiHongAdspPilProtocolGuid
   gKeypadDeviceProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiSimpleTextInputExProtocolGuid

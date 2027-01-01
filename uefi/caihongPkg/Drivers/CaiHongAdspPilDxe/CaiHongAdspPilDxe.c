@@ -13,7 +13,6 @@
 **/
 
 #include <Uefi.h>
-#include <Guid/EventGroup.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
@@ -22,6 +21,8 @@
 #include <Library/UefiDriverEntryPoint.h>
 #include <Protocol/PartitionInfo.h>
 #include <Protocol/SimpleFileSystem.h>
+
+#include "../../Include/CaiHongAdspPil.h"
 
 #define CAIHONG_ABL_PRIORITY_MASK  (0x03ULL << 48)
 #define CAIHONG_ABL_ACTIVE_BIT     (0x04ULL << 48)
@@ -48,7 +49,67 @@ STATIC EFI_GUID  mPilGuid = {
 };
 
 STATIC BOOLEAN    mDone;
-STATIC EFI_EVENT  mReadyToBootEvent;
+
+STATIC VOID
+AdspPilMarker (
+  IN CONST CHAR8  *Text
+  )
+{
+  EFI_HANDLE                       *Handles;
+  UINTN                            Count;
+  UINTN                            Index;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *FileSystem;
+  EFI_FILE_PROTOCOL                *Root;
+  EFI_FILE_PROTOCOL                *Probe;
+  EFI_FILE_PROTOCOL                *File;
+  UINTN                            Length;
+  EFI_STATUS                       Status;
+
+  Handles = NULL;
+  Count   = 0;
+  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &Count, &Handles))) {
+    return;
+  }
+
+  for (Index = 0; Index < Count; Index++) {
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&FileSystem)) ||
+        EFI_ERROR (FileSystem->OpenVolume (FileSystem, &Root))) {
+      continue;
+    }
+
+    Status = Root->Open (
+                    Root,
+                    &Probe,
+                    L"\\EFI\\BOOT\\BOOTAA64.EFI",
+                    EFI_FILE_MODE_READ,
+                    0
+                    );
+    if (EFI_ERROR (Status)) {
+      Root->Close (Root);
+      continue;
+    }
+    Probe->Close (Probe);
+
+    Status = Root->Open (
+                    Root,
+                    &File,
+                    L"\\caihong-adsp-pil.txt",
+                    EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
+                    0
+                    );
+    if (!EFI_ERROR (Status)) {
+      File->SetPosition (File, 0);
+      Length = AsciiStrLen (Text);
+      File->Write (File, &Length, (VOID *)Text);
+      File->Flush (File);
+      File->Close (File);
+    }
+    Root->Close (Root);
+    break;
+  }
+
+  gBS->FreePool (Handles);
+}
 
 STATIC BOOLEAN
 ModemFileIsElf (
@@ -309,7 +370,9 @@ StartAdsp (
     ModemHandle
     ));
 
+  AdspPilMarker ("CaiHongAdspPil: before ProcessPilImageExt(FULL_ADSP)\r\n");
   Status = Pil->ProcessPilImageExt (L"FULL_ADSP");
+  AdspPilMarker ("CaiHongAdspPil: after ProcessPilImageExt(FULL_ADSP) returned\r\n");
   DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: ProcessPilImageExt(FULL_ADSP)=%r\n", Status));
 
 Cleanup:
@@ -325,35 +388,41 @@ Cleanup:
   }
 }
 
-STATIC VOID
+EFI_STATUS
 EFIAPI
-AdspPilReadyToBoot (
-  IN EFI_EVENT  Event,
-  IN VOID       *Context
+CaiHongAdspPilStart (
+  VOID
   )
 {
   EFI_HANDLE      ModemHandle;
   CONST CHAR16    *SlotName;
 
   if (mDone) {
-    return;
+    return EFI_SUCCESS;
   }
 
   mDone = TRUE;
-  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: ReadyToBoot begin\n"));
+  AdspPilMarker ("CaiHongAdspPil: app-level start begin\r\n");
+  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: BDS application-level start begin\n"));
   ModemHandle = FindActiveModemHandle (&SlotName);
   if (ModemHandle == NULL) {
-    return;
+    return EFI_NOT_FOUND;
   }
 
   if (!HasAdspFirmware (ModemHandle, SlotName)) {
     DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: %s ADSP ELF files missing; refusing to start\n", SlotName));
-    return;
+    return EFI_NOT_FOUND;
   }
 
   StartAdsp (ModemHandle, SlotName);
-  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: ReadyToBoot end\n"));
+  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: BDS application-level start end\n"));
+  return EFI_SUCCESS;
 }
+
+STATIC CAIHONG_ADSP_PIL_PROTOCOL  mAdspPilProtocol = {
+  CAIHONG_ADSP_PIL_PROTOCOL_REVISION,
+  CaiHongAdspPilStart
+};
 
 EFI_STATUS
 EFIAPI
@@ -364,14 +433,12 @@ CaiHongAdspPilInitialize (
 {
   EFI_STATUS  Status;
 
-  Status = gBS->CreateEventEx (
-                  EVT_NOTIFY_SIGNAL,
-                  TPL_CALLBACK,
-                  AdspPilReadyToBoot,
-                  NULL,
-                  &gEfiEventReadyToBootGuid,
-                  &mReadyToBootEvent
+  Status = gBS->InstallProtocolInterface (
+                  &ImageHandle,
+                  &gCaiHongAdspPilProtocolGuid,
+                  EFI_NATIVE_INTERFACE,
+                  &mAdspPilProtocol
                   );
-  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: register ReadyToBoot %r\n", Status));
+  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: install app-level entry %r\n", Status));
   return Status;
 }

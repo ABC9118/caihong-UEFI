@@ -17,6 +17,7 @@
 
 [Packages]
   MdePkg/MdePkg.dec
+  caihongPkg/caihong.dec
 
 [LibraryClasses]
   BaseLib
@@ -26,10 +27,8 @@
   UefiBootServicesTableLib
   UefiDriverEntryPoint
 
-[Guids]
-  gEfiEventReadyToBootGuid
-
 [Protocols]
+  gCaiHongAdspPilProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
 

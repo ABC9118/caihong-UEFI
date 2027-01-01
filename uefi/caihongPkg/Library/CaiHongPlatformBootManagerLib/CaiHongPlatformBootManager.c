@@ -77,6 +77,7 @@
 
 #include "../../Include/CombinedBoot.h"
 #include "../../Include/ChBootMenuFont.h"
+#include "../../Include/CaiHongAdspPil.h"
 #include "CaiHongPlatformBootManager.h"
 
 //
@@ -709,6 +710,24 @@ PlatformBootManagerAfterConsole ()
   // CaiHongBootMenu 品牌连续）。失败仅 DEBUG，BDS 继续。
   //
   ChSplashDraw ();
+
+  {
+    CAIHONG_ADSP_PIL_PROTOCOL  *AdspPil;
+    EFI_STATUS                 AdspStatus;
+
+    AdspStatus = gBS->LocateProtocol (
+                       &gCaiHongAdspPilProtocolGuid,
+                       NULL,
+                       (VOID **)&AdspPil
+                       );
+    if (!EFI_ERROR (AdspStatus) && (AdspPil != NULL) && (AdspPil->Start != NULL)) {
+      DEBUG ((DEBUG_ERROR, "CaiHongPlatformBootManager: app-level ADSP PIL begin\n"));
+      AdspStatus = AdspPil->Start ();
+      DEBUG ((DEBUG_ERROR, "CaiHongPlatformBootManager: app-level ADSP PIL=%r\n", AdspStatus));
+    } else {
+      DEBUG ((DEBUG_ERROR, "CaiHongPlatformBootManager: ADSP PIL protocol %r\n", AdspStatus));
+    }
+  }
 }
 
 /**
