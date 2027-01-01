@@ -609,8 +609,8 @@ CaiHongPilLoadOne (
   UINT64              Results[4];
 
   Mdt = NULL;
-  StrCpy (Path, BasePath);
-  StrCat (Path, L".mdt");
+  StrCpyS (Path, ARRAY_SIZE (Path), BasePath);
+  StrCatS (Path, ARRAY_SIZE (Path), L".mdt");
   Status = CaiHongPilReadFile (Fs, Path, &Mdt, &MdtSize);
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u read %s size=%lu %r\n", PasId, Path, (UINT64)MdtSize, Status));
   if (EFI_ERROR (Status) || (MdtSize < sizeof (CAIHONG_ELF32_EHDR))) {
@@ -664,12 +664,12 @@ CaiHongPilLoadOne (
     UINTN  SegSize;
     CHAR16 Name[4];
 
-    StrCpy (Path, BasePath);
+    StrCpyS (Path, ARRAY_SIZE (Path), BasePath);
     Name[0] = L'b';
     Name[1] = (CHAR16)(L'0' + HashIndex / 10);
     Name[2] = (CHAR16)(L'0' + HashIndex % 10);
     Name[3] = 0;
-    StrCat (Path, Name);
+    StrCatS (Path, ARRAY_SIZE (Path), Name);
     SegBuf = NULL;
     Status = CaiHongPilReadFile (Fs, Path, &SegBuf, &SegSize);
     if (EFI_ERROR (Status) || (SegSize < HashSize)) {
@@ -752,12 +752,12 @@ CaiHongPilLoadOne (
       UINTN   SegSize;
       CHAR16  Name[4];
 
-      StrCpy (Path, BasePath);
+      StrCpyS (Path, ARRAY_SIZE (Path), BasePath);
       Name[0] = L'b';
       Name[1] = (CHAR16)(L'0' + Index / 10);
       Name[2] = (CHAR16)(L'0' + Index % 10);
       Name[3] = 0;
-      StrCat (Path, Name);
+      StrCatS (Path, ARRAY_SIZE (Path), Name);
       SegBuf = NULL;
       Status = CaiHongPilReadFile (Fs, Path, &SegBuf, &SegSize);
       if (EFI_ERROR (Status) || (SegSize != Phdr.p_filesz)) {
