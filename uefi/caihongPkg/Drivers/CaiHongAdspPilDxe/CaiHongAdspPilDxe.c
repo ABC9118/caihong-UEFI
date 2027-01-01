@@ -699,6 +699,7 @@ CaiHongPilLoadOne (
     FreePool (SegBuf);
   }
 
+  PilMark (PasId, "metadata ok");
   Status = gBS->LocateProtocol (&gQcomScmProtocolGuid, NULL, (VOID **)&Scm);
   if (EFI_ERROR (Status) || (Scm == NULL)) {
     DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u no SCM protocol %r\n", PasId, Status));
@@ -707,9 +708,11 @@ CaiHongPilLoadOne (
     return EFI_DEVICE_ERROR;
   }
 
+  PilMark (PasId, "scm located");
   ZeroMem (Params, sizeof (Params));
   Params[0] = PasId;
   Params[1] = (UINT64)(UINTN)Metadata;
+  PilMark (PasId, "call init");
   Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_INIT, 0x82, Params, Results);
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u init=%r ret0=%lx\n", PasId, Status, Results[0]));
   PilMark (PasId, "init done");
