@@ -502,6 +502,19 @@ typedef struct {
 } CAIHONG_ELF32_PHDR;
 
 STATIC
+VOID
+PilMark (
+  IN UINT32       PasId,
+  IN CONST CHAR8  *Text
+  )
+{
+  CHAR8  Buf[96];
+
+  AsciiSPrint (Buf, sizeof (Buf), "CaiHongPil: pas=%u %a\r\n", PasId, Text);
+  AdspPilMarker (Buf);
+}
+
+STATIC
 EFI_STATUS
 CaiHongPilReadFile (
   IN EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs,
@@ -614,8 +627,10 @@ CaiHongPilLoadOne (
   Status = CaiHongPilReadFile (Fs, Path, &Mdt, &MdtSize);
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u read %s size=%lu %r\n", PasId, Path, (UINT64)MdtSize, Status));
   if (EFI_ERROR (Status) || (MdtSize < sizeof (CAIHONG_ELF32_EHDR))) {
+    PilMark (PasId, "mdt read failed");
     return EFI_LOAD_ERROR;
   }
+  PilMark (PasId, "mdt read ok");
 
   CopyMem (&Ehdr, Mdt, sizeof (Ehdr));
   if ((Ehdr.e_ident[0] != 0x7F) || (Ehdr.e_ident[1] != 'E') ||
@@ -696,6 +711,7 @@ CaiHongPilLoadOne (
   Params[1] = (UINT64)(UINTN)Metadata;
   Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_INIT, 0x82, Params, Results);
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u init=%r ret0=%lx\n", PasId, Status, Results[0]));
+  PilMark (PasId, "init done");
   if (EFI_ERROR (Status)) {
     FreePool (Metadata);
     FreePool (Mdt);
@@ -731,6 +747,7 @@ CaiHongPilLoadOne (
     Params[2] = MaxAddr - MinAddr;
     Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_MEM_SETUP, 0x3, Params, Results);
     DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u mem=%r range=%lx+%lx\n", PasId, Status, MinAddr, MaxAddr - MinAddr));
+    PilMark (PasId, "mem_setup done");
     if (EFI_ERROR (Status)) {
       FreePool (Metadata);
       FreePool (Mdt);
@@ -777,10 +794,12 @@ CaiHongPilLoadOne (
     }
   }
 
+  PilMark (PasId, "segments loaded");
   ZeroMem (Params, sizeof (Params));
   Params[0] = PasId;
   Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_AUTH_RESET, 0x1, Params, Results);
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u auth_reset=%r\n", PasId, Status));
+  PilMark (PasId, "auth_reset done");
 
   FreePool (Metadata);
   FreePool (Mdt);
