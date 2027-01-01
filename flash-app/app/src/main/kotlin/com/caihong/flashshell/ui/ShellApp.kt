@@ -72,6 +72,7 @@ import com.caihong.flashshell.ui.files.FilesScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.flash.ShrinkScreen
+import com.caihong.flashshell.ui.flash.WindowsInstallScreen
 import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.manage.ManageUefiScreen
@@ -254,6 +255,11 @@ fun ShellApp() {
         if (stack.last() != "Flash#shrink") stack.add("Flash#shrink")
         if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
     }
+    fun openWindowsInstall() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.last() != "Flash#windows") stack.add("Flash#windows")
+        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
+    }
     fun finishFlashWizard() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.size > 1) stack.subList(1, stack.size).clear()
@@ -379,8 +385,9 @@ fun ShellApp() {
                             onCancel = navigateBack,
                         )
                         "shrink" -> ShrinkScreen(onBack = navigateBack)
+                        "windows" -> WindowsInstallScreen(onBack = navigateBack)
                         else -> DeployScreen(
-                            onStartWindows = { openFlashWizard() },
+                            onStartWindows = { openWindowsInstall() },
                             onStartShrink = { openShrinkScreen() },
                         )
                     }
@@ -388,7 +395,7 @@ fun ShellApp() {
                     // 部署落地页（fixup15）：双栏大色块卡——合体 boot 修补 disabled 占位/
                     // Windows 部署深推向导/Linux·macOS 入口预留
                     DeployScreen(
-                        onStartWindows = { openFlashWizard() },
+                        onStartWindows = { openWindowsInstall() },
                         onStartShrink = { openShrinkScreen() },
                     )
                 }

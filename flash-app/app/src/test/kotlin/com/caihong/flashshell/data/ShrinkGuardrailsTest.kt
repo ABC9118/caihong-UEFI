@@ -118,11 +118,15 @@ class ShrinkGuardrailsTest {
     fun probeParsersHandleSnapshotsAndHolders() {
         assertEquals(
             ShrinkGuardrails.OtaSnapshotState.Clean,
-            GuardrailProbe.parseOtaSnapshotState("__END__\n"),
+            GuardrailProbe.parseOtaSnapshotState("__OK__\nstate_size=0\n__END__\n"),
         )
         assertEquals(
             ShrinkGuardrails.OtaSnapshotState.Pending,
-            GuardrailProbe.parseOtaSnapshotState("state\ncow\n__END__\n"),
+            GuardrailProbe.parseOtaSnapshotState("__OK__\nstate_size=32\n__END__\n"),
+        )
+        assertEquals(
+            ShrinkGuardrails.OtaSnapshotState.Pending,
+            GuardrailProbe.parseOtaSnapshotState("__OK__\nstate_size=0\nsnap1\n__END__\n"),
         )
         assertEquals(
             ShrinkGuardrails.OtaSnapshotState.Unknown,
@@ -130,7 +134,7 @@ class ShrinkGuardrailsTest {
         )
         assertEquals(
             ShrinkGuardrails.OtaSnapshotState.Unknown,
-            GuardrailProbe.parseOtaSnapshotState("state\n"),
+            GuardrailProbe.parseOtaSnapshotState("__OK__\nstate_size=0\n"),
         )
         assertEquals(listOf("dm-7"), GuardrailProbe.parseHolders(RootResult.Ok("dm-7\n", 0)))
         assertEquals(emptyList<String>(), GuardrailProbe.parseHolders(RootResult.Ok("", 0)))

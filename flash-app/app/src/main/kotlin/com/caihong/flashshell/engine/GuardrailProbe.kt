@@ -47,15 +47,27 @@ object GuardrailProbe {
         return token.lowercase().takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
     }
 
-    /** /metadata/ota 目录清单 → 快照状态。`__NO_DIR__` 或读失败 = Unknown。 */
+    /**
+     * OTA 快照输出 → 状态。真机实测 /metadata/ota 恒有 `snapshots` 与空 `state`，
+     * 所以以 `state` 文件字节数 + `snapshots` 目录条目为判据；缺 `__OK__`/`__END__`
+     * 或 `__NO_DIR__` = Unknown（不可确认即拒绝）。
+     */
     fun parseOtaSnapshotState(output: String): ShrinkGuardrails.OtaSnapshotState {
         val lines = output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        if (lines.contains("__NO_DIR__")) return ShrinkGuardrails.OtaSnapshotState.Unknown
-        val entries = lines.filterNot { it == "__END__" }
-        // 缺 __END__ = 输出被截断，状态不可确认
-        if (!lines.contains("__END__")) return ShrinkGuardrails.OtaSnapshotState.Unknown
-        return if (entries.isEmpty()) ShrinkGuardrails.OtaSnapshotState.Clean
-        else ShrinkGuardrails.OtaSnapshotState.Pending
+        if (lines.contains("__NO_DIR__") || !lines.contains("__OK__") || !lines.contains("__END__")) {
+            return ShrinkGuardrails.OtaSnapshotState.Unknown
+        }
+        val entries = lines.filterNot { it == "__END__" || it == "__OK__" }
+        val sizeLine = entries.firstOrNull { it.startsWith("state_size=") }
+            ?: return ShrinkGuardrails.OtaSnapshotState.Unknown
+        val stateSize = sizeLine.substringAfter("=").trim().toLongOrNull()
+            ?: return ShrinkGuardrails.OtaSnapshotState.Unknown
+        val snapshots = entries.filter { it != sizeLine }
+        return if (stateSize > 0L || snapshots.isNotEmpty()) {
+            ShrinkGuardrails.OtaSnapshotState.Pending
+        } else {
+            ShrinkGuardrails.OtaSnapshotState.Clean
+        }
     }
 
     /** holders 输出 → holder 名列表（空输出 = 空列表；执行失败 = null）。 */

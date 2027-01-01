@@ -53,6 +53,53 @@ class ShrinkTransaction(
     }
 
     /**
+     * 只读巡检结果（UI 展示容量与护栏用；不写盘、不动 GPT）。
+     */
+    sealed class Inspect {
+        data class Ok(
+            val info: F2fsShrink.VolumeInfo,
+            val minimumBytes: Long,
+            val violations: List<ShrinkGuardrails.Violation>,
+        ) : Inspect()
+
+        data class Failed(val message: String) : Inspect()
+    }
+
+    /**
+     * 只读巡检：护栏采集 + 超级块/检查点解析 + 安全下界计算。
+     * 不写盘；UI 用来展示当前容量、可缩容下界与护栏状态，也可作只读 probe 验证。
+     */
+    suspend fun inspect(userdataAlias: String = "userdata"): Inspect {
+        val violations = try {
+            ShrinkGuardrails.evaluate(GuardrailProbe.collect(context, userdataAlias))
+        } catch (e: Exception) {
+            listOf(ShrinkGuardrails.Violation("guardrails", "护栏采集异常：${e.message}"))
+        }
+        return try {
+            val sb = readSuperblock()
+            val counts = readCheckpointCounts(sb)
+            val userBlocks = counts?.userBlockCount ?: sb.blockCount
+            val validBlocks = counts?.validBlockCount ?: sb.blockCount
+            val usedBytes = validBlocks * F2fsShrink.BLOCK_SIZE
+            val minBytes = F2fsShrink.computeOnlineMinAndroidBytes(sb, usedBytes, userBlocks)
+            val info = F2fsShrink.VolumeInfo(
+                device = "/dev/block/by-name/$userdataAlias",
+                blockCount = sb.blockCount,
+                totalBytes = sb.blockCount * F2fsShrink.BLOCK_SIZE,
+                usedBytes = usedBytes,
+                userBlockCount = userBlocks,
+                validBlockCount = validBlocks,
+                segmentCountMain = sb.segmentCountMain,
+            )
+            Inspect.Ok(info, minBytes, violations)
+        } catch (e: F2fsShrink.ShrinkError) {
+            Inspect.Failed(e.message ?: "超级块解析失败")
+        } catch (e: Exception) {
+            Inspect.Failed("巡检异常：${e.message}")
+        }
+    }
+
+    /**
      * 完整事务：probe → fs 缩容 → 超级块回读校验 → GPT 备份 → GPT 改写 → 回读 → done。
      * 任一阶段失败 = 立即返回 Failed，journal 保留已完成阶段（断电恢复用）。
      */

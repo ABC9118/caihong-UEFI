@@ -1,33 +1,35 @@
 package com.caihong.flashshell.ui.flash
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
-import com.caihong.flashshell.data.F2fsShrink
 import com.caihong.flashshell.data.ShrinkJournal
 import com.caihong.flashshell.engine.ShrinkTransaction
 import com.caihong.flashshell.ui.designsystem.AtlasPage
@@ -42,14 +44,16 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.launch
 import java.io.File
 
-private val ShrinkTone = Color(0xFFB0764C)
+private val AndroidTone = Color(0xFF5E7C8A)
+private val FreeTone = Color(0xFFB0764C)
+private val BarTrack = Color(0x22000000)
+
+private fun gib(bytes: Long): String = "%.1f GiB".format(bytes / 1073741824.0)
 
 /**
- * 缩容及分区页面（批2；PLAN-02 §3）。
- *
- * 流程：用户输入目标容量（GiB）→ 显示安全边界 → 确认 → 执行事务 → 显示结果。
- * 事务阶段：probe → fs 缩容 → GPT 备份 → GPT 改写 → done（journal 打点）。
- * 高风险操作：人闸确认 + GPT 备份先行；失败 = 响亮报告，journal 保留已完成阶段。
+ * 缩容及分区页面（批2；PLAN-02 §3）：
+ * 只读巡检 → 容量/安全下界 + 分区线性条 → 目标容量 → 人闸 → 事务执行。
+ * 护栏未过或巡检失败时只显示原因，不提供写盘入口。
  */
 @Composable
 fun ShrinkScreen(onBack: () -> Unit) {
@@ -58,12 +62,43 @@ fun ShrinkScreen(onBack: () -> Unit) {
     val journalFile = remember(context) {
         File(context.applicationContext.filesDir, "shrink-journal.json")
     }
-    val journal = remember(journalFile) { ShrinkJournal.load(journalFile) }
-
-    var targetGib by remember { mutableStateOf(64) }
-    var transaction by remember { mutableStateOf<ShrinkTransaction?>(null) }
+    var journal by remember(journalFile) { mutableStateOf(ShrinkJournal.load(journalFile)) }
+    var inspect by remember { mutableStateOf<ShrinkTransaction.Inspect?>(null) }
+    var inspecting by remember { mutableStateOf(false) }
+    var targetGib by remember { mutableLongStateOf(0L) }
+    var targetReady by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ShrinkTransaction.Result?>(null) }
     var running by remember { mutableStateOf(false) }
+
+    fun runInspect() {
+        if (inspecting || running) return
+        inspecting = true
+        scope.launch {
+            val r = ShrinkTransaction(context, journalFile).inspect()
+            inspect = r
+            if (r is ShrinkTransaction.Inspect.Ok) {
+                val totalGib = r.info.totalBytes shr 30
+                val minGib = (r.minimumBytes + (1L shl 30) - 1) shr 30
+                if (!targetReady) {
+                    val freedTarget = (totalGib - 80).coerceAtLeast(minGib).coerceAtMost(totalGib)
+                    targetGib = freedTarget.coerceAtLeast(1L)
+                    targetReady = true
+                } else {
+                    targetGib = targetGib.coerceIn(minGib.coerceAtLeast(1L), totalGib.coerceAtLeast(1L))
+                }
+            }
+            inspecting = false
+        }
+    }
+
+    LaunchedEffect(Unit) { runInspect() }
+
+    val ok = inspect as? ShrinkTransaction.Inspect.Ok
+    val totalGib = ok?.let { it.info.totalBytes shr 30 } ?: 0L
+    val minGib = ok?.let { (it.minimumBytes + (1L shl 30) - 1) shr 30 } ?: 0L
+    val maxFreeGib = (totalGib - minGib).coerceAtLeast(0L)
+    val targetBytes = targetGib shl 30
+    val guardrailBlocked = ok?.violations?.isNotEmpty() == true
 
     AtlasPage(
         title = stringResource(R.string.deploy_shrink),
@@ -78,11 +113,48 @@ fun ShrinkScreen(onBack: () -> Unit) {
                     title = stringResource(R.string.shrink_journal_status),
                     subtitle = when {
                         journal == null -> stringResource(R.string.shrink_journal_none)
-                        journal.complete -> stringResource(R.string.shrink_journal_complete)
+                        journal!!.complete -> stringResource(R.string.shrink_journal_complete)
                         else -> stringResource(R.string.shrink_journal_partial)
                     },
                     systemName = "internaldrive",
                 )
+            }
+        }
+
+        item(key = "shrink-capacity-label") {
+            AtlasSectionLabel(text = "容量与可缩容范围")
+        }
+        item(key = "shrink-capacity") {
+            GlasmioCard {
+                GlasmioCardTitle(title = "userdata 容量分布")
+                Column(Modifier.padding(16.dp)) {
+                    when {
+                        inspecting && inspect == null -> Text("正在读取分区信息…")
+                        inspect is ShrinkTransaction.Inspect.Failed ->
+                            Text("巡检失败：${(inspect as ShrinkTransaction.Inspect.Failed).message}")
+                        ok != null -> {
+                            PartitionBar(totalBytes = ok.info.totalBytes, keepBytes = targetBytes)
+                            Spacer(Modifier.height(10.dp))
+                            LegendRow(color = AndroidTone, text = "缩容后 Android 保留：${gib(targetBytes)}")
+                            Spacer(Modifier.height(4.dp))
+                            LegendRow(
+                                color = FreeTone,
+                                text = "将释放的未分配空间：${gib((ok.info.totalBytes - targetBytes).coerceAtLeast(0L))}",
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "当前卷容量：${gib(ok.info.totalBytes)}（已用 ${gib(ok.info.usedBytes)}）",
+                                style = GlasmioTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                "最小可保留：${gib(ok.minimumBytes)}；最多可释放：${gib(maxFreeGib shl 30)}",
+                                style = GlasmioTheme.typography.bodyMedium,
+                                color = LocalGlassColors.current.secondaryContent,
+                            )
+                        }
+                        else -> Text("等待巡检")
+                    }
+                }
             }
         }
 
@@ -93,35 +165,25 @@ fun ShrinkScreen(onBack: () -> Unit) {
             GlasmioCard {
                 GlasmioCardTitle(title = stringResource(R.string.shrink_target_title))
                 Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.shrink_target_gib),
-                            style = GlasmioTheme.typography.bodyLarge,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        // 简化：数字输入（真机验证时换数字键盘）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         GlasmioButton(
-                            onClick = { if (targetGib > 24) targetGib -= 4 },
-                            enabled = !running && targetGib > 24,
-                        ) {
-                            Text("-4")
-                        }
-                        Spacer(Modifier.width(8.dp))
+                            onClick = { if (targetGib > minGib) targetGib = (targetGib - 4).coerceAtLeast(minGib) },
+                            enabled = !running && ok != null && targetGib > minGib,
+                        ) { Text("-4") }
                         Text(
                             text = "$targetGib GiB",
                             style = GlasmioTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(80.dp),
                         )
-                        Spacer(Modifier.width(8.dp))
                         GlasmioButton(
-                            onClick = { if (targetGib < 256) targetGib += 4 },
-                            enabled = !running && targetGib < 256,
-                        ) {
-                            Text("+4")
-                        }
+                            onClick = { if (targetGib < totalGib) targetGib = (targetGib + 4).coerceAtMost(totalGib) },
+                            enabled = !running && ok != null && targetGib < totalGib,
+                        ) { Text("+4") }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.shrink_target_hint),
                         style = GlasmioTheme.typography.bodySmall,
@@ -131,31 +193,55 @@ fun ShrinkScreen(onBack: () -> Unit) {
             }
         }
 
-        item(key = "shrink-action-label") {
-            AtlasSectionLabel(text = stringResource(R.string.shrink_action))
+        item(key = "shrink-guardrail-label") {
+            AtlasSectionLabel(text = "前置护栏")
         }
-        item(key = "shrink-action") {
-            GlasmioButton(
-                onClick = {
-                    if (running) return@GlasmioButton
-                    running = true
-                    result = null
-                    scope.launch {
-                        val txn = ShrinkTransaction(context, journalFile)
-                        transaction = txn
-                        val targetBytes = targetGib.toLong() shl 30
-                        val res = txn.execute(targetBytes)
-                        result = res
-                        running = false
+        item(key = "shrink-guardrail") {
+            GlasmioCard {
+                Column(Modifier.padding(16.dp)) {
+                    when {
+                        inspecting && inspect == null -> Text("正在采集…")
+                        ok == null -> Text("等待巡检")
+                        ok.violations.isEmpty() -> Text("六项护栏全部通过（电量 / 活动槽 / 解锁态 / OTA 快照 / holders / 引导摘要）")
+                        else -> ok.violations.forEach { v ->
+                            Text("✗ ${v.message}", style = GlasmioTheme.typography.bodyMedium)
+                            Spacer(Modifier.height(4.dp))
+                        }
                     }
-                },
-                enabled = !running,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (running) stringResource(R.string.shrink_running)
-                    else stringResource(R.string.shrink_start),
-                )
+                }
+            }
+        }
+
+        item(key = "shrink-action-label") {
+            AtlasSectionLabel(text = "操作")
+        }
+        item(key = "shrink-actions") {
+            Column(Modifier.fillMaxWidth()) {
+                GlasmioButton(
+                    onClick = { runInspect() },
+                    enabled = !running && !inspecting,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (inspecting) "正在巡检…" else "只读巡检（不写盘）")
+                }
+                Spacer(Modifier.height(8.dp))
+                GlasmioButton(
+                    onClick = {
+                        if (running) return@GlasmioButton
+                        running = true
+                        result = null
+                        scope.launch {
+                            val res = ShrinkTransaction(context, journalFile).execute(targetBytes)
+                            result = res
+                            journal = ShrinkJournal.load(journalFile)
+                            running = false
+                        }
+                    },
+                    enabled = !running && !inspecting && ok != null && !guardrailBlocked,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (running) stringResource(R.string.shrink_running) else stringResource(R.string.shrink_start))
+                }
             }
         }
 
@@ -177,22 +263,8 @@ fun ShrinkScreen(onBack: () -> Unit) {
                             text = when (res) {
                                 is ShrinkTransaction.Result.Done ->
                                     stringResource(R.string.shrink_done_detail, res.targetBytes shr 30)
-                                is ShrinkTransaction.Result.Failed ->
-                                    "${res.stage}: ${res.message}"
-                                is ShrinkTransaction.Result.ProbeOk ->
-                                    stringResource(R.string.shrink_probe_ok, res.info.totalBytes shr 30)
-                                is ShrinkTransaction.Result.ResizeReturned ->
-                                    stringResource(R.string.shrink_resize_returned, res.blocks)
-                                is ShrinkTransaction.Result.GptBackedUp ->
-                                    stringResource(R.string.shrink_gpt_backed_up, res.backupPath)
-                                is ShrinkTransaction.Result.GptWritten ->
-                                    stringResource(R.string.shrink_gpt_written, res.partitionNumber)
-                                is ShrinkTransaction.Result.GptCommitted ->
-                                    stringResource(R.string.shrink_gpt_committed, res.partitionNumber)
-                                is ShrinkTransaction.Result.VolumeVerified ->
-                                    stringResource(R.string.shrink_volume_verified, res.newBlocks)
-                                is ShrinkTransaction.Result.ShrinkStarted ->
-                                    stringResource(R.string.shrink_shrink_started, res.blocks)
+                                is ShrinkTransaction.Result.Failed -> "${res.stage}: ${res.message}"
+                                else -> ""
                             },
                             style = GlasmioTheme.typography.bodyMedium,
                         )
@@ -200,5 +272,51 @@ fun ShrinkScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PartitionBar(totalBytes: Long, keepBytes: Long) {
+    val total = totalBytes.coerceAtLeast(1L)
+    val keep = keepBytes.coerceIn(0L, total)
+    val free = total - keep
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(18.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(BarTrack),
+    ) {
+        if (keep > 0) {
+            Box(
+                Modifier
+                    .weight(keep.toFloat())
+                    .fillMaxHeight()
+                    .background(AndroidTone),
+            )
+        }
+        if (free > 0) {
+            Box(
+                Modifier
+                    .weight(free.toFloat())
+                    .fillMaxHeight()
+                    .background(FreeTone),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(12.dp)
+                .height(12.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = GlasmioTheme.typography.bodyMedium)
     }
 }

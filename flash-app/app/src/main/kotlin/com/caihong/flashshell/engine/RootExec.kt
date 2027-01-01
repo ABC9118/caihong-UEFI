@@ -448,13 +448,17 @@ sealed class RootCommand(val argv: List<String>) {
     }
 
     /**
-     * 批2 护栏：只读 OTA 快照目录。输出 `__NO_DIR__` = 目录不存在/不可读；
-     * 否则逐行列出 /metadata/ota 条目，最后一行 `__END__`。
+     * 批2 护栏：只读 OTA 快照状态。真机实测 /metadata/ota 恒有 `snapshots` 目录与
+     * `state` 文件（正常也可能为空），所以判据是：state 文件字节数 + snapshots
+     * 目录条目。输出形如 `__OK__` / `state_size=N` / snapshots 条目… / `__END__`；
+     * 目录不可读 = `__NO_DIR__`。
      */
     object ReadOtaSnapshotDir : RootCommand(
         listOf(
             "su", "-c",
-            "if [ -d /metadata/ota ]; then ls -A /metadata/ota 2>/dev/null; echo __END__; " +
+            "if [ -d /metadata/ota ]; then echo __OK__; " +
+                "echo state_size=\$(stat -c %s /metadata/ota/state 2>/dev/null || echo 0); " +
+                "ls -A /metadata/ota/snapshots 2>/dev/null; echo __END__; " +
                 "else echo __NO_DIR__; fi",
         ),
     )
