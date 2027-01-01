@@ -30,7 +30,8 @@
  *
  * Build gate (compile-time, see build.bat):
  *   USBPHY_WRITE_STAGE  0 = read-only probe, 1 = clocks only, 2 = clocks + eUSB2,
- *                       3 = clocks + eUSB2 + USB3/QMP, 4 = stage 3 + VBUS override.
+ *                       3 = clocks + eUSB2 + USB3/QMP, 4 = stage 3 + VBUS override,
+ *                       5 = stage 4 + DWC3 host role (shawude ForceDwc3HostMode).
  *   USBPHY_WRITE_SEQ is kept as a compatibility alias (1 maps to stage 4).
  *
  * Toolchain: freestanding WDM, clang --target=aarch64-pc-windows-msvc + lld-link
@@ -102,7 +103,8 @@ NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOf
 
 //
 // Build gate: 0 = read-only probe (default, zero write risk), 1 = clocks only,
-// 2 = clocks + eUSB2, 3 = clocks + eUSB2 + USB3/QMP, 4 = stage 3 + QSCRATCH VBUS.
+// 2 = clocks + eUSB2, 3 = clocks + eUSB2 + USB3/QMP, 4 = stage 3 + QSCRATCH VBUS,
+// 5 = stage 4 + DWC3 host role (shawude ForceDwc3HostMode, SM8750 v35).
 //
 #ifndef USBPHY_WRITE_SEQ
 #define USBPHY_WRITE_SEQ 0
@@ -433,6 +435,9 @@ static VOID PhyWriteSeq(VOID) {
 #if USBPHY_WRITE_STAGE >= 4
   LogLine("stage 4 enabled: QSCRATCH VBUS override");
 #endif
+#if USBPHY_WRITE_STAGE >= 5
+  LogLine("stage 5 enabled: DWC3 host role");
+#endif
 
   gdsc30 = RD(g_Gcc, 0x39004);
   LogHex("pre GDSC usb30_prim", gdsc30);
@@ -540,6 +545,54 @@ static VOID PhyWriteSeq(VOID) {
   LogHex("post QSCRATCH SS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x30));
   LogHex("post QSCRATCH GENERAL_CFG", RD(g_Usb, UPHY_QSCR_OFF + 0x08));
   LogLine("stage 4 VBUS override done");
+#endif
+
+#if USBPHY_WRITE_STAGE >= 5
+  // shawude/oneplus13-sm8750-woa ForceDwc3HostMode (SM8750 v35 verified):
+  // clear Device-mode forced VBUS/SESSVLD, switch DWC3 PRTCAPDIR[13:12]=1,
+  // disable clock gating (bit0), keep USB2 HS and USB3 PIPE awake.
+  // Source kept at 参考资料/usb-host-reference/shawude-PlatformBootManager.c.
+  // This is the DWC3 role decision only; Type-C 5V boost (PMIC GLINK) and
+  // ACPI PNP0D10 are separate later layers.
+  LogLine("--- stage 5: DWC3 host role (shawude ForceDwc3HostMode) ---");
+  LogHex("pre GSNPSID +0xC120", RD(g_Usb, 0xC120));
+  LogHex("pre Cap +0x0000", RD(g_Usb, 0x0000));
+  LogHex("pre GCTL +0xC110", RD(g_Usb, 0xC110));
+  LogHex("pre GSTS +0xC160", RD(g_Usb, 0xC160));
+  LogHex("pre GUSB2PHYCFG +0xC200", RD(g_Usb, 0xC200));
+  LogHex("pre GUSB3PIPECTL0 +0xC2C0", RD(g_Usb, 0xC2C0));
+  LogHex("pre QSCRATCH HS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x10));
+  LogHex("pre QSCRATCH SS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x30));
+
+  if (RD(g_Usb, 0xC120) == 0u || RD(g_Usb, 0xC120) == 0xFFFFFFFFu) {
+    LogLine("GSNPSID invalid - skip host role writes (matches shawude guard)");
+  } else {
+    // Clear Device-mode forced VBUS/SESSVLD in QSCRATCH HS_PHY_CTRL.
+    LogLine("w QSCRATCH+0x10 HS_PHY_CTRL &= ~(bit20|bit28)");
+    WR(g_Usb, UPHY_QSCR_OFF + 0x10,
+       RD(g_Usb, UPHY_QSCR_OFF + 0x10) & ~((1u << 20) | (1u << 28)));
+    LogHex("post QSCRATCH HS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x10));
+
+    // Switch DWC3 PRTCAPDIR [13:12] to 1 (Host) and disable clock gating (bit0).
+    LogLine("w GCTL+0xC110 PRTCAPDIR[13:12]=1 | bit0 clock-gate off");
+    WR(g_Usb, 0xC110, (RD(g_Usb, 0xC110) & ~(3u << 12)) | (1u << 12) | 1u);
+    LogHex("post GCTL +0xC110", RD(g_Usb, 0xC110));
+
+    // Keep USB2 HS PHY awake (clear SUSPHY bit6 and ENBLSLPM bit8).
+    LogLine("w GUSB2PHYCFG+0xC200 &= ~(bit6|bit8)");
+    WR(g_Usb, 0xC200, RD(g_Usb, 0xC200) & ~((1u << 6) | (1u << 8)));
+    LogHex("post GUSB2PHYCFG +0xC200", RD(g_Usb, 0xC200));
+
+    // Keep USB3 PIPE awake (clear SUSPENDUSB20 bit17).
+    LogLine("w GUSB3PIPECTL0+0xC2C0 &= ~(bit17)");
+    WR(g_Usb, 0xC2C0, RD(g_Usb, 0xC2C0) & ~(1u << 17));
+    LogHex("post GUSB3PIPECTL0 +0xC2C0", RD(g_Usb, 0xC2C0));
+
+    LogHex("final GCTL +0xC110", RD(g_Usb, 0xC110));
+    LogHex("final GSTS +0xC160", RD(g_Usb, 0xC160));
+    LogHex("final QSCRATCH HS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x10));
+    LogLine("stage 5 host role done");
+  }
 #endif
 
   LogLine("staged write sequence done");

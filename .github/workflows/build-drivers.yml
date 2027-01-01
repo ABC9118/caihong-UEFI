@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       usb_stage:
-        description: 'USB PHY write stage (0=probe, 1=clocks, 2=+eUSB2, 3=+USB3/QMP, 4=+VBUS)'
+        description: 'USB PHY write stage (0=probe, 1=clocks, 2=+eUSB2, 3=+USB3/QMP, 4=+VBUS, 5=+DWC3 host role)'
         required: false
-        default: '4'
+        default: '5'
         type: choice
         options:
           - '0'
@@ -15,6 +15,7 @@ on:
           - '2'
           - '3'
           - '4'
+          - '5'
   push:
     paths:
       - 'scripts/stage3-drivers/**'
@@ -85,7 +86,7 @@ jobs:
         shell: cmd
         working-directory: scripts\stage3-drivers\usbphy
         run: |
-          call build.bat ${{ inputs.usb_stage || '4' }}
+          call build.bat ${{ inputs.usb_stage || '5' }}
 
       - name: Sign caihongusbphy (same test cert as touch) + package
         shell: pwsh
