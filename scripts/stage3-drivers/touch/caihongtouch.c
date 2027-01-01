@@ -432,6 +432,10 @@
   * stay bit-identical for TOUCH_STUCK_FRAMES (2 s, scaled with the poll rate)
   * is a latched
  * fw frame, not a real finger (capacitive panels always carry micro-noise). */
+/* v1.4.0.38-cputhrottle: consecutive dense-idle iterations without INT before the
+ * INT-gated idle loop stops busy-polling and sleeps 1 ms per single GPIO sample.
+ * Dense iteration ~2 ms (16 x 125 us stalls) -> 600 ~= 1.2 s of quiet. */
+#define TOUCH_DENSE_IDLE_LIMIT 600u
 #define TOUCH_STUCK_FRAMES   2000u /* v1.4.0.29: 500->2000 for the 1 ms poll (still 2 s) */
 #define TOUCH_STUCK_COOLDOWN 1000u /* v1.4.0.29: 250->1000 for the 1 ms poll (still 1 s) */
 #define POINT_DATA_LEN     108u
@@ -808,6 +812,7 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          IntNoDataStreak;              /* v1.4.0.28 consecutive INT-high nodata reads */
     BOOLEAN        IntBackoff;                   /* v1.4.0.28 heartbeat backoff: skip INT-triggered reads */
     ULONG          IntQuietRun;                  /* v1.4.0.28 iterations inside backoff (resume at 125) */
+    ULONG          IdleDenseRun;                 /* v1.4.0.38-cputhrottle: consecutive gated-dense iterations with no INT (throttle at TOUCH_DENSE_IDLE_LIMIT) */
     ULONG          IntBackoffs;                  /* v1.4.0.28 times backoff engaged */
     ULONG          OorDrop;                      /* v1.4.0.28 contact blocks dropped: coords out of fw range */
     ULONG          EvtSkip;                      /* v1.4.0.28 id 1-10 blocks with evt outside 1/2 */
@@ -2123,6 +2128,7 @@ static BOOLEAN NvtArmVoteStep(PTOUCH_DEV_EXT E) {
     E->IntIdleLevel = 0u;
     E->IntIdleValid = TRUE;
     E->IntGated = TRUE;
+    E->IdleDenseRun = 0u; /* v1.4.0.38-cputhrottle: fresh arm starts in dense mode */
     E->IntFallbackQpc = 0ULL;
     if (E->IntGateLog < 192u) {
         E->IntGateLog++;
@@ -2336,6 +2342,7 @@ static VOID TouchThread(PVOID Ctx) {
          * continue at the csum gate), so idle polling sat at 4ms forever.
          * >=250 consecutive fills (~2.4s untouched) -> 50ms: 5x fewer idle
          * EVENT_BUF reads while the panel is untouched. */
+        BOOLEAN denseSlow = FALSE; /* v1.4.0.38-cputhrottle: set in the adaptive-poll block, read by the INT-gate sampling block */
         {
             /* v1.4.0.29: 4 -> 1 ms touch-window poll (ExSetTimerResolution(1 ms)
              * is already set at bring-up; KeDelayExecutionThread(1) lands ~1-2 ms).
@@ -2346,11 +2353,15 @@ static VOID TouchThread(PVOID Ctx) {
             /* v1.4.0.28: gated idle runs dense 250us INT sampling below -
              * skip the coarse delay so the dense window is not diluted. */
             BOOLEAN gatedDense = (E->Gpio162Base != NULL && E->IntGated && E->IntIdleValid && !E->IntBackoff);
+            /* v1.4.0.38-cputhrottle: after ~1.2 s of gated idle with no INT, stop the
+             * 100% CPU busy-poll: DelayMs(1) + one GPIO sample per loop (see below). */
+            denseSlow = gatedDense && (E->IdleDenseRun >= TOUCH_DENSE_IDLE_LIMIT);
             if (diagIter) {
                 LogAppendStr(E, "T1 delay begin ms="); LogAppendHex(E, pollMs, 4);
-                LogAppendStr(E, gatedDense ? " dense\r\n" : "\r\n"); LogFlushToFile(E);
+                LogAppendStr(E, gatedDense ? (denseSlow ? " dense-slow\r\n" : " dense\r\n") : "\r\n"); LogFlushToFile(E);
             }
             if (!gatedDense) DelayMs(pollMs);
+            else if (denseSlow) DelayMs(1u);
             if (diagIter) {
                 LogAppendStr(E, "T1 delay done\r\n");
                 LogFlushToFile(E);
@@ -2443,12 +2454,22 @@ static VOID TouchThread(PVOID Ctx) {
              * timer. */
             BOOLEAN intHigh = FALSE;
             ULONG s;
-            for (s = 0u; s < 16u; s++) {
-                KeStallExecutionProcessor(125u);
+            if (denseSlow) {
+                /* v1.4.0.38-cputhrottle: slow idle - the 1 ms sleep already happened above;
+                 * take ONE GPIO sample (no 16 x 125 us busy-stall window). An INT level
+                 * change below falls straight through to the read path and resets the
+                 * counter, restoring dense sampling. */
                 BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
-                if (lvl != E->IntIdleLevel) { intHigh = TRUE; break; }
+                if (lvl != E->IntIdleLevel) intHigh = TRUE;
+            } else {
+                for (s = 0u; s < 16u; s++) {
+                    KeStallExecutionProcessor(125u);
+                    BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
+                    if (lvl != E->IntIdleLevel) { intHigh = TRUE; break; }
+                }
             }
             if (intHigh) {
+                E->IdleDenseRun = 0u; /* v1.4.0.38-cputhrottle: activity -> back to dense */
                 /* INT shows the data level: a touch frame is pending -> read. */
                 readViaInt = TRUE;
                 E->IntDataIters++;
@@ -2470,6 +2491,9 @@ static VOID TouchThread(PVOID Ctx) {
                    landed right after a touch window: 30-fill arm burst + fallback
                    reads crossed it). Pure INT-gating: zero idle reads after the
                    30-fill burst, so the fw survives idle indefinitely. */
+                /* v1.4.0.38-cputhrottle: count quiet dense iterations; at
+                 * TOUCH_DENSE_IDLE_LIMIT the loop switches to the 1 ms slow idle. */
+                E->IdleDenseRun++;
                 continue;
             }
         }
@@ -2801,6 +2825,7 @@ nvt_do_read:
         if (anyDown && E->NoDataGraceReads != 0u && E->NoDataGrace > 0u) E->NoDataGraceHits++;
         if (E->IntGated && anyDown) {
             E->IntGated = FALSE;
+            E->IdleDenseRun = 0u; /* v1.4.0.38-cputhrottle */
             if (E->IntGateLog < 192u) {
                 E->IntGateLog++;
                 LogAppendStr(E, "T1 int gate off @iter=");
@@ -3336,7 +3361,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.37 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog oeminit densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.38-cputhrottle live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog oeminit densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
@@ -3925,3 +3950,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
     TLOG("DriverEntry HidRegisterMinidriver -> 0x%08X\n", (ULONG)st);
     return st;
 }
+
+/* v1.4.0.38-cputhrottle: keep .text size 8-byte aligned for the -O0 lld link.
+ * lld parks the PsThreadType import thunk right after .text and the code does an
+ * 8-byte `ldr x8,[x8,:lo12:PsThreadType]`; without this pad the -O0 .text ends at
+ * 0xADCC and lld-link aborts with "misaligned ldr/str offset". 2 nops + prologue
+ * = 12 bytes -> 0xADD8. (Never referenced; kept only for its code size.) */
+__attribute__((used, noinline)) static void TouchTextAlignPad(void) { __asm__ __volatile__("nop"); }
