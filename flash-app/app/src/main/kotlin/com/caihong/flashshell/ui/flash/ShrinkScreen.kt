@@ -41,7 +41,9 @@ import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private val AndroidTone = Color(0xFF5E7C8A)
@@ -74,17 +76,22 @@ fun ShrinkScreen(onBack: () -> Unit) {
         if (inspecting || running) return
         inspecting = true
         scope.launch {
-            val r = ShrinkTransaction(context, journalFile).inspect()
+            val r = withContext(Dispatchers.IO) {
+                runCatching { ShrinkTransaction(context, journalFile).inspect() }.getOrElse {
+                    ShrinkTransaction.Inspect.Failed("巡检异常：${it.message}")
+                }
+            }
             inspect = r
             if (r is ShrinkTransaction.Inspect.Ok) {
                 val totalGib = r.info.totalBytes shr 30
                 val minGib = (r.minimumBytes + (1L shl 30) - 1) shr 30
+                val lo = minGib.coerceAtLeast(1L)
+                val hi = totalGib.coerceAtLeast(lo)
                 if (!targetReady) {
-                    val freedTarget = (totalGib - 80).coerceAtLeast(minGib).coerceAtMost(totalGib)
-                    targetGib = freedTarget.coerceAtLeast(1L)
+                    targetGib = (totalGib - 80).coerceIn(lo, hi)
                     targetReady = true
                 } else {
-                    targetGib = targetGib.coerceIn(minGib.coerceAtLeast(1L), totalGib.coerceAtLeast(1L))
+                    targetGib = targetGib.coerceIn(lo, hi)
                 }
             }
             inspecting = false
@@ -231,9 +238,13 @@ fun ShrinkScreen(onBack: () -> Unit) {
                         running = true
                         result = null
                         scope.launch {
-                            val res = ShrinkTransaction(context, journalFile).execute(targetBytes)
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching { ShrinkTransaction(context, journalFile).execute(targetBytes) }.getOrElse {
+                                    ShrinkTransaction.Result.Failed("run", "执行异常：${it.message}")
+                                }
+                            }
                             result = res
-                            journal = ShrinkJournal.load(journalFile)
+                            journal = withContext(Dispatchers.IO) { ShrinkJournal.load(journalFile) }
                             running = false
                         }
                     },

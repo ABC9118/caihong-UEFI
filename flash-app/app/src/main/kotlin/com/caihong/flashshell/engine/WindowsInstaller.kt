@@ -179,6 +179,24 @@ class WindowsInstaller(
         }
     }
 
+    /**
+     * 只读空间检测：用内置 sgdisk 动态解析 userdata 的 GPT 条目，未分配空间 =
+     * userdata 尾扇区之后到 last-usable 之间的扇区。解析失败返回 null。
+     */
+    suspend fun spacePlan(): WindowsSpacePlan.Plan? {
+        val ref = resolveUserdata() ?: return null
+        val gpt = lastGpt ?: return null
+        val tailFirst = ref.lastLba + 1
+        val tailLast = gpt.lastUsableSector
+        val sectors = (tailLast - tailFirst + 1).coerceAtLeast(0L)
+        val allocatable = sectors * ref.sectorBytes
+        return WindowsSpacePlan.Plan(
+            allocatableBytes = allocatable,
+            requiredBytes = WindowsSpacePlan.MIN_WINDOWS_BYTES,
+            enough = allocatable >= WindowsSpacePlan.MIN_WINDOWS_BYTES,
+        )
+    }
+
     // 最近一次解析出的 GPT 摘要（供 install 使用）
     private var lastGpt: LivePartitionSource.GptSummary? = null
 

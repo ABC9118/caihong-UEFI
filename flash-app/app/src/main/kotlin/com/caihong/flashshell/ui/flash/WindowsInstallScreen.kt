@@ -64,24 +64,12 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) {
         val checked = withContext(Dispatchers.IO) {
-            val journalFile = File(context.applicationContext.filesDir, "shrink-journal.json")
-            val inspect = ShrinkTransaction(context, journalFile).inspect()
-            val fsBytes = (inspect as? ShrinkTransaction.Inspect.Ok)?.info?.totalBytes ?: 0L
-            val tables = LivePartitionSource.readAllGpt()
-            var found: WindowsSpacePlan.Plan? = null
-            for (t in tables) {
-                val p = WindowsSpacePlan.planFromGpt(t, t.diskName, "userdata", null, fsBytes)
-                if (p != null) {
-                    found = p
-                    break
-                }
-            }
-            found
+            runCatching { WindowsInstaller(context).spacePlan() }.getOrNull()
         }
         plan = checked
         planReady = true
         planNote = when {
-            checked == null -> "未能解析 userdata 的 GPT/卷容量（需要 root 权限与已完成巡检）"
+            checked == null -> "未能解析 userdata 的 GPT/卷容量（需要 root 权限）"
             checked.enough -> "可分配 ${gb(checked.allocatableBytes)}，满足 Windows 安装需求"
             else -> "当前可分配 ${gb(checked.allocatableBytes)}，不足 ${gb(checked.requiredBytes)}；请先回缩容页扩量"
         }
