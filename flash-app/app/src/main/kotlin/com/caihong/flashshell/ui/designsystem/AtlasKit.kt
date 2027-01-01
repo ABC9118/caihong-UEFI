@@ -165,6 +165,7 @@ fun AtlasPage(
     title: String,
     subtitle: String? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -176,24 +177,36 @@ fun AtlasPage(
         topBarBlurProgress = { (scrollEdge.value * 0.42f).coerceIn(0f, 0.42f) },
         backgroundColor = Color.Transparent,
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            flingBehavior = rememberGlasmioFlingBehavior(),
-            modifier = Modifier.fillMaxSize()
-                .glasmioHorizontalEdgeToEdge()
-                .consumeWindowInsets(padding),
-            contentPadding = glasmioHorizontalContentPadding(padding),
-        ) {
-            item(key = "atlas-page-header") {
-                AtlasPageHeader(
-                    title = title,
-                    subtitle = subtitle,
-                    actions = actions,
-                )
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                flingBehavior = rememberGlasmioFlingBehavior(),
+                modifier = Modifier.fillMaxSize()
+                    .glasmioHorizontalEdgeToEdge()
+                    .consumeWindowInsets(padding),
+                contentPadding = glasmioHorizontalContentPadding(padding),
+            ) {
+                item(key = "atlas-page-header") {
+                    AtlasPageHeader(
+                        title = title,
+                        subtitle = subtitle,
+                        actions = actions,
+                    )
+                }
+                content()
+                item(key = "atlas-page-tail") {
+                    Spacer(Modifier.height(if (footer != null) 96.dp else 28.dp))
+                }
             }
-            content()
-            item(key = "atlas-page-tail") {
-                Spacer(Modifier.height(28.dp))
+            if (footer != null) {
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                ) {
+                    footer()
+                }
             }
         }
     }

@@ -15,8 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.caihong.flashshell.data.FileBrowserMath
+import com.caihong.flashshell.engine.PickedFile
 import com.caihong.flashshell.engine.WindowsInstaller
 import com.caihong.flashshell.ui.designsystem.AtlasPage
+import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
+import com.caihong.flashshell.ui.files.AppFilePickerDialog
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioButton
@@ -27,52 +31,64 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 驱动注入独立页：系统文件管理器选 ZIP → 校验 → 解压 → 写 manifest/cmd/任务 XML → 投放 Windows 分区。 */
+/** 驱动注入独立页：应用内文件浏览器选 ZIP → 校验 → 解压 → 写 manifest/cmd/任务 XML → 投放 Windows 分区。 */
 @Composable
 fun DriverInjectScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var stagedZip by remember { mutableStateOf<File?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var pickError by remember { mutableStateOf<String?>(null) }
     var dropping by remember { mutableStateOf(false) }
     var driverResult by remember { mutableStateOf<WindowsInstaller.Result?>(null) }
 
-    val pickZip = rememberSystemFilePicker { uri ->
-        picking = true
-        pickError = null
-        driverResult = null
-        scope.launch {
-            val staged = withContext(Dispatchers.IO) {
-                runCatching {
-                    pickCopyToPrivate(context, uri, File(context.filesDir, "driver-pick"), listOf(".zip"))
-                }.getOrNull()
-            }
-            if (staged == null) pickError = "复制所选 ZIP 失败" else stagedZip = staged
-            picking = false
-        }
+    if (picking) {
+        AppFilePickerDialog(
+            title = "选择驱动包",
+            hint = "选择驱动 ZIP（例如高通平台驱动包）。压缩包里至少要有一个 .inf 文件。",
+            suffixes = listOf(".zip"),
+            onDismiss = { picking = false },
+            onPick = { entry ->
+                picking = false
+                importing = true
+                pickError = null
+                driverResult = null
+                scope.launch {
+                    val staged = withContext(Dispatchers.IO) {
+                        runCatching {
+                            PickedFile.importToPrivate(context, entry.path, File(context.filesDir, "driver-pick"))
+                        }.getOrNull()
+                    }
+                    if (staged == null) pickError = "导入所选 ZIP 失败" else stagedZip = staged
+                    importing = false
+                }
+            },
+        )
     }
 
-    AtlasPage(title = "驱动注入", subtitle = "投放驱动包到已安装的 Windows 分区") {
-        item(key = "driver-label") { }
+    AtlasPage(title = "驱动注入", subtitle = "把驱动包放进已装好的 Windows 分区") {
+        item(key = "driver-label") { AtlasSectionLabel(text = "驱动包") }
         item(key = "driver") {
             GlasmioCard {
-                GlasmioCardTitle(title = "投放驱动包")
+                GlasmioCardTitle(title = "选择驱动 ZIP")
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                     Text(
-                        "用系统文件管理器选择驱动 ZIP（至少包含一个 .inf）。校验通过后写入 Drivers/ " +
-                            "并注册 Windows 首次启动自动 DISM 注入任务。",
+                        "从手机存储里选一个驱动 ZIP（里面至少有一个 .inf）。校验通过后会写进 Windows " +
+                            "分区的 Drivers/，并登记成 Windows 首次开机自动安装的任务。",
                         style = GlasmioTheme.typography.bodySmall,
                         color = LocalGlassColors.current.secondaryContent,
                     )
                     Spacer(Modifier.height(10.dp))
-                    GlasmioButton(onClick = { pickZip() }, enabled = !picking && !dropping) {
-                        Text(if (picking) "正在复制…" else "选择 ZIP 文件")
-                    }
+                    GlasmioButton(
+                        onClick = { picking = true },
+                        enabled = !importing && !dropping,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (importing) "正在导入…" else "选择驱动 ZIP…") }
                     stagedZip?.let {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "${it.name} · ${"%.1f".format(it.length() / 1048576.0)} MiB",
+                            text = "${it.name} · ${FileBrowserMath.formatFileSize(it.length())}",
                             style = GlasmioTheme.typography.bodyMedium,
                         )
                     }
@@ -80,6 +96,20 @@ fun DriverInjectScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         Text("✗ $it", style = GlasmioTheme.typography.bodyMedium)
                     }
+                }
+            }
+        }
+
+        item(key = "driver-run-label") { AtlasSectionLabel(text = "投放") }
+        item(key = "driver-run") {
+            GlasmioCard {
+                GlasmioCardTitle(title = "校验并写入")
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
+                    Text(
+                        "选好驱动包后点下面的按钮。需要 Windows 分区已经装好。",
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = LocalGlassColors.current.secondaryContent,
+                    )
                     Spacer(Modifier.height(10.dp))
                     GlasmioButton(
                         onClick = {
@@ -96,13 +126,13 @@ fun DriverInjectScreen(onBack: () -> Unit) {
                                 dropping = false
                             }
                         },
-                        enabled = !dropping && !picking && stagedZip != null,
+                        enabled = !dropping && !importing && stagedZip != null,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (dropping) "正在投放…" else "校验并投放驱动") }
                     driverResult?.let { res ->
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         when (res) {
-                            is WindowsInstaller.Result.Done -> Text("驱动已投放，重启后 Windows 首次启动自动注入")
+                            is WindowsInstaller.Result.Done -> Text("驱动已投放，重启进 Windows 后会自动安装")
                             is WindowsInstaller.Result.Failed -> Text("失败（${res.stage}）：${res.message}")
                             else -> Text("已推进一个阶段：$res")
                         }

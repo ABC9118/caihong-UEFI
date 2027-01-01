@@ -1,5 +1,12 @@
 package com.caihong.flashshell.ui.flash
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,13 +29,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.caihong.flashshell.data.FileBrowserMath
 import com.caihong.flashshell.data.WindowsIsoResolver
 import com.caihong.flashshell.data.WindowsPartitionPlan
 import com.caihong.flashshell.data.WindowsSpacePlan
 import com.caihong.flashshell.engine.IsoDownloader
+import com.caihong.flashshell.engine.PickedFile
 import com.caihong.flashshell.engine.WindowsInstaller
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
+import com.caihong.flashshell.ui.files.AppFilePickerDialog
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioButton
@@ -47,11 +57,16 @@ private const val MIB = 1048576L
 private fun gib(bytes: Long): String = "%.1f GiB".format(bytes / 1073741824.0)
 private fun mib(bytes: Long): String = "%d MiB".format(bytes / MIB)
 
+private const val STEP_SPACE = 1
+private const val STEP_ISO = 2
+private const val STEP_PARTITION = 3
+private const val STEP_CONFIRM = 4
+
 /**
- * Windows 安装四步向导（批4 改版）：
- * ① 空间检测（≥80GiB 才下一步）→ ② ISO（官方直链 app 内下载；或用户自带镜像走系统文件管理器）
- * → ③ 分区（可分配空间里自选 ESP / Windows 大小，余量=未分配）→ ④ 确认（ISO + 分区表预览）
- * → 确认后才执行实际安装（建分区、格式化、解包、ESP 启动文件、GUID 继承）。
+ * Windows 安装四步向导：
+ * ① 空间检测（≥80 GiB 才放行）→ ② ISO（拿官方直链，或选本机 ISO）
+ * → ③ 分区（自选 ESP / Windows 大小，余量保持未分配）→ ④ 确认（摘要，确认后才开始下载与安装）。
+ * 每步按钮固定在页面底部，步骤切换带方向感的滑动淡入。
  */
 @Composable
 fun WindowsInstallScreen(onBack: () -> Unit) {
@@ -59,31 +74,29 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val installer = remember { WindowsInstaller(context) }
 
-    var step by remember { mutableStateOf(1) }
+    var step by remember { mutableStateOf(STEP_SPACE) }
 
-    // ① 空间检测
     var plan by remember { mutableStateOf<WindowsSpacePlan.Plan?>(null) }
     var checking by remember { mutableStateOf(true) }
     var planNote by remember { mutableStateOf("正在检查可分配空间…") }
 
-    // ② ISO
-    var isoFile by remember { mutableStateOf<File?>(null) }
-    var isoNote by remember { mutableStateOf<String?>(null) }
-    var isoEdition by remember { mutableStateOf<String?>(null) }
-    var resolving by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
-    var downloaded by remember { mutableLongStateOf(0L) }
-    var totalBytes by remember { mutableLongStateOf(-1L) }
     var linkUrl by remember { mutableStateOf<String?>(null) }
+    var linkEdition by remember { mutableStateOf<String?>(null) }
+    var resolving by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var isoFile by remember { mutableStateOf<File?>(null) }
+    var isoName by remember { mutableStateOf<String?>(null) }
     var isoError by remember { mutableStateOf<String?>(null) }
-    var downloaderRef by remember { mutableStateOf<IsoDownloader?>(null) }
 
-    // ③ 分区
     var espBytes by remember { mutableLongStateOf(WindowsPartitionPlan.DEFAULT_ESP_BYTES) }
     var windowsBytes by remember { mutableLongStateOf(0L) }
 
-    // ④ 安装
     var installing by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var downloaded by remember { mutableLongStateOf(0L) }
+    var totalBytes by remember { mutableLongStateOf(-1L) }
+    var phaseLabel by remember { mutableStateOf("") }
     var installResult by remember { mutableStateOf<WindowsInstaller.Result?>(null) }
 
     LaunchedEffect(Unit) {
@@ -93,353 +106,197 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
         plan = checked
         checking = false
         planNote = when {
-            checked == null -> "未能解析 userdata 的 GPT/卷容量（需要 root 权限）"
-            checked.enough -> "可分配 ${gib(checked.allocatableBytes)}，满足 Windows 安装需求（≥ ${gib(checked.requiredBytes)}）"
-            else -> "当前可分配 ${gib(checked.allocatableBytes)}，不足 ${gib(checked.requiredBytes)}；请先回缩容页扩量"
+            checked == null -> "没能读取分区信息（需要 root 权限）"
+            checked.enough -> "可用空间 ${gib(checked.allocatableBytes)}，够装 Windows（至少需要 ${gib(checked.requiredBytes)}）"
+            else -> "可用空间只有 ${gib(checked.allocatableBytes)}，还差 ${gib(checked.requiredBytes - checked.allocatableBytes)}——先回缩容页腾出更多空间"
         }
         if (checked != null && checked.enough) {
-            val room = checked.allocatableBytes - espBytes
-            windowsBytes = (room / GIB) * GIB
-        }
-    }
-
-    val pickIso = rememberSystemFilePicker { uri ->
-        isoError = null
-        isoNote = "正在复制所选镜像到应用目录…"
-        scope.launch {
-            val copied = withContext(Dispatchers.IO) {
-                runCatching {
-                    pickCopyToPrivate(context, uri, File(context.filesDir, "win-iso"), listOf(".iso", ".img"))
-                }.getOrNull()
-            }
-            if (copied == null) {
-                isoNote = null
-                isoError = "复制所选镜像失败（空间不足或文件不可读）"
-            } else {
-                isoFile = copied
-                isoEdition = null
-                isoNote = "本机镜像 · ${copied.name}"
-            }
+            windowsBytes = ((checked.allocatableBytes - espBytes) / GIB) * GIB
         }
     }
 
     val verdict = plan?.let { WindowsPartitionPlan.verify(it.allocatableBytes, espBytes, windowsBytes) }
     val okLayout = (verdict as? WindowsPartitionPlan.Verdict.Ok)?.layout
+    val isoReady = isoFile != null || linkUrl != null
+
+    val canNext = when (step) {
+        STEP_SPACE -> plan?.enough == true && !checking
+        STEP_ISO -> isoReady && !importing && !resolving
+        STEP_PARTITION -> okLayout != null
+        else -> false
+    }
+
+    fun startInstall() {
+        val layout = okLayout ?: return
+        if (installing) return
+        installing = true
+        installResult = null
+        isoError = null
+        scope.launch {
+            var source: File? = isoFile
+            if (source == null) {
+                val url = linkUrl
+                if (url == null) {
+                    installResult = WindowsInstaller.Result.Failed("iso", "没有可用的 ISO")
+                    installing = false
+                    return@launch
+                }
+                downloading = true
+                downloaded = 0L
+                totalBytes = -1L
+                phaseLabel = "正在下载 Windows 镜像…"
+                val dl = IsoDownloader(File(context.filesDir, "win-iso"))
+                val outcome = withContext(Dispatchers.IO) {
+                    dl.download(url, "win11-arm64.iso") { done, total ->
+                        downloaded = done
+                        totalBytes = total
+                    }
+                }
+                downloading = false
+                when (outcome) {
+                    is IsoDownloader.Outcome.Done -> {
+                        source = outcome.file
+                        isoFile = outcome.file
+                        isoName = outcome.file.name
+                    }
+                    is IsoDownloader.Outcome.Failed -> {
+                        isoError = "下载失败：${outcome.message}"
+                        installing = false
+                        return@launch
+                    }
+                    IsoDownloader.Outcome.Cancelled -> {
+                        installing = false
+                        return@launch
+                    }
+                }
+            }
+            val iso = source ?: run {
+                installing = false
+                return@launch
+            }
+            phaseLabel = "正在安装，请勿关机…"
+            installResult = withContext(Dispatchers.IO) {
+                runCatching { installer.install(iso.absolutePath, espBytes, layout.windowsBytes) }.getOrElse {
+                    WindowsInstaller.Result.Failed("run", "安装异常：${it.message}")
+                }
+            }
+            installing = false
+            phaseLabel = ""
+        }
+    }
+
+    if (picking) {
+        AppFilePickerDialog(
+            title = "选择 Windows ISO",
+            hint = "选择手机里的 Windows 11 Arm64 镜像（.iso）。文件会被复制到应用目录，约几分钟。",
+            suffixes = listOf(".iso", ".img"),
+            onDismiss = { picking = false },
+            onPick = { entry ->
+                picking = false
+                importing = true
+                isoError = null
+                scope.launch {
+                    val copied = withContext(Dispatchers.IO) {
+                        runCatching {
+                            PickedFile.importToPrivate(context, entry.path, File(context.filesDir, "win-iso"))
+                        }.getOrNull()
+                    }
+                    importing = false
+                    if (copied == null) {
+                        isoError = "导入所选 ISO 失败（空间不足或文件不可读）"
+                    } else {
+                        isoFile = copied
+                        isoName = copied.name
+                        linkUrl = null
+                        linkEdition = null
+                    }
+                }
+            },
+        )
+    }
 
     AtlasPage(
         title = "安装 Windows",
-        subtitle = "四步向导：空间 → ISO → 分区 → 确认",
+        subtitle = "四步完成：查空间 → 选镜像 → 分空间 → 确认安装",
+        footer = {
+            WizardFooter(
+                step = step,
+                canNext = canNext,
+                busy = installing,
+                onPrev = { if (step > STEP_SPACE) step -= 1 },
+                onNext = { if (step < STEP_CONFIRM) step += 1 else startInstall() },
+            )
+        },
     ) {
-        item(key = "win-step") {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StepChip(1, "空间", step >= 1, step == 1)
-                StepChip(2, "ISO", step >= 2, step == 2)
-                StepChip(3, "分区", step >= 3, step == 3)
-                StepChip(4, "确认", step >= 4, step == 4)
-            }
-        }
+        item(key = "win-steps") { StepIndicator(step) }
 
-        // ---------------------------------------------------------------- ① 空间
-        if (step == 1) {
-            item(key = "win-space-label") { AtlasSectionLabel(text = "① 空间检测") }
-            item(key = "win-space") {
-                GlasmioCard {
-                    GlasmioCardTitle(title = "可分配空间")
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
-                        Text(
-                            if (checking) "正在检查可分配空间…" else planNote,
-                            style = GlasmioTheme.typography.bodyMedium,
+        item(key = "win-body") {
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val enter = slideInHorizontally(tween(260)) { if (forward) it / 5 else -it / 5 } +
+                        fadeIn(tween(220))
+                    val exit = slideOutHorizontally(tween(220)) { if (forward) -it / 6 else it / 6 } +
+                        fadeOut(tween(160))
+                    enter togetherWith exit
+                },
+                label = "windows-wizard-step",
+            ) { current ->
+                Column {
+                    when (current) {
+                        STEP_SPACE -> StepSpace(
+                            checking = checking,
+                            plan = plan,
+                            note = planNote,
                         )
-                        Spacer(Modifier.height(6.dp))
-                        plan?.let {
-                            Text(
-                                "可分配 ${gib(it.allocatableBytes)} · 需求 ≥ ${gib(it.requiredBytes)}",
-                                style = GlasmioTheme.typography.bodySmall,
-                                color = LocalGlassColors.current.secondaryContent,
-                            )
-                        }
-                    }
-                }
-            }
-            item(key = "win-space-next") {
-                GlasmioButton(
-                    onClick = { step = 2 },
-                    enabled = plan?.enough == true && !checking,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("下一步：选择 ISO") }
-            }
-        }
-
-        // ---------------------------------------------------------------- ② ISO
-        if (step == 2) {
-            item(key = "win-iso-label") { AtlasSectionLabel(text = "② Windows 11 Arm64 ISO") }
-            item(key = "win-iso") {
-                GlasmioCard {
-                    GlasmioCardTitle(title = "官方直链下载")
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
-                        Text(
-                            "自动走微软 windows11arm64 官方接口拿直链并在 app 内下载（约 5 GB）；" +
-                                "也支持选择本机自带的 ISO 镜像。",
-                            style = GlasmioTheme.typography.bodySmall,
-                            color = LocalGlassColors.current.secondaryContent,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlasmioButton(
-                                onClick = {
-                                    if (resolving || downloading) return@GlasmioButton
-                                    resolving = true
-                                    isoError = null
-                                    scope.launch {
-                                        when (val r = withContext(Dispatchers.IO) { WindowsIsoResolver.resolve() }) {
-                                            is WindowsIsoResolver.IsoResolve.Link -> {
-                                                linkUrl = r.url
-                                                isoEdition = "edition ${r.editionId} / SKU ${r.skuId}"
-                                            }
-                                            is WindowsIsoResolver.IsoResolve.Failed -> isoError = r.reason
+                        STEP_ISO -> StepIso(
+                            resolving = resolving,
+                            importing = importing,
+                            linkUrl = linkUrl,
+                            linkEdition = linkEdition,
+                            isoName = isoName,
+                            isoFile = isoFile,
+                            error = isoError,
+                            onResolve = {
+                                if (resolving) return@StepIso
+                                resolving = true
+                                isoError = null
+                                scope.launch {
+                                    when (val r = withContext(Dispatchers.IO) { WindowsIsoResolver.resolve() }) {
+                                        is WindowsIsoResolver.IsoResolve.Link -> {
+                                            linkUrl = r.url
+                                            linkEdition = "官方版（edition ${r.editionId} / SKU ${r.skuId}）"
                                         }
-                                        resolving = false
+                                        is WindowsIsoResolver.IsoResolve.Failed -> isoError = "获取失败：${r.reason}"
                                     }
-                                },
-                                enabled = !resolving && !downloading,
-                            ) { Text(if (resolving) "正在获取直链…" else "获取官方直链") }
-                            GlasmioButton(
-                                onClick = { pickIso() },
-                                enabled = !downloading,
-                            ) { Text("选择本机 ISO") }
-                        }
-                        linkUrl?.let { url ->
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                isoEdition ?: "直链已获取",
-                                style = GlasmioTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                url,
-                                style = GlasmioTheme.typography.bodySmall,
-                                color = LocalGlassColors.current.secondaryContent,
-                            )
-                        }
-                        if (linkUrl != null && !downloading) {
-                            Spacer(Modifier.height(8.dp))
-                            GlasmioButton(
-                                onClick = {
-                                    val url = linkUrl ?: return@GlasmioButton
-                                    downloading = true
-                                    isoError = null
-                                    downloaded = 0L
-                                    totalBytes = -1L
-                                    scope.launch {
-                                        val dl = IsoDownloader(File(context.filesDir, "win-iso"))
-                                        downloaderRef = dl
-                                        val outcome = withContext(Dispatchers.IO) {
-                                            dl.download(url, "win11-arm64.iso") { done, total ->
-                                                downloaded = done
-                                                totalBytes = total
-                                            }
-                                        }
-                                        downloading = false
-                                        when (outcome) {
-                                            is IsoDownloader.Outcome.Done -> {
-                                                isoFile = outcome.file
-                                                isoNote = "官方镜像 · ${outcome.file.name}"
-                                            }
-                                            is IsoDownloader.Outcome.Failed -> isoError = outcome.message
-                                            IsoDownloader.Outcome.Cancelled -> isoError = "已取消"
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("下载到应用目录") }
-                        }
-                        if (downloading) {
-                            Spacer(Modifier.height(8.dp))
-                            val total = totalBytes
-                            val pct = if (total > 0) (downloaded * 100 / total).toInt() else -1
-                            Text(
-                                if (pct >= 0) "下载中 $pct% · ${gib(downloaded)} / ${gib(total)}"
-                                else "下载中 ${gib(downloaded)}",
-                                style = GlasmioTheme.typography.bodySmall,
-                            )
-                        }
-                        isoFile?.let { f ->
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "${isoNote ?: f.name} · ${gib(f.length())}",
-                                style = GlasmioTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        isoNote?.takeIf { it.startsWith("正在") }?.let {
-                            Spacer(Modifier.height(4.dp))
-                            Text(it, style = GlasmioTheme.typography.bodySmall)
-                        }
-                        isoError?.let {
-                            Spacer(Modifier.height(8.dp))
-                            Text("✗ $it", style = GlasmioTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-            item(key = "win-iso-nav") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlasmioButton(onClick = { step = 1 }, enabled = !downloading) { Text("上一步") }
-                    GlasmioButton(
-                        onClick = { step = 3 },
-                        enabled = isoFile != null && !downloading,
-                        modifier = Modifier.weight(1f),
-                    ) { Text("下一步：分配分区") }
-                }
-            }
-        }
-
-        // ---------------------------------------------------------------- ③ 分区
-        if (step == 3) {
-            item(key = "win-part-label") { AtlasSectionLabel(text = "③ 分区大小") }
-            item(key = "win-part") {
-                GlasmioCard {
-                    GlasmioCardTitle(title = "可分配空间里自选")
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
-                        val alloc = plan?.allocatableBytes ?: 0L
-                        Text(
-                            "可分配 ${gib(alloc)}",
-                            style = GlasmioTheme.typography.bodySmall,
-                            color = LocalGlassColors.current.secondaryContent,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SizeStepper(
-                            label = "EFI 系统分区（ESP）",
-                            value = "${mib(espBytes)}",
-                            canMinus = espBytes - WindowsPartitionPlan.ESP_STEP_BYTES >= WindowsPartitionPlan.MIN_ESP_BYTES,
-                            canPlus = espBytes + WindowsPartitionPlan.ESP_STEP_BYTES <= WindowsPartitionPlan.MAX_ESP_BYTES &&
-                                espBytes + WindowsPartitionPlan.ESP_STEP_BYTES + windowsBytes <= alloc,
-                            onMinus = { espBytes -= WindowsPartitionPlan.ESP_STEP_BYTES },
-                            onPlus = { espBytes += WindowsPartitionPlan.ESP_STEP_BYTES },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SizeStepper(
-                            label = "Windows 分区（NTFS）",
-                            value = "${windowsBytes / GIB} GiB",
-                            canMinus = windowsBytes - WindowsPartitionPlan.WINDOWS_STEP_BYTES >= WindowsPartitionPlan.MIN_WINDOWS_BYTES,
-                            canPlus = windowsBytes + WindowsPartitionPlan.WINDOWS_STEP_BYTES + espBytes <= alloc,
-                            onMinus = { windowsBytes -= WindowsPartitionPlan.WINDOWS_STEP_BYTES },
-                            onPlus = { windowsBytes += WindowsPartitionPlan.WINDOWS_STEP_BYTES },
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        val remaining = (alloc - espBytes - windowsBytes).coerceAtLeast(0L)
-                        Text(
-                            "未分配余量：${gib(remaining)}（不建分区、不格式化）",
-                            style = GlasmioTheme.typography.bodyMedium,
-                        )
-                        when (val v = verdict) {
-                            is WindowsPartitionPlan.Verdict.Rejected -> {
-                                Spacer(Modifier.height(6.dp))
-                                Text("✗ ${v.reason}", style = GlasmioTheme.typography.bodySmall)
-                            }
-                            else -> Unit
-                        }
-                    }
-                }
-            }
-            item(key = "win-part-nav") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlasmioButton(onClick = { step = 2 }) { Text("上一步") }
-                    GlasmioButton(
-                        onClick = { step = 4 },
-                        enabled = okLayout != null,
-                        modifier = Modifier.weight(1f),
-                    ) { Text("下一步：确认") }
-                }
-            }
-        }
-
-        // ---------------------------------------------------------------- ④ 确认
-        if (step == 4) {
-            item(key = "win-confirm-label") { AtlasSectionLabel(text = "④ 确认") }
-            item(key = "win-confirm") {
-                GlasmioCard {
-                    GlasmioCardTitle(title = "安装摘要")
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
-                        isoFile?.let { f ->
-                            Text(
-                                "ISO：${f.name} · ${gib(f.length())}" + (isoEdition?.let { " · $it" } ?: ""),
-                                style = GlasmioTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text("分区表预览", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        val alloc = plan?.allocatableBytes ?: 0L
-                        PreviewRow("userdata", "保持不动（已缩容）", Color(0xFF5E7C8A))
-                        PreviewRow("ESP", mib(espBytes) + " · FAT32", Color(0xFF7C8A62))
-                        PreviewRow("Windows", "${windowsBytes / GIB} GiB · NTFS", Color(0xFF8A7183))
-                        PreviewRow(
-                            "未分配",
-                            gib((alloc - espBytes - windowsBytes).coerceAtLeast(0L)),
-                            Color(0xFFB0764C),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "确认后才会执行：新建 ESP 与 Windows 分区 → 格式化 → 挂载 ISO → " +
-                                "wimlib 解包 install.wim → 写 ESP 启动文件（bootmgfw/BOOTAA64）→ 继承旧 Windows 分区 GUID。",
-                            style = GlasmioTheme.typography.bodySmall,
-                            color = LocalGlassColors.current.secondaryContent,
-                        )
-                    }
-                }
-            }
-            item(key = "win-confirm-nav") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlasmioButton(onClick = { step = 3 }, enabled = !installing) { Text("上一步") }
-                    GlasmioButton(
-                        onClick = {
-                            val iso = isoFile ?: return@GlasmioButton
-                            if (installing || okLayout == null) return@GlasmioButton
-                            installing = true
-                            installResult = null
-                            scope.launch {
-                                installResult = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        installer.install(iso.absolutePath, espBytes, windowsBytes)
-                                    }.getOrElse {
-                                        WindowsInstaller.Result.Failed("run", "安装异常：${it.message}")
-                                    }
+                                    resolving = false
                                 }
-                                installing = false
-                            }
-                        },
-                        enabled = !installing && okLayout != null && isoFile != null,
-                        modifier = Modifier.weight(1f),
-                    ) { Text(if (installing) "正在安装…" else "确认并开始安装") }
-                }
-            }
-            installResult?.let { res ->
-                item(key = "win-result") {
-                    GlasmioCard {
-                        GlasmioCardTitle(
-                            title = when (res) {
-                                is WindowsInstaller.Result.Done -> "安装完成"
-                                is WindowsInstaller.Result.Failed -> "安装失败"
-                                else -> "进行中"
                             },
+                            onPick = { picking = true },
                         )
-                        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
-                            Text(
-                                when (res) {
-                                    is WindowsInstaller.Result.Done ->
-                                        "已安装到 ${res.windowsAlias}，请重启后从 UEFI 菜单选择 Windows"
-                                    is WindowsInstaller.Result.Failed -> "${res.stage}: ${res.message}"
-                                    else -> "已推进一个阶段：$res"
-                                },
-                                style = GlasmioTheme.typography.bodyMedium,
-                            )
-                        }
+                        STEP_PARTITION -> StepPartition(
+                            allocatableBytes = plan?.allocatableBytes ?: 0L,
+                            espBytes = espBytes,
+                            windowsBytes = windowsBytes,
+                            verdict = verdict,
+                            onEsp = { espBytes = it },
+                            onWindows = { windowsBytes = it },
+                        )
+                        else -> StepConfirm(
+                            isoName = isoName,
+                            isoEdition = linkEdition,
+                            isoSize = isoFile?.length(),
+                            allocatableBytes = plan?.allocatableBytes ?: 0L,
+                            espBytes = espBytes,
+                            windowsBytes = windowsBytes,
+                            installing = installing,
+                            downloading = downloading,
+                            downloaded = downloaded,
+                            totalBytes = totalBytes,
+                            phaseLabel = phaseLabel,
+                            result = installResult,
+                        )
                     }
                 }
             }
@@ -448,18 +305,281 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun StepChip(index: Int, label: String, reached: Boolean, current: Boolean) {
-    val colors = LocalGlassColors.current
+private fun StepIndicator(step: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val labels = listOf("1 空间", "2 镜像", "3 分区", "4 确认")
+        labels.forEachIndexed { index, label ->
+            val number = index + 1
+            val active = number == step
+            Text(
+                text = label,
+                style = GlasmioTheme.typography.labelMedium,
+                color = when {
+                    active -> LocalGlassColors.current.content
+                    number < step -> LocalGlassColors.current.content.copy(alpha = 0.75f)
+                    else -> LocalGlassColors.current.secondaryContent.copy(alpha = 0.55f)
+                },
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+            )
+            if (index != labels.lastIndex) {
+                Text(
+                    text = "›",
+                    style = GlasmioTheme.typography.labelMedium,
+                    color = LocalGlassColors.current.secondaryContent.copy(alpha = 0.5f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WizardFooter(
+    step: Int,
+    canNext: Boolean,
+    busy: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (step > STEP_SPACE) {
+            GlasmioButton(onClick = onPrev, enabled = !busy) { Text("上一步") }
+        }
+        GlasmioButton(
+            onClick = onNext,
+            enabled = if (step == STEP_CONFIRM) canNext else canNext && !busy,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                when {
+                    step == STEP_CONFIRM && busy -> "正在安装…"
+                    step == STEP_CONFIRM -> "确认并开始安装"
+                    else -> "下一步"
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StepCard(title: String, content: @Composable () -> Unit) {
+    GlasmioCard {
+        GlasmioCardTitle(title = title)
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) { content() }
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
     Text(
-        text = "$index $label",
-        style = GlasmioTheme.typography.labelMedium,
-        color = when {
-            current -> colors.content
-            reached -> colors.content.copy(alpha = 0.8f)
-            else -> colors.secondaryContent.copy(alpha = 0.6f)
-        },
-        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+        text = text,
+        style = GlasmioTheme.typography.bodySmall,
+        color = LocalGlassColors.current.secondaryContent,
     )
+}
+
+@Composable
+private fun StepSpace(checking: Boolean, plan: WindowsSpacePlan.Plan?, note: String) {
+    AtlasSectionLabel(text = "检查可用空间")
+    Spacer(Modifier.height(6.dp))
+    StepCard(title = "能不能装？") {
+        Text(
+            when {
+                checking -> "正在检查…"
+                plan?.enough == true -> "✓ 可以安装"
+                else -> "✗ 现在还不能装"
+            },
+            style = GlasmioTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(note, style = GlasmioTheme.typography.bodyMedium)
+        if (plan?.enough == true) {
+            Spacer(Modifier.height(8.dp))
+            Hint("下一步选 Windows 镜像。")
+        }
+    }
+}
+
+@Composable
+private fun StepIso(
+    resolving: Boolean,
+    importing: Boolean,
+    linkUrl: String?,
+    linkEdition: String?,
+    isoName: String?,
+    isoFile: File?,
+    error: String?,
+    onResolve: () -> Unit,
+    onPick: () -> Unit,
+) {
+    AtlasSectionLabel(text = "选择 Windows 11 Arm64 镜像")
+    Spacer(Modifier.height(6.dp))
+    StepCard(title = "方式一：自动取官网直链") {
+        Hint("向微软官网拿当前官方下载直链。下一步确认后才会真正下载，现在不会占流量。")
+        Spacer(Modifier.height(10.dp))
+        GlasmioButton(onClick = onResolve, enabled = !resolving && !importing, modifier = Modifier.fillMaxWidth()) {
+            Text(if (resolving) "正在获取…" else "获取官方直链")
+        }
+        linkUrl?.let {
+            Spacer(Modifier.height(10.dp))
+            Text("✓ 已获取官方直链", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            linkEdition?.let { edition -> Hint(edition) }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    StepCard(title = "方式二：用本机已有的 ISO") {
+        Hint("已经提前下载好 Windows 镜像的话，这里从手机存储里选它（.iso 文件）。")
+        Spacer(Modifier.height(10.dp))
+        GlasmioButton(onClick = onPick, enabled = !importing && !resolving, modifier = Modifier.fillMaxWidth()) {
+            Text(if (importing) "正在导入…" else "选择本机 ISO…")
+        }
+        if (isoName != null) {
+            Spacer(Modifier.height(10.dp))
+            Text("✓ 已选：$isoName", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            isoFile?.let { Hint("大小 ${gib(it.length())}") }
+        }
+    }
+    error?.let {
+        Spacer(Modifier.height(10.dp))
+        Text("✗ $it", style = GlasmioTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun StepPartition(
+    allocatableBytes: Long,
+    espBytes: Long,
+    windowsBytes: Long,
+    verdict: WindowsPartitionPlan.Verdict?,
+    onEsp: (Long) -> Unit,
+    onWindows: (Long) -> Unit,
+) {
+    AtlasSectionLabel(text = "分配空间")
+    Spacer(Modifier.height(6.dp))
+    StepCard(title = "怎么分这 ${gib(allocatableBytes)}？") {
+        Hint("ESP 是开机引导用的小分区，保持默认的 512 MiB 就好；剩下的分给 Windows，没用完的部分保持未分配。")
+        Spacer(Modifier.height(12.dp))
+        SizeStepper(
+            label = "引导分区（ESP）",
+            value = mib(espBytes),
+            canMinus = espBytes - WindowsPartitionPlan.ESP_STEP_BYTES >= WindowsPartitionPlan.MIN_ESP_BYTES,
+            canPlus = espBytes + WindowsPartitionPlan.ESP_STEP_BYTES <= WindowsPartitionPlan.MAX_ESP_BYTES &&
+                espBytes + WindowsPartitionPlan.ESP_STEP_BYTES + windowsBytes <= allocatableBytes,
+            onMinus = { onEsp(espBytes - WindowsPartitionPlan.ESP_STEP_BYTES) },
+            onPlus = { onEsp(espBytes + WindowsPartitionPlan.ESP_STEP_BYTES) },
+        )
+        Spacer(Modifier.height(12.dp))
+        SizeStepper(
+            label = "Windows 分区",
+            value = "${windowsBytes / GIB} GiB",
+            canMinus = windowsBytes - WindowsPartitionPlan.WINDOWS_STEP_BYTES >= WindowsPartitionPlan.MIN_WINDOWS_BYTES,
+            canPlus = windowsBytes + WindowsPartitionPlan.WINDOWS_STEP_BYTES + espBytes <= allocatableBytes,
+            onMinus = { onWindows(windowsBytes - WindowsPartitionPlan.WINDOWS_STEP_BYTES) },
+            onPlus = { onWindows(windowsBytes + WindowsPartitionPlan.WINDOWS_STEP_BYTES) },
+        )
+        Spacer(Modifier.height(12.dp))
+        val remaining = (allocatableBytes - espBytes - windowsBytes).coerceAtLeast(0L)
+        Text(
+            "剩下未分配：${gib(remaining)}",
+            style = GlasmioTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Hint("未分配的空间不会被格式化，之后可以再建别的分区。")
+        if (verdict is WindowsPartitionPlan.Verdict.Rejected) {
+            Spacer(Modifier.height(8.dp))
+            Text("✗ ${verdict.reason}", style = GlasmioTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun StepConfirm(
+    isoName: String?,
+    isoEdition: String?,
+    isoSize: Long?,
+    allocatableBytes: Long,
+    espBytes: Long,
+    windowsBytes: Long,
+    installing: Boolean,
+    downloading: Boolean,
+    downloaded: Long,
+    totalBytes: Long,
+    phaseLabel: String,
+    result: WindowsInstaller.Result?,
+) {
+    AtlasSectionLabel(text = "确认后开始")
+    Spacer(Modifier.height(6.dp))
+    StepCard(title = "要装的东西") {
+        Text(
+            isoName ?: "官方直链（确认后先下载）",
+            style = GlasmioTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        val detail = buildString {
+            isoSize?.let { append("大小 ${gib(it)}") }
+            isoEdition?.let { if (isNotEmpty()) append(" · "); append(it) }
+        }
+        if (detail.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            Hint(detail)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("分区会变成这样", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        PreviewRow("Android 数据（userdata）", "保持不动", Color(0xFF5E7C8A))
+        PreviewRow("引导分区（ESP）", mib(espBytes) + " · FAT32", Color(0xFF7C8A62))
+        PreviewRow("Windows 分区", "${windowsBytes / GIB} GiB · NTFS", Color(0xFF8A7183))
+        PreviewRow("未分配", gib((allocatableBytes - espBytes - windowsBytes).coerceAtLeast(0L)), Color(0xFFB0764C))
+        Spacer(Modifier.height(12.dp))
+        Hint(
+            "点下面的按钮后才开始动：先建两个新分区并格式化，再把镜像解包进去，最后写入开机文件。" +
+                "过程中请保持电量充足、不要关机。",
+        )
+    }
+
+    if (installing) {
+        Spacer(Modifier.height(10.dp))
+        StepCard(title = "正在安装") {
+            if (downloading) {
+                val pct = if (totalBytes > 0) (downloaded * 100 / totalBytes).toInt() else -1
+                Text(
+                    if (pct >= 0) "下载镜像 $pct%（${gib(downloaded)} / ${gib(totalBytes)}）"
+                    else "下载镜像 ${gib(downloaded)}",
+                    style = GlasmioTheme.typography.bodyMedium,
+                )
+            } else {
+                Text(phaseLabel.ifEmpty { "处理中…" }, style = GlasmioTheme.typography.bodyMedium)
+            }
+        }
+    }
+
+    result?.let { res ->
+        Spacer(Modifier.height(10.dp))
+        StepCard(
+            title = when (res) {
+                is WindowsInstaller.Result.Done -> "安装完成"
+                is WindowsInstaller.Result.Failed -> "安装失败"
+                else -> "进行中"
+            },
+        ) {
+            Text(
+                when (res) {
+                    is WindowsInstaller.Result.Done -> "Windows 已装进 ${res.windowsAlias}。重启后从开机菜单选 Windows 即可进入。"
+                    is WindowsInstaller.Result.Failed -> "失败步骤：${res.stage}\n${res.message}"
+                    else -> "已推进一个阶段：$res"
+                },
+                style = GlasmioTheme.typography.bodyMedium,
+            )
+        }
+    }
 }
 
 @Composable
@@ -472,17 +592,19 @@ private fun SizeStepper(
     onPlus: () -> Unit,
 ) {
     Column {
-        Text(
-            label,
-            style = GlasmioTheme.typography.bodySmall,
-            color = LocalGlassColors.current.secondaryContent,
-        )
+        Hint(label)
         Row(
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             GlasmioButton(onClick = onMinus, enabled = canMinus) { Text("−") }
-            Text(value, style = GlasmioTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                text = value,
+                style = GlasmioTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
             GlasmioButton(onClick = onPlus, enabled = canPlus) { Text("+") }
         }
     }

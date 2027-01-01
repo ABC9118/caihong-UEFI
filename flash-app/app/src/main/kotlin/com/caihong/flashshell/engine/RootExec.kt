@@ -474,7 +474,7 @@ sealed class RootCommand(val argv: List<String>) {
     data class DumpBootToFile(val alias: String, val destPath: String, val appUid: Int) : RootCommand(
         listOf(
             "su", "-c",
-            "dd if=/dev/block/by-name/$alias of=${shQuote(destPath)} bs=4M conv=sparse && " +
+            "dd if=/dev/block/by-name/$alias of=${shQuote(destPath)} bs=4M && " +
                 "chown $appUid:$appUid ${shQuote(destPath)} && " +
                 "chmod 600 ${shQuote(destPath)}",
         ),
@@ -482,6 +482,29 @@ sealed class RootCommand(val argv: List<String>) {
         init {
             require(BOOT_ALIAS_RE.matches(alias)) { "unsupported boot node: $alias" }
             require(destPath.none { it == '\n' || it == '\r' }) { "invalid dump destination" }
+            require(appUid > 0) { "invalid app uid" }
+        }
+    }
+
+    /**
+     * 批4：把用户存储/挂载卷里的文件导入应用私有目录（root 复制后移交属主），
+     * 供引擎按文件路径读取（系统文件选择器已弃用，文件由应用内文件浏览器选定）。
+     */
+    data class ImportToAppDir(val srcPath: String, val destPath: String, val appUid: Int) : RootCommand(
+        listOf(
+            "su", "-c",
+            "cp ${shQuote(srcPath)} ${shQuote(destPath)} && " +
+                "chown $appUid:$appUid ${shQuote(destPath)} && " +
+                "chmod 600 ${shQuote(destPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(srcPath)
+            require(srcPath != "/" && !srcPath.endsWith("/")) { "invalid import source: $srcPath" }
+            requireCleanAbsolutePath(destPath)
+            require(destPath.startsWith("/data/user/") || destPath.startsWith("/data/data/")) {
+                "imports are limited to the app private dir: $destPath"
+            }
             require(appUid > 0) { "invalid app uid" }
         }
     }
