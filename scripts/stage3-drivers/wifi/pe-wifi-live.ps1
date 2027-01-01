@@ -1,4 +1,4 @@
-# pe-wifi-live.ps1 - WCN7850 Wi-Fi ESP live package harness (OPD2404).
+﻿# pe-wifi-live.ps1 - WCN7850 Wi-Fi ESP live package harness (OPD2404).
 #
 # Run from the ESP package dir (e.g. S:\caihong\wifi-live\) manually inside PE,
 # or wire pe-wifi-boot.cmd into winpeshl.ini like the touch/usbphy stubs.
