@@ -221,10 +221,12 @@ class WindowsInstaller(
         val tailLast = gpt.lastUsableSector
         val sectors = (tailLast - tailFirst + 1).coerceAtLeast(0L)
         val allocatable = sectors * ref.sectorBytes
+        val required = WindowsSpacePlan.MIN_WINDOWS_BYTES + WindowsPartitionPlan.MIN_ESP_BYTES
         return WindowsSpacePlan.Plan(
             allocatableBytes = allocatable,
-            requiredBytes = WindowsSpacePlan.MIN_WINDOWS_BYTES,
-            enough = allocatable >= WindowsSpacePlan.MIN_WINDOWS_BYTES,
+            requiredBytes = required,
+            enough = allocatable >= required,
+            userdataBytes = (ref.lastLba - ref.firstLba + 1) * ref.sectorBytes,
         )
     }
 

@@ -94,9 +94,10 @@ class CombinedBootTransaction(private val context: Context) {
 
     /**
      * 打补丁并写回 boot 分区。target=0 默认 Android（选择器仍可按请求页切 UEFI），
-     * 1 = 新镜像默认进 UEFI。阻塞，调用方须在 IO 线程。
+     * 1 = 新镜像默认进 UEFI；fd 是用户自选的 4 MiB UEFI 固件（不再内置）。
+     * 阻塞，调用方须在 IO 线程。
      */
-    fun apply(snapshot: Snapshot, target: Int): Result {
+    fun apply(snapshot: Snapshot, target: Int, fd: ByteArray): Result {
         val alias = snapshot.alias
         val out = File(workDir, "patched-$alias.img")
         val plan = try {
@@ -104,7 +105,7 @@ class CombinedBootTransaction(private val context: Context) {
             val existingPage = readAt(out, snapshot.layout.reqFile, CombinedBootPatcher.PAGE)
             CombinedBootPatcher.plan(
                 layout = snapshot.layout,
-                fd = loadAsset("caihong-uefi.fd"),
+                fd = fd,
                 shim = loadAsset("caihong-bootshim.bin"),
                 selector = loadAsset("caihong-selector.bin"),
                 target = target,

@@ -13,38 +13,39 @@ class WindowsPartitionPlanTest {
 
     private val gib = 1L shl 30
     private val mib = 1L shl 20
+    private val esp = 3 * gib / 2 // 1.5 GiB
 
     @Test
     fun verify_accepts_typical_layout() {
         val v = WindowsPartitionPlan.verify(
             allocatableBytes = 120 * gib,
-            espBytes = 512 * mib,
+            espBytes = esp,
             windowsBytes = 100 * gib,
         )
         assertTrue(v is WindowsPartitionPlan.Verdict.Ok)
         val layout = (v as WindowsPartitionPlan.Verdict.Ok).layout
-        assertEquals(120 * gib - 512 * mib - 100 * gib, layout.unallocatedBytes)
+        assertEquals(120 * gib - esp - 100 * gib, layout.unallocatedBytes)
     }
 
     @Test
     fun verify_rejects_below_minimums() {
-        assertTrue(WindowsPartitionPlan.verify(120 * gib, 200 * mib, 100 * gib) is WindowsPartitionPlan.Verdict.Rejected)
-        assertTrue(WindowsPartitionPlan.verify(120 * gib, 512 * mib, 40 * gib) is WindowsPartitionPlan.Verdict.Rejected)
-        assertTrue(WindowsPartitionPlan.verify(120 * gib, 2 * 1024 * mib, 100 * gib) is WindowsPartitionPlan.Verdict.Rejected)
-        assertTrue(WindowsPartitionPlan.verify(120 * gib, 512 * mib, 121 * gib) is WindowsPartitionPlan.Verdict.Rejected)
+        assertTrue(WindowsPartitionPlan.verify(120 * gib, gib, 100 * gib) is WindowsPartitionPlan.Verdict.Rejected)
+        assertTrue(WindowsPartitionPlan.verify(120 * gib, esp, 40 * gib) is WindowsPartitionPlan.Verdict.Rejected)
+        assertTrue(WindowsPartitionPlan.verify(120 * gib, 5 * gib, 100 * gib) is WindowsPartitionPlan.Verdict.Rejected)
+        assertTrue(WindowsPartitionPlan.verify(120 * gib, esp, 121 * gib) is WindowsPartitionPlan.Verdict.Rejected)
     }
 
     @Test
     fun verify_rejects_when_allocatable_too_small() {
-        val v = WindowsPartitionPlan.verify(50 * gib, 512 * mib, 80 * gib)
+        val v = WindowsPartitionPlan.verify(50 * gib, esp, 80 * gib)
         assertTrue(v is WindowsPartitionPlan.Verdict.Rejected)
     }
 
     @Test
     fun spans_align_to_1mib_and_keep_remainder_unallocated() {
         val layout = WindowsPartitionPlan.Layout(
-            allocatableBytes = 101 * gib,
-            espBytes = 512 * mib,
+            allocatableBytes = 102 * gib,
+            espBytes = esp,
             windowsBytes = 100 * gib,
         )
         val first = 1000L // 未对齐的起始 LBA
@@ -53,7 +54,7 @@ class WindowsPartitionPlanTest {
         assertNotNull(spans)
         spans!!
         assertEquals(2048L, spans.espFirstLba)
-        assertEquals(spans.espFirstLba + 512 * mib / 512 - 1, spans.espLastLba)
+        assertEquals(spans.espFirstLba + esp / 512 - 1, spans.espLastLba)
         assertEquals(0L, spans.windowsFirstLba % 2048L)
         assertEquals(spans.windowsFirstLba + 100 * gib / 512 - 1, spans.windowsLastLba)
         assertTrue(spans.unallocatedBytes > 0L)

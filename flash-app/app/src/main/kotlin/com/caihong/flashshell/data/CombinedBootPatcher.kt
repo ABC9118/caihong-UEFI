@@ -175,6 +175,16 @@ object CombinedBootPatcher {
         )
     }
 
+    /** 用户自选的 UEFI 固件检查：大小必须是 4 MiB，且头部要有 FV 魔数。通过返回 null。 */
+    fun fdProblem(fd: ByteArray): String? {
+        if (fd.size != FD_SIZE) {
+            return "UEFI 固件要正好 4 MiB（当前 %.1f MiB）".format(fd.size / 1048576.0)
+        }
+        val probe = String(fd, 0, minOf(4096, fd.size), Charsets.US_ASCII)
+        if (!probe.contains("_FVH")) return "这不是 UEFI 固件（找不到固件卷头的 _FVH 标记）"
+        return null
+    }
+
     /** BootShim 结构校验；通过返回 null，否则返回原因（对应 Python load_shim）。 */
     fun shimProblem(shim: ByteArray): String? {
         if (shim.size < 0x70) return "BootShim 太小：${shim.size}"

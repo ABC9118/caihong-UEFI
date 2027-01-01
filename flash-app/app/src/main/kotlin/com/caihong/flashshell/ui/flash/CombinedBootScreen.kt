@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.caihong.flashshell.data.CombinedBootPatcher
 import com.caihong.flashshell.data.FileBrowserMath
 import com.caihong.flashshell.data.FileEntry
 import com.caihong.flashshell.engine.CombinedBootTransaction
@@ -57,6 +58,11 @@ fun CombinedBootScreen(onBack: () -> Unit) {
     var snapshot by remember { mutableStateOf<CombinedBootTransaction.Snapshot?>(null) }
     var inspectError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var fdPicking by remember { mutableStateOf(false) }
+    var fdFile by remember { mutableStateOf<File?>(null) }
+    var fdBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var fdProblem by remember { mutableStateOf<String?>(null) }
+    var fdImporting by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<CombinedBootTransaction.Result?>(null) }
@@ -130,7 +136,8 @@ fun CombinedBootScreen(onBack: () -> Unit) {
         result = null
         scope.launch {
             val r = withContext(Dispatchers.IO) {
-                runCatching { tx.apply(snap, DEFAULT_TARGET) }
+                val fd = fdBytes ?: throw IllegalStateException("还没有选择 UEFI 固件")
+                runCatching { tx.apply(snap, DEFAULT_TARGET, fd) }
                     .getOrElse { CombinedBootTransaction.Result.Failed("apply", "修补异常：${it.message}") }
             }
             result = r
@@ -145,6 +152,41 @@ fun CombinedBootScreen(onBack: () -> Unit) {
             suffixes = listOf(".img", ".bin"),
             onDismiss = { picking = false },
             onPick = { entry -> importPicked(entry) },
+        )
+    }
+
+    if (fdPicking) {
+        AppFilePickerDialog(
+            title = "选择 UEFI 固件",
+            hint = "选择 UEFI 固件文件（.fd，大小必须正好 4 MiB，例如 Mu-caihong-diagnostic-xxxx.fd）。",
+            suffixes = listOf(".fd"),
+            onDismiss = { fdPicking = false },
+            onPick = { entry ->
+                fdPicking = false
+                fdImporting = true
+                fdProblem = null
+                scope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val file = PickedFile.importToPrivate(context, entry.path, File(context.filesDir, "fd-pick"))
+                            val bytes = file.readBytes()
+                            file to bytes
+                        }.getOrNull()
+                    }
+                    fdImporting = false
+                    if (loaded == null) {
+                        fdProblem = "导入所选固件失败（文件不可读或空间不足）"
+                    } else {
+                        fdFile = loaded.first
+                        fdBytes = loaded.second
+                        fdProblem = CombinedBootPatcher.fdProblem(loaded.second)
+                        if (fdProblem != null) {
+                            fdFile = null
+                            fdBytes = null
+                        }
+                    }
+                }
+            },
         )
     }
 
@@ -224,7 +266,46 @@ fun CombinedBootScreen(onBack: () -> Unit) {
             }
         }
 
-        item(key = "combined-layout-label") { AtlasSectionLabel(text = "第 2 步 · 检查镜像") }
+        item(key = "combined-fd-label") { AtlasSectionLabel(text = "第 2 步 · 选 UEFI 固件") }
+        item(key = "combined-fd") {
+            GlasmioCard {
+                GlasmioCardTitle(title = "要装进去的 UEFI 固件")
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
+                    Text(
+                        "从手机存储里选一个 UEFI 固件文件（.fd）。它必须是 4 MiB 的原始固件，" +
+                            "例如 build-uefi 产出的 Mu-caihong-diagnostic-xxxx.fd。",
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = LocalGlassColors.current.secondaryContent,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlasmioButton(
+                        onClick = { fdPicking = true },
+                        enabled = !fdImporting && !running && !inspecting,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (fdImporting) "正在导入…" else "选择 UEFI 固件（.fd）…") }
+
+                    fdFile?.let { file ->
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "已选：${file.name} · ${"%.1f".format(file.length() / 1048576.0)} MiB",
+                            style = GlasmioTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "校验码 ${CombinedBootPatcher.sha256Hex(fdBytes ?: ByteArray(0)).take(16)}…",
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = LocalGlassColors.current.secondaryContent,
+                        )
+                    }
+                    fdProblem?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text("✗ $it", style = GlasmioTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        item(key = "combined-layout-label") { AtlasSectionLabel(text = "第 3 步 · 检查镜像") }
         item(key = "combined-layout") {
             GlasmioCard {
                 GlasmioCardTitle(title = "这镜像能装选择器吗？")
@@ -260,7 +341,7 @@ fun CombinedBootScreen(onBack: () -> Unit) {
             }
         }
 
-        item(key = "combined-action-label") { AtlasSectionLabel(text = "第 3 步 · 写入") }
+        item(key = "combined-action-label") { AtlasSectionLabel(text = "第 4 步 · 写入") }
         item(key = "combined-actions") {
             Column(Modifier.fillMaxWidth()) {
                 when {
@@ -272,7 +353,7 @@ fun CombinedBootScreen(onBack: () -> Unit) {
                     }
                     confirming -> {
                         Text(
-                            "即将改写 ${alias ?: "boot"}：写入开机选择器与 UEFI 固件、放大内核区。" +
+                            "即将改写 ${alias ?: "boot"}：写入开机选择器与你选的 UEFI 固件、放大内核区。" +
                                 "原厂镜像会先备份到应用目录，写完逐字节校验。",
                             style = GlasmioTheme.typography.bodySmall,
                             color = LocalGlassColors.current.secondaryContent,
@@ -299,9 +380,17 @@ fun CombinedBootScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         GlasmioButton(
                             onClick = { confirming = true },
-                            enabled = snapshot != null && !inspecting,
+                            enabled = snapshot != null && fdBytes != null && fdProblem == null && !inspecting,
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("准备写入") }
+                        if (snapshot == null || fdBytes == null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "还需要：${buildList { if (snapshot == null) add("原厂 boot 镜像"); if (fdBytes == null) add("UEFI 固件") }.joinToString("、")}",
+                                style = GlasmioTheme.typography.bodySmall,
+                                color = LocalGlassColors.current.secondaryContent,
+                            )
+                        }
                     }
                 }
             }

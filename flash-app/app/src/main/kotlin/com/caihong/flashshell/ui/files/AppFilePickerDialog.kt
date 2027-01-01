@@ -1,5 +1,7 @@
 package com.caihong.flashshell.ui.files
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,8 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
@@ -21,11 +25,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,13 +45,15 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * 应用内文件浏览器（自家文件管理器口径，不用系统选择器）：从内部存储根开始浏览，
  * 只列出文件夹与后缀匹配的文件，点文件即选中。
+ *
+ * 目录列表走一次 su（每目录一次进程启动），所以打开时先出「正在读取」再出结果，
+ * 并把读过的目录记在本次会话的缓存里——返回上一级/重复进入是瞬时的。
  */
 @Composable
 fun AppFilePickerDialog(
@@ -57,17 +65,30 @@ fun AppFilePickerDialog(
 ) {
     val colors = LocalGlassColors.current
     var path by remember { mutableStateOf(FileBrowserMath.InternalStorageRoot) }
-    var entries by remember { mutableStateOf<List<FileEntry>?>(null) }
+    var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    val cache = remember { mutableStateMapOf<String, List<FileEntry>>() }
+    var entries by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
     val atRoot = FileBrowserMath.normalizeAbsolutePath(path) ==
         FileBrowserMath.normalizeAbsolutePath(FileBrowserMath.InternalStorageRoot)
     val lowerSuffixes = suffixes.map { it.lowercase() }
 
     LaunchedEffect(path) {
-        entries = null
+        val cached = cache[path]
+        if (cached != null) {
+            entries = cached
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
         error = null
         when (val result = withContext(Dispatchers.IO) { FileBrowserRepository.listDirectory(path) }) {
-            is RootResult.Ok -> entries = FileBrowserMath.parseDirectoryListing(result.stdout)
+            is RootResult.Ok -> {
+                val parsed = FileBrowserMath.parseDirectoryListing(result.stdout)
+                cache[path] = parsed
+                entries = parsed
+            }
             is RootResult.Denied -> {
                 entries = emptyList()
                 error = result.message
@@ -77,15 +98,17 @@ fun AppFilePickerDialog(
                 error = result.message.lineSequence().firstOrNull { it.isNotBlank() }
             }
         }
+        loading = false
     }
 
-    val visible = entries?.filter { entry ->
+    val visible = entries.filter { entry ->
         entry.isDirectory || lowerSuffixes.any { entry.name.lowercase().endsWith(it) }
-    }.orEmpty()
+    }
 
     GlasmioAlertDialog(
         onDismissRequest = onDismiss,
         title = title,
+        modifier = Modifier.fillMaxWidth(),
         content = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
@@ -93,19 +116,19 @@ fun AppFilePickerDialog(
                         FileBrowserMath.parentPath(FileBrowserMath.normalizeAbsolutePath(path))
                             ?.let { path = it }
                     },
-                    enabled = !atRoot,
-                    modifier = Modifier.size(34.dp),
+                    enabled = !atRoot && !loading,
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowUp,
                         contentDescription = "上一级",
-                        tint = colors.content,
-                        modifier = Modifier.size(18.dp),
+                        tint = if (atRoot) colors.secondaryContent else colors.content,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 Text(
                     text = path,
-                    style = GlasmioTheme.typography.bodySmall,
+                    style = GlasmioTheme.typography.bodyMedium,
                     color = colors.secondaryContent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -116,19 +139,29 @@ fun AppFilePickerDialog(
                 text = hint,
                 style = GlasmioTheme.typography.bodySmall,
                 color = colors.secondaryContent,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
             )
-            Spacer(Modifier.height(8.dp))
             Box(
-                Modifier.fillMaxWidth().height(260.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .height(440.dp)
+                    .clip(RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    entries == null -> CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.secondaryContent,
-                    )
+                    loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.secondaryContent,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "正在读取…",
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = colors.secondaryContent,
+                        )
+                    }
                     error != null -> Text(
                         text = error.orEmpty(),
                         style = GlasmioTheme.typography.bodySmall,
@@ -138,10 +171,11 @@ fun AppFilePickerDialog(
                     )
                     visible.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "这里没有可用的文件",
+                            text = "这个文件夹里没有可用文件",
                             style = GlasmioTheme.typography.bodyMedium,
                             color = colors.secondaryContent,
                         )
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = "支持：${suffixes.joinToString(" ")}",
                             style = GlasmioTheme.typography.bodySmall,
@@ -150,34 +184,13 @@ fun AppFilePickerDialog(
                     }
                     else -> LazyColumn(Modifier.fillMaxWidth()) {
                         items(visible, key = { it.path }) { entry ->
-                            if (entry.isDirectory) {
-                                GlasmioListRow(
-                                    title = entry.name,
-                                    leading = {
-                                        Icon(
-                                            imageVector = Icons.Default.Folder,
-                                            contentDescription = null,
-                                            tint = AtlasColors.Info,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    },
-                                    onClick = { path = entry.path },
-                                )
-                            } else {
-                                GlasmioListRow(
-                                    title = entry.name,
-                                    subtitle = FileBrowserMath.formatFileSize(entry.sizeBytes),
-                                    leading = {
-                                        Icon(
-                                            imageVector = Icons.Default.Description,
-                                            contentDescription = null,
-                                            tint = AtlasColors.Success,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    },
-                                    onClick = { onPick(entry) },
-                                )
-                            }
+                            FilePickerRow(
+                                entry = entry,
+                                isDirectory = entry.isDirectory,
+                                onClick = {
+                                    if (entry.isDirectory) path = entry.path else onPick(entry)
+                                },
+                            )
                         }
                     }
                 }
@@ -193,13 +206,45 @@ fun AppFilePickerDialog(
     )
 }
 
-/** 文件选择按钮下方的当前选择行（文件名 + 大小）。 */
 @Composable
-fun PickedFileLine(name: String?, sizeBytes: Long?) {
-    if (name == null) return
-    Text(
-        text = if (sizeBytes != null) "$name · ${FileBrowserMath.formatFileSize(sizeBytes)}" else name,
-        style = GlasmioTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
-    )
+private fun FilePickerRow(entry: FileEntry, isDirectory: Boolean, onClick: () -> Unit) {
+    val colors = LocalGlassColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (isDirectory) AtlasColors.Info.copy(alpha = 0.14f) else AtlasColors.Success.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isDirectory) Icons.Default.Folder else Icons.Default.Description,
+                contentDescription = null,
+                tint = if (isDirectory) AtlasColors.Info else AtlasColors.Success,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = entry.name,
+                style = GlasmioTheme.typography.bodyMedium,
+                color = colors.content,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (isDirectory) "文件夹" else FileBrowserMath.formatFileSize(entry.sizeBytes),
+                style = GlasmioTheme.typography.bodySmall,
+                color = colors.secondaryContent,
+            )
+        }
+    }
 }

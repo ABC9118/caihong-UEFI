@@ -11,10 +11,10 @@ object WindowsPartitionPlan {
 
     const val SECTOR_BYTES = 512L
     const val ALIGN_SECTORS = 2048L
-    const val MIN_ESP_BYTES = 260L * 1024 * 1024
-    const val MAX_ESP_BYTES = 1024L shl 20
-    const val ESP_STEP_BYTES = 16L shl 20
-    const val DEFAULT_ESP_BYTES = 512L shl 20
+    const val MIN_ESP_BYTES = 3L shl 29 // 1.5 GiB
+    const val MAX_ESP_BYTES = 4L shl 30
+    const val ESP_STEP_BYTES = 512L shl 20
+    const val DEFAULT_ESP_BYTES = MIN_ESP_BYTES
     const val MIN_WINDOWS_BYTES = WindowsSpacePlan.MIN_WINDOWS_BYTES
     const val WINDOWS_STEP_BYTES = 4L shl 30
     const val ESP_TYPE_CODE = "EF00"
@@ -35,10 +35,10 @@ object WindowsPartitionPlan {
 
     fun verify(allocatableBytes: Long, espBytes: Long, windowsBytes: Long): Verdict {
         if (allocatableBytes < MIN_ESP_BYTES + MIN_WINDOWS_BYTES) {
-            return Verdict.Rejected("可分配空间不足 80 GiB + ESP，请先回缩容页扩量")
+            return Verdict.Rejected("可分配空间不足 80 GiB + 1.5 GiB（ESP），请先回缩容页扩量")
         }
-        if (espBytes < MIN_ESP_BYTES) return Verdict.Rejected("ESP 至少 260 MiB")
-        if (espBytes > MAX_ESP_BYTES) return Verdict.Rejected("ESP 最多 1 GiB")
+        if (espBytes < MIN_ESP_BYTES) return Verdict.Rejected("引导分区（ESP）至少 1.5 GiB")
+        if (espBytes > MAX_ESP_BYTES) return Verdict.Rejected("引导分区（ESP）最多 4 GiB")
         if (windowsBytes < MIN_WINDOWS_BYTES) return Verdict.Rejected("Windows 分区至少 80 GiB")
         if (espBytes + windowsBytes > allocatableBytes) {
             return Verdict.Rejected("ESP + Windows 超出可分配空间")

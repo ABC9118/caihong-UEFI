@@ -15,6 +15,8 @@ object WindowsSpacePlan {
         val allocatableBytes: Long,
         val requiredBytes: Long,
         val enough: Boolean,
+        /** userdata 分区总字节数（确认页「改变前/改变后」线性图的分母）。 */
+        val userdataBytes: Long = 0L,
     )
 
     /**

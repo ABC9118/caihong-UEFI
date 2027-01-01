@@ -7,13 +7,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +34,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +47,7 @@ import com.caihong.flashshell.data.WindowsSpacePlan
 import com.caihong.flashshell.engine.IsoDownloader
 import com.caihong.flashshell.engine.PickedFile
 import com.caihong.flashshell.engine.WindowsInstaller
+import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
 import com.caihong.flashshell.ui.files.AppFilePickerDialog
@@ -288,6 +300,7 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
                             isoEdition = linkEdition,
                             isoSize = isoFile?.length(),
                             allocatableBytes = plan?.allocatableBytes ?: 0L,
+                            userdataBytes = plan?.userdataBytes ?: 0L,
                             espBytes = espBytes,
                             windowsBytes = windowsBytes,
                             installing = installing,
@@ -467,23 +480,24 @@ private fun StepPartition(
     StepCard(title = "怎么分这 ${gib(allocatableBytes)}？") {
         Hint("ESP 是开机引导用的小分区，保持默认的 512 MiB 就好；剩下的分给 Windows，没用完的部分保持未分配。")
         Spacer(Modifier.height(12.dp))
-        SizeStepper(
+        val espMax = minOf(WindowsPartitionPlan.MAX_ESP_BYTES, (allocatableBytes - WindowsPartitionPlan.MIN_WINDOWS_BYTES).coerceAtLeast(WindowsPartitionPlan.MIN_ESP_BYTES))
+        val winMax = (allocatableBytes - espBytes).coerceAtLeast(WindowsPartitionPlan.MIN_WINDOWS_BYTES)
+        SizeControl(
             label = "引导分区（ESP）",
-            value = mib(espBytes),
-            canMinus = espBytes - WindowsPartitionPlan.ESP_STEP_BYTES >= WindowsPartitionPlan.MIN_ESP_BYTES,
-            canPlus = espBytes + WindowsPartitionPlan.ESP_STEP_BYTES <= WindowsPartitionPlan.MAX_ESP_BYTES &&
-                espBytes + WindowsPartitionPlan.ESP_STEP_BYTES + windowsBytes <= allocatableBytes,
-            onMinus = { onEsp(espBytes - WindowsPartitionPlan.ESP_STEP_BYTES) },
-            onPlus = { onEsp(espBytes + WindowsPartitionPlan.ESP_STEP_BYTES) },
+            valueGiB = espBytes / GIB.toDouble(),
+            minGiB = WindowsPartitionPlan.MIN_ESP_BYTES / GIB.toDouble(),
+            maxGiB = espMax / GIB.toDouble(),
+            stepGiB = 0.25,
+            onChangeGiB = { onEsp((it * GIB).toLong()) },
         )
-        Spacer(Modifier.height(12.dp))
-        SizeStepper(
+        Spacer(Modifier.height(8.dp))
+        SizeControl(
             label = "Windows 分区",
-            value = "${windowsBytes / GIB} GiB",
-            canMinus = windowsBytes - WindowsPartitionPlan.WINDOWS_STEP_BYTES >= WindowsPartitionPlan.MIN_WINDOWS_BYTES,
-            canPlus = windowsBytes + WindowsPartitionPlan.WINDOWS_STEP_BYTES + espBytes <= allocatableBytes,
-            onMinus = { onWindows(windowsBytes - WindowsPartitionPlan.WINDOWS_STEP_BYTES) },
-            onPlus = { onWindows(windowsBytes + WindowsPartitionPlan.WINDOWS_STEP_BYTES) },
+            valueGiB = windowsBytes / GIB.toDouble(),
+            minGiB = WindowsPartitionPlan.MIN_WINDOWS_BYTES / GIB.toDouble(),
+            maxGiB = winMax / GIB.toDouble(),
+            stepGiB = 1.0,
+            onChangeGiB = { onWindows((it * GIB).toLong()) },
         )
         Spacer(Modifier.height(12.dp))
         val remaining = (allocatableBytes - espBytes - windowsBytes).coerceAtLeast(0L)
@@ -506,6 +520,7 @@ private fun StepConfirm(
     isoEdition: String?,
     isoSize: Long?,
     allocatableBytes: Long,
+    userdataBytes: Long,
     espBytes: Long,
     windowsBytes: Long,
     installing: Boolean,
@@ -532,12 +547,14 @@ private fun StepConfirm(
             Hint(detail)
         }
         Spacer(Modifier.height(12.dp))
-        Text("分区会变成这样", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        PreviewRow("Android 数据（userdata）", "保持不动", Color(0xFF5E7C8A))
-        PreviewRow("引导分区（ESP）", mib(espBytes) + " · FAT32", Color(0xFF7C8A62))
-        PreviewRow("Windows 分区", "${windowsBytes / GIB} GiB · NTFS", Color(0xFF8A7183))
-        PreviewRow("未分配", gib((allocatableBytes - espBytes - windowsBytes).coerceAtLeast(0L)), Color(0xFFB0764C))
+        Text("分区表会怎么变", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        PartitionChangeBars(
+            userdataBytes = userdataBytes,
+            allocatableBytes = allocatableBytes,
+            espBytes = espBytes,
+            windowsBytes = windowsBytes,
+        )
         Spacer(Modifier.height(12.dp))
         Hint(
             "点下面的按钮后才开始动：先建两个新分区并格式化，再把镜像解包进去，最后写入开机文件。" +
@@ -583,46 +600,155 @@ private fun StepConfirm(
 }
 
 @Composable
-private fun SizeStepper(
+private fun SizeControl(
     label: String,
-    value: String,
-    canMinus: Boolean,
-    canPlus: Boolean,
-    onMinus: () -> Unit,
-    onPlus: () -> Unit,
+    valueGiB: Double,
+    minGiB: Double,
+    maxGiB: Double,
+    stepGiB: Double,
+    onChangeGiB: (Double) -> Unit,
 ) {
+    val colors = LocalGlassColors.current
+    val safeMax = maxGiB.coerceAtLeast(minGiB)
+    var text by remember(label) { mutableStateOf(formatGiB(valueGiB)) }
+    LaunchedEffect(valueGiB) {
+        if (text.toDoubleOrNull()?.let { (it * 100).toLong() } != (valueGiB * 100).toLong()) {
+            text = formatGiB(valueGiB)
+        }
+    }
     Column {
         Hint(label)
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            GlasmioButton(onClick = onMinus, enabled = canMinus) { Text("−") }
-            Text(
-                text = value,
-                style = GlasmioTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
+        Slider(
+            value = valueGiB.toFloat().coerceIn(minGiB.toFloat(), safeMax.toFloat()),
+            onValueChange = { raw -> onChangeGiB(snapGiB(raw.toDouble(), minGiB, safeMax, stepGiB)) },
+            valueRange = minGiB.toFloat()..safeMax.toFloat(),
+            enabled = safeMax > minGiB + 0.001,
+            colors = SliderDefaults.colors(
+                thumbColor = colors.content,
+                activeTrackColor = colors.content.copy(alpha = 0.75f),
+                inactiveTrackColor = colors.content.copy(alpha = 0.18f),
+            ),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { input ->
+                    val cleaned = input.filter { it.isDigit() || it == '.' }
+                    if (cleaned.length <= 6) {
+                        text = cleaned
+                        cleaned.toDoubleOrNull()?.let { typed ->
+                            onChangeGiB(snapGiB(typed, minGiB, safeMax, stepGiB))
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                suffix = { Text("GiB") },
+                modifier = Modifier.width(140.dp),
             )
-            GlasmioButton(onClick = onPlus, enabled = canPlus) { Text("+") }
+            Spacer(Modifier.width(10.dp))
+            Hint("${formatGiB(minGiB)} – ${formatGiB(safeMax)}，可直接输入")
+        }
+    }
+}
+
+private fun formatGiB(value: Double): String =
+    if (value >= 100 || value == value.toLong().toDouble()) "%.0f".format(value) else "%.2f".format(value).trimEnd('0').trimEnd('.')
+
+private fun snapGiB(value: Double, min: Double, max: Double, step: Double): Double {
+    val clamped = value.coerceIn(min, max)
+    val snapped = min + Math.round((clamped - min) / step) * step
+    return snapped.coerceIn(min, max)
+}
+
+private data class BarSeg(val label: String, val bytes: Long, val color: Color)
+
+private val UserdataTone = Color(0xFF4E7C93)
+private val EspTone = Color(0xFF7C8A62)
+private val WindowsTone = Color(0xFF8A7183)
+private val FreeTone = Color(0xFFB0764C)
+
+@Composable
+private fun PartitionChangeBars(
+    userdataBytes: Long,
+    allocatableBytes: Long,
+    espBytes: Long,
+    windowsBytes: Long,
+) {
+    val unallocated = (allocatableBytes - espBytes - windowsBytes).coerceAtLeast(0L)
+    val total = (userdataBytes + allocatableBytes).coerceAtLeast(1L)
+    val before = listOf(
+        BarSeg("Android 数据", userdataBytes, UserdataTone),
+        BarSeg("未分配", allocatableBytes, FreeTone),
+    )
+    val after = listOf(
+        BarSeg("Android 数据", userdataBytes, UserdataTone),
+        BarSeg("ESP", espBytes, EspTone),
+        BarSeg("Windows", windowsBytes, WindowsTone),
+        BarSeg("未分配", unallocated, FreeTone),
+    )
+    Column {
+        Hint("改变前")
+        Spacer(Modifier.height(4.dp))
+        PartitionBar(before, total)
+        Spacer(Modifier.height(4.dp))
+        BarLegend(before)
+        Spacer(Modifier.height(12.dp))
+        Hint("改变后")
+        Spacer(Modifier.height(4.dp))
+        PartitionBar(after, total)
+        Spacer(Modifier.height(4.dp))
+        BarLegend(after)
+    }
+}
+
+@Composable
+private fun PartitionBar(segments: List<BarSeg>, total: Long) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Color(0x22000000)),
+    ) {
+        segments.filter { it.bytes > 0L }.forEach { seg ->
+            Box(
+                Modifier
+                    .weight((seg.bytes.toFloat() / total).coerceAtLeast(0.0001f))
+                    .fillMaxHeight()
+                    .background(seg.color),
+            )
         }
     }
 }
 
 @Composable
-private fun PreviewRow(name: String, detail: String, tone: Color) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = name,
-            style = GlasmioTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = tone,
-            modifier = Modifier.weight(1f),
-        )
-        Text(detail, style = GlasmioTheme.typography.bodySmall)
+private fun BarLegend(segments: List<BarSeg>) {
+    Column {
+        segments.filter { it.bytes > 0L }.forEach { seg ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .width(10.dp)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(seg.color),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = seg.label,
+                    style = GlasmioTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = gib(seg.bytes),
+                    style = GlasmioTheme.typography.bodySmall,
+                    color = LocalGlassColors.current.secondaryContent,
+                )
+            }
+        }
     }
 }
