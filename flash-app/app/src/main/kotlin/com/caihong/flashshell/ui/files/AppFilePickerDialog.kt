@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,6 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.caihong.flashshell.data.FileBrowserMath
 import com.caihong.flashshell.data.FileBrowserRepository
 import com.caihong.flashshell.data.FileEntry
@@ -42,9 +46,7 @@ import com.caihong.flashshell.engine.RootResult
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
-import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
-import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -105,11 +107,29 @@ fun AppFilePickerDialog(
         entry.isDirectory || lowerSuffixes.any { entry.name.lowercase().endsWith(it) }
     }
 
-    GlasmioAlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = title,
-        modifier = Modifier.fillMaxWidth(),
-        content = {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 40.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(colors.elevatedBackground)
+                    .padding(20.dp),
+            ) {
+            Text(
+                text = title,
+                style = GlasmioTheme.typography.titleLarge,
+                color = colors.content,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
@@ -144,7 +164,7 @@ fun AppFilePickerDialog(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(440.dp)
+                    .weight(1f)
                     .clip(RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -195,15 +215,11 @@ fun AppFilePickerDialog(
                     }
                 }
             }
-        },
-        buttons = listOf(
-            GlasmioAlertButtonSpec(
-                label = "取消",
-                onClick = onDismiss,
-                role = GlasmioAlertButtonRole.Cancel,
-            ),
-        ),
-    )
+            Spacer(Modifier.height(12.dp))
+            GlasmioButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("取消") }
+            }
+        }
+    }
 }
 
 @Composable

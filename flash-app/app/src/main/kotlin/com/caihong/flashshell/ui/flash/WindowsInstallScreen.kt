@@ -135,7 +135,7 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
         STEP_SPACE -> plan?.enough == true && !checking
         STEP_ISO -> isoReady && !importing && !resolving
         STEP_PARTITION -> okLayout != null
-        else -> false
+        else -> okLayout != null && isoReady && !installing
     }
 
     fun startInstall() {
@@ -478,7 +478,7 @@ private fun StepPartition(
     AtlasSectionLabel(text = "分配空间")
     Spacer(Modifier.height(6.dp))
     StepCard(title = "怎么分这 ${gib(allocatableBytes)}？") {
-        Hint("ESP 是开机引导用的小分区，保持默认的 512 MiB 就好；剩下的分给 Windows，没用完的部分保持未分配。")
+        Hint("ESP 是开机引导用的小分区，最少 1.5 GiB（默认就是最省空间的 1.5 GiB）；剩下的分给 Windows，没用完的部分保持未分配。")
         Spacer(Modifier.height(12.dp))
         val espMax = minOf(WindowsPartitionPlan.MAX_ESP_BYTES, (allocatableBytes - WindowsPartitionPlan.MIN_WINDOWS_BYTES).coerceAtLeast(WindowsPartitionPlan.MIN_ESP_BYTES))
         val winMax = (allocatableBytes - espBytes).coerceAtLeast(WindowsPartitionPlan.MIN_WINDOWS_BYTES)
@@ -647,7 +647,7 @@ private fun SizeControl(
                 modifier = Modifier.width(140.dp),
             )
             Spacer(Modifier.width(10.dp))
-            Hint("${formatGiB(minGiB)} – ${formatGiB(safeMax)}，可直接输入")
+            Hint("范围 ${formatGiB(minGiB)} – ${formatGiB(safeMax)} GiB，也可以直接输入")
         }
     }
 }
