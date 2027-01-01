@@ -1,9 +1,10 @@
 # caihong 诊断 UEFI — APRIORI DXE（阶段 1C 骨架）
 #
-# 只含开源模块。厂商专有驱动（EnvDxe/SmemDxe/ClockDxe/PmicDxe/UFSDxe/
-# DisplayDxe/XhciDxe/ButtonsDxe 等）在第三方工程里是 Binaries/ 下的预编译
-# .efi，本项目不复制、不打包（许可与来源策略，PROJECT-STATE.md §2.6）。
-# 缺失的厂商初始化对运行时的影响见 uefi/caihongPkg/README.md「已知缺口」。
+# 除 USB A-route 为启动 ADSP 而引入的最小 Qualcomm PIL 文件集外，只含开源
+# 模块。该文件集的来源与哈希见 Binaries/PROVENANCE.md。其他厂商驱动
+# （EnvDxe/SmemDxe/ClockDxe/PmicDxe/UFSDxe/DisplayDxe/XhciDxe/ButtonsDxe
+# 等）仍未复制、未打包。缺失厂商初始化对运行时的影响见
+# uefi/caihongPkg/README.md「已知缺口」。
 #
 # 排序参照上游 giuliaPkg/Include/APRIORI.inc 的开源子集。
 
@@ -38,4 +39,10 @@ APRIORI DXE {
   INF MdeModulePkg/Bus/Ufs/UfsPassThruDxe/UfsPassThruDxe.inf
   INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
   INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
+
+  # USB A-route：先发布原厂 PIL 代理服务，再由原厂 PILDxe 接收
+  # FULL_ADSP 请求；触发驱动只在 ReadyToBoot 调用，不参与早期派发。
+  INF caihongPkg/Binaries/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.inf
+  INF caihongPkg/Binaries/QcomPkg/Drivers/PILDxe/PILDxe.inf
+  INF caihongPkg/Drivers/CaiHongAdspPilDxe/CaiHongAdspPilDxe.inf
 }

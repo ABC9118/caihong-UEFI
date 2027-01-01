@@ -48,6 +48,13 @@
   #   per-boot capid（giulia 同 SoC 实证，run#80 黑屏候选根因）。
   INF caihongPkg/Drivers/FdtDxe/FdtDxe.inf
 
+  # USB A-route: start ADSP through the device's own PIL implementation.
+  # The two PEs and uefipil.cfg are byte-identical files extracted from the
+  # stock OPD2404 stock_pl2.bin; provenance is in Binaries/PROVENANCE.md.
+  INF caihongPkg/Binaries/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.inf
+  INF caihongPkg/Binaries/QcomPkg/Drivers/PILDxe/PILDxe.inf
+  INF caihongPkg/Drivers/CaiHongAdspPilDxe/CaiHongAdspPilDxe.inf
+
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
 
   # HiiDatabase：DXE.inc 链外由 SiliciumPkg/Extra.fdf.inc 引入的
