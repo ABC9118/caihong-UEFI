@@ -487,6 +487,8 @@ static VOID PhyWriteSeq(VOID) {
 
 #if USBPHY_WRITE_STAGE >= 3
   // USB3/DP PHY BCR pulses
+  LogHex("pre GCC USB3_PHY_BCR", RD(g_Gcc, 0x50000));
+  LogHex("pre GCC USB3_DP_PHY_BCR", RD(g_Gcc, 0x50008));
   LogLine("w GCC+0x50008 dp BCR assert");
   WR(g_Gcc, 0x50008, 1u);
   LogLine("w GCC+0x50000 dp BCR assert");
@@ -496,12 +498,16 @@ static VOID PhyWriteSeq(VOID) {
   WR(g_Gcc, 0x50000, 0u);
   LogLine("w GCC+0x50008 dp BCR deassert");
   WR(g_Gcc, 0x50008, 0u);
+  LogHex("post GCC USB3_PHY_BCR", RD(g_Gcc, 0x50000));
+  LogHex("post GCC USB3_DP_PHY_BCR", RD(g_Gcc, 0x50008));
 
   // QMP SS PHY init table + PCS ready poll (bit0 clears)
+  LogHex("pre QMP PCS_STATUS", RD(g_Periph, UPHY_QMP_OFF + 0x1C14));
   LogLine("QMP table replay (176)");
   for (i = 0; i < sizeof(mUrQmpReplay) / sizeof(mUrQmpReplay[0]); i++) {
     WR(g_Periph, UPHY_QMP_OFF + mUrQmpReplay[i][0], mUrQmpReplay[i][1]);
   }
+  LogHex("post QMP PCS_STATUS (pre-poll)", RD(g_Periph, UPHY_QMP_OFF + 0x1C14));
   st = 0xFFFFFFFFu;
   for (t = 0; t < 100; t++) {
     st = RD(g_Periph, UPHY_QMP_OFF + 0x1C14);
