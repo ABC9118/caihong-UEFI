@@ -180,15 +180,23 @@ fun ShrinkScreen(onBack: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(6.dp))
-                    GlasmioSlider(
-                        value = targetGib.toFloat().coerceIn(minGib.toFloat(), maxOf(minGib, totalGib).toFloat()),
-                        onValueChange = { raw ->
-                            targetGib = raw.toDouble().roundToLong().coerceIn(minGib, maxOf(minGib, totalGib))
-                        },
-                        valueRange = minGib.toFloat()..maxOf(minGib, totalGib).toFloat(),
-                        enabled = !running && ok != null && totalGib > minGib,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (ok != null && totalGib > minGib) {
+                        GlasmioSlider(
+                            value = targetGib.toFloat().coerceIn(minGib.toFloat(), totalGib.toFloat()),
+                            onValueChange = { raw ->
+                                targetGib = raw.toDouble().roundToLong().coerceIn(minGib, totalGib)
+                            },
+                            valueRange = minGib.toFloat()..totalGib.toFloat(),
+                            enabled = !running,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text(
+                            text = if (ok == null) "等待巡检后可用" else "可调范围为空（最小可保留 = 当前容量）",
+                            style = GlasmioTheme.typography.bodySmall,
+                            color = LocalGlassColors.current.secondaryContent,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "$minGib GiB（最小保留） — $totalGib GiB（当前）",

@@ -617,13 +617,17 @@ private fun SizeControl(
     }
     Column {
         Hint(label)
-        GlasmioSlider(
-            value = valueGiB.toFloat().coerceIn(minGiB.toFloat(), safeMax.toFloat()),
-            onValueChange = { raw -> onChangeGiB(snapGiB(raw.toDouble(), minGiB, safeMax, stepGiB)) },
-            valueRange = minGiB.toFloat()..safeMax.toFloat(),
-            enabled = safeMax > minGiB + 0.001,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (safeMax > minGiB + 0.001) {
+            GlasmioSlider(
+                value = valueGiB.toFloat().coerceIn(minGiB.toFloat(), safeMax.toFloat()),
+                onValueChange = { raw -> onChangeGiB(snapGiB(raw.toDouble(), minGiB, safeMax, stepGiB)) },
+                valueRange = minGiB.toFloat()..safeMax.toFloat(),
+                enabled = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Hint("当前没有可调范围（空间不够）")
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,

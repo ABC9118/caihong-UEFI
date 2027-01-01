@@ -114,8 +114,8 @@ fun AppFilePickerDialog(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
-                    .fillMaxWidth(0.56f)
-                    .fillMaxHeight(0.58f)
+                    .fillMaxWidth(0.70f)
+                    .fillMaxHeight(0.96f)
                     .clip(RoundedCornerShape(28.dp))
                     .background(colors.elevatedBackground)
                     .padding(22.dp),
