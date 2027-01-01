@@ -52,7 +52,8 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T1 build v1.4.0.34 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG_34 || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG_34
+findstr /c:"T1 build v1.4.0.35 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG_35 || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG_35
+findstr /c:"nowndump" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_NOWNDUMP_35 || echo SYS_MISSING_NOWNDUMP_35
 findstr /c:"fastarm" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_FASTARM_34 || echo SYS_MISSING_FASTARM_34
 findstr /c:"nodatagrace" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_NODATAGRACE_33 || echo SYS_MISSING_NODATAGRACE_33
 findstr /c:"nbarm" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_NBARM_32 || echo SYS_MISSING_NBARM_32

@@ -376,6 +376,11 @@
  *     free-poll window (12 reads, ~12 ms) so a frame the fw delivers without
  *     a fresh INT can still land; counted as ng=<reads>/<hits> in the health
  *     line. 12 reads stays well below the ~36-idle-read fw crash threshold.
+ *   - v1.4.0.35 = logging-load test. v1.4.0.34 lost 9 of 32 taps to INT-empty
+ *     frames and nothing driver-side recovers them; the loop still wrote a 40
+ *     frame hex wndump per touch window (a flush per frame) plus a health line
+ *     every 2500 ticks. Both are now off/quieter (wndump cap 0, health 12000)
+ *     to see whether the fw's empty-frame behaviour is timing-sensitive.
  *   - v1.4.0.34 = the user's remaining loss is in the fastest tap bursts; the
  *     grace window recovered 0 and the nodata turns out to be a pre-pulse (the
  *     real frame follows within a few ms in 9 of 10 cases). The last blind
@@ -2765,7 +2770,10 @@ nvt_do_read:
         /* v1.4.0.27: arm a raw-frame dump on EVERY new contact window, gated or
          * not (the gate-off block above only fires while gated). 12 windows x 40
          * frames keeps the log lean while covering a whole test session. */
-        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 24u) {
+        /* v1.4.0.35: per-frame wndump logging disabled - it wrote 40 hex lines
+         * with a flush per frame to the ESP, the heaviest per-iteration cost in
+         * the loop. Re-enable by raising the cap back to 24u. */
+        if (anyDown && !E->LastAnyDown && E->WindowDumpCount < 0u) {
             E->WindowDumpCount++;
             E->WindowDumpRemain = 40u;
             LogAppendStr(E, "T1 wndump arm #"); LogAppendHex(E, E->WindowDumpCount, 2);
@@ -3123,7 +3131,7 @@ nvt_do_read:
          * never landed in the log. */
         if (anyDown) { E->IdleFrames = 0; E->FastIdleRun = 0; } else E->IdleFrames++;
         E->LastAnyDown = anyDown; /* v1.4.0.27 window-transition tracker */
-        if (E->HealthTicks >= 2500u) {
+        if (E->HealthTicks >= 12000u) { /* v1.4.0.35: quieter health cadence */
             E->HealthTicks = 0;
             LogAppendStr(E, "T1 health: skip="); LogAppendHex(E, E->FrameSkipCount, 4);
             LogAppendStr(E, " rpt="); LogAppendHex(E, E->ReportsSent, 4);
@@ -3285,7 +3293,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.34 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.35 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
