@@ -63,6 +63,7 @@ private val RepairTone = Color(0xFF5E7C8A)
 fun DeployScreen(
     onStartWindows: () -> Unit,
     onStartShrink: () -> Unit = {},
+    onStartDriver: () -> Unit = {},
 ) {
     val reading = rememberHomeReading(LocalShellRefreshTick.current)
     // 批1 门控第二信号：缩容事务 journal（批2 事务写入；本期只读判定）。
@@ -107,6 +108,14 @@ fun DeployScreen(
                     tone = ShrinkTone,
                     enabled = true,
                     onClick = onStartShrink,
+                )
+                DeployMethodRow(
+                    title = "驱动注入",
+                    summary = "校验驱动 ZIP 并投放到 Windows 分区",
+                    icon = Icons.Default.Settings,
+                    tone = RepairTone,
+                    enabled = true,
+                    onClick = onStartDriver,
                 )
                 DeployMethodRow(
                     title = stringResource(R.string.deploy_boot_repair),
