@@ -8,3 +8,4 @@ build/
 uefi/.work/
 __pycache__/
 tools/menu/*.generated
+flash-app/local.properties
