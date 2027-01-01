@@ -46,15 +46,15 @@ object NativeToolbox {
             dir.mkdirs()
             val paths = TOOL_NAMES.mapIndexed { index, name ->
                 val out = File(dir, name)
-                if (!out.exists() || out.length() == 0L) {
-                    val assetExists = runCatching {
-                        context.assets.open("$ASSET_DIR/$name").use { input ->
-                            out.outputStream().use { output -> input.copyTo(output) }
-                        }
-                    }.isSuccess
-                    if (!assetExists && index < REQUIRED_TOOL_COUNT) {
-                        throw IllegalStateException("required tool asset missing: $name")
+                // 每次都从 assets 重新解包覆盖：旧版 APK 留在 filesDir 的同名旧二进制
+                // （例如不可用的旧 sgdisk）不会因升级被替换，必须覆盖才能随 APK 更新。
+                val assetExists = runCatching {
+                    context.assets.open("$ASSET_DIR/$name").use { input ->
+                        out.outputStream().use { output -> input.copyTo(output) }
                     }
+                }.isSuccess
+                if (!assetExists && index < REQUIRED_TOOL_COUNT) {
+                    throw IllegalStateException("required tool asset missing: $name")
                 }
                 if (out.exists() && out.length() > 0L) out.setExecutable(true, false)
                 out.absolutePath
