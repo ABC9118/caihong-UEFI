@@ -40,7 +40,6 @@ APRIORI DXE {
   INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
   INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
 
-  # USB A-route：不参与 APRIORI 早期派发。原厂 PILDxe 保留其
-  # AE37B942-457F-4C91-A196-D9669FD347A3 DEPEX；缺该协议时保持未加载，
-  # 不得把厂家二进制改成 TRUE 后强行执行。
+  # USB A-route：PIL 链已从 FDF/DSC 摘除。binary-only PILDxe 的 INF
+  # [Depex] 不会生成 FFS dependency section，因此绝不能让它进入派发。
 }

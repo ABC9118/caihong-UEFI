@@ -48,12 +48,11 @@
   #   per-boot capid（giulia 同 SoC 实证，run#80 黑屏候选根因）。
   INF caihongPkg/Drivers/FdtDxe/FdtDxe.inf
 
-  # USB A-route: start ADSP through the device's own PIL implementation.
-  # The two PEs and uefipil.cfg are byte-identical files extracted from the
-  # stock OPD2404 stock_pl2.bin; provenance is in Binaries/PROVENANCE.md.
-  INF caihongPkg/Binaries/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.inf
-  INF caihongPkg/Binaries/QcomPkg/Drivers/PILDxe/PILDxe.inf
-  INF caihongPkg/Drivers/CaiHongAdspPilDxe/CaiHongAdspPilDxe.inf
+  # USB A-route: the stock PIL chain is intentionally NOT packed into the
+  # diagnostic FD. Binary-only PILDxe lost its stock AE37B942 DEPEX when
+  # GenFds wrapped it, so it dispatched unconditionally and hung before BDS.
+  # Keep the sources/binaries in-tree for provenance; re-enable only after
+  # the stock dependency gate is proven to survive FFS packaging.
 
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
 
