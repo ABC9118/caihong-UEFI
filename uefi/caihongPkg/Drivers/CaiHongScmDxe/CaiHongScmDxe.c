@@ -138,8 +138,7 @@ CaiHongScmSysCall (
   IN OUT CONST VOID     *Cmd
   )
 {
-  DEBUG ((DEBUG_ERROR, "CaiHongScm: ScmSysCall called cmd=%p
-", Cmd));
+  DEBUG ((DEBUG_ERROR, "CaiHongScm: ScmSysCall called cmd=%p", Cmd));
   return EFI_UNSUPPORTED;
 }
 
@@ -152,8 +151,7 @@ CaiHongScmFastCall2 (
   IN UINT32             Param1
   )
 {
-  DEBUG ((DEBUG_ERROR, "CaiHongScm: ScmFastCall2 called id=0x%x p0=0x%x p1=0x%x
-", Id, Param0, Param1));
+  DEBUG ((DEBUG_ERROR, "CaiHongScm: ScmFastCall2 called id=0x%x p0=0x%x p1=0x%x", Id, Param0, Param1));
   return EFI_UNSUPPORTED;
 }
 
@@ -164,8 +162,7 @@ CaiHongScmGetVersion (
   IN OUT UINT32         *Version
   )
 {
-  DEBUG ((DEBUG_ERROR, "CaiHongScm: ScmGetVersion called
-"));
+  DEBUG ((DEBUG_ERROR, "CaiHongScm: ScmGetVersion called"));
   return EFI_UNSUPPORTED;
 }
 
