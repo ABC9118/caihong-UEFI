@@ -244,10 +244,10 @@ def _verify_touch_prebind(sy_path: str) -> bool:
                     elif isinstance(_raw, int):
                         val = _struct.pack("<I", _raw)
                     elif isinstance(_raw, str):
-                        val = (_raw + " ").encode("utf-16-le")
+                        val = (_raw + "\0").encode("utf-16-le")
                 good = val is not None and (
                     val == expect_raw
-                    or val.rstrip(b" ") == expect_raw.rstrip(b" ")
+                    or val.rstrip(b"\0") == expect_raw.rstrip(b"\0")
                 )
                 if not good:
                     ok = False
