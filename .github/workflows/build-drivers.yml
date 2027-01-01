@@ -1,4 +1,4 @@
-name: build-drivers
+﻿name: build-drivers
 # Build caihong ARM64 KMDF drivers on GitHub Actions (host needs no WDK).
 # Runner has VS2026(18) + ARM64 cl + SDK + signtool but NO WDK -> install it first.
 on:
@@ -7,7 +7,7 @@ on:
       usb_stage:
         description: 'USB PHY write stage (0=probe, 1=clocks, 2=+eUSB2, 3=+USB3/QMP, 4=+VBUS)'
         required: false
-        default: '3'
+        default: '4'
         type: choice
         options:
           - '0'
@@ -85,7 +85,7 @@ jobs:
         shell: cmd
         working-directory: scripts\stage3-drivers\usbphy
         run: |
-          call build.bat ${{ inputs.usb_stage || '3' }}
+          call build.bat ${{ inputs.usb_stage || '4' }}
 
       - name: Sign caihongusbphy (same test cert as touch) + package
         shell: pwsh

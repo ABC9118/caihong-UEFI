@@ -527,12 +527,18 @@ static VOID PhyWriteSeq(VOID) {
   // MuChain.c UsbVbusOverride: DWC3 glue overrides used by dwc3-msm in
   // peripheral mode. This is only the VBUS/session view; Type-C 5V boost is
   // a separate PMIC GLINK concern and is not enabled by this stage.
+  LogHex("pre QSCRATCH HS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x10));
+  LogHex("pre QSCRATCH SS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x30));
+  LogHex("pre QSCRATCH GENERAL_CFG", RD(g_Usb, UPHY_QSCR_OFF + 0x08));
   LogLine("w QSCRATCH+0x10 UTMI_OTG_VBUS_VALID | SW_SESSVLD_SEL");
   WR(g_Usb, UPHY_QSCR_OFF + 0x10, RD(g_Usb, UPHY_QSCR_OFF + 0x10) | (1u << 20) | (1u << 28));
   LogLine("w QSCRATCH+0x30 LANE0_PWR_PRESENT");
   WR(g_Usb, UPHY_QSCR_OFF + 0x30, RD(g_Usb, UPHY_QSCR_OFF + 0x30) | (1u << 24));
   LogLine("w QSCRATCH+0x08 GENERAL_CFG |0x2");
   WR(g_Usb, UPHY_QSCR_OFF + 0x08, RD(g_Usb, UPHY_QSCR_OFF + 0x08) | 2u);
+  LogHex("post QSCRATCH HS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x10));
+  LogHex("post QSCRATCH SS_PHY_CTRL", RD(g_Usb, UPHY_QSCR_OFF + 0x30));
+  LogHex("post QSCRATCH GENERAL_CFG", RD(g_Usb, UPHY_QSCR_OFF + 0x08));
   LogLine("stage 4 VBUS override done");
 #endif
 
