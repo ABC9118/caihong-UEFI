@@ -29,7 +29,9 @@
  *   risk - to confirm EL2 accessibility before any write is attempted.
  *
  * Build gate (compile-time, see build.bat):
- *   USBPHY_WRITE_SEQ  0 = read-only probe (default). 1 = full rm9 write sequence.
+ *   USBPHY_WRITE_STAGE  0 = read-only probe, 1 = clocks only, 2 = clocks + eUSB2,
+ *                       3 = clocks + eUSB2 + USB3/QMP, 4 = stage 3 + VBUS override.
+ *   USBPHY_WRITE_SEQ is kept as a compatibility alias (1 maps to stage 4).
  *
  * Toolchain: freestanding WDM, clang --target=aarch64-pc-windows-msvc + lld-link
  * against WDK km\arm64 (same as caihongtouch / caihongprobe). wdm_arm64.h supplies
@@ -99,12 +101,18 @@ NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOf
 #define SZ_USB      0x00200000u
 
 //
-// Build gate: 0 = read-only probe (default, zero write risk), 1 = full rm9 write
-// sequence. Flip in build.bat (-D USBPHY_WRITE_SEQ=1) once the probe confirms the
-// regions are EL2-readable and the GDSC state is sane.
+// Build gate: 0 = read-only probe (default, zero write risk), 1 = clocks only,
+// 2 = clocks + eUSB2, 3 = clocks + eUSB2 + USB3/QMP, 4 = stage 3 + QSCRATCH VBUS.
 //
 #ifndef USBPHY_WRITE_SEQ
 #define USBPHY_WRITE_SEQ 0
+#endif
+#ifndef USBPHY_WRITE_STAGE
+#if USBPHY_WRITE_SEQ
+#define USBPHY_WRITE_STAGE 4
+#else
+#define USBPHY_WRITE_STAGE 0
+#endif
 #endif
 
 //
@@ -348,7 +356,7 @@ static VOID MapAll(VOID) {
 static VOID PhyProbeRead(VOID) {
   ULONG gdsc30, gdsc3, tcsr08, tcsr18, aux, comaux, pipe, hs, ss, pcs;
 
-  LogLine("--- read-only probe (USBPHY_WRITE_SEQ=0) ---");
+  LogLine("--- read-only probe (runs before any write stage) ---");
   LogLine("an intent line precedes every read: a fault leaves the target");
   LogLine("register identified as the last line on disk.");
 
@@ -396,22 +404,35 @@ static VOID PhyProbeRead(VOID) {
   LogHex("QMP   tbl[0] addr", mUrQmpReplay[0][0]);
   LogHex("QMP   tbl[0] val",  mUrQmpReplay[0][1]);
   LogLine("probe done: if all lines above are real values (not 0/0xFFFFFFFF),");
-  LogLine("EL2 can read the clock/PHY regions; rebuild with USBPHY_WRITE_SEQ=1");
+  LogLine("EL2 can read the clock/PHY regions; rebuild with USBPHY_WRITE_STAGE=1..4");
   LogLine("to run the full rm9 init sequence (GDSC-on + BCR + tables + poll).");
 }
 #endif // CH_USBPHY_MAP_MATRIX
 
-#if USBPHY_WRITE_SEQ
+#if USBPHY_WRITE_STAGE >= 1
 //
-// Full rm9 UsbPhyPrep write sequence (CaiHongUsbPhy.c, verbatim order). Each
-// risky GCC/TCSR write is staged-logged BEFORE the write so a fault/DLOAD leaves
-// the target register as the last line on disk.
+// Staged rm9 UsbPhyPrep write sequence. Each risky GCC/TCSR write is logged
+// BEFORE it happens, so a fault leaves the target register as the last line.
 //
 static VOID PhyWriteSeq(VOID) {
-  ULONG gdsc30, st;
+  ULONG gdsc30;
+#if USBPHY_WRITE_STAGE >= 3
+  ULONG st;
+#endif
+#if USBPHY_WRITE_STAGE >= 2
   ULONG i, t;
+#endif
 
-  LogLine("--- rm9 write sequence (USBPHY_WRITE_SEQ=1) ---");
+  LogLine("--- staged USB PHY write sequence (stage 1: clocks) ---");
+#if USBPHY_WRITE_STAGE >= 2
+  LogLine("stage 2 enabled: eUSB2");
+#endif
+#if USBPHY_WRITE_STAGE >= 3
+  LogLine("stage 3 enabled: USB3/QMP");
+#endif
+#if USBPHY_WRITE_STAGE >= 4
+  LogLine("stage 4 enabled: QSCRATCH VBUS override");
+#endif
 
   gdsc30 = RD(g_Gcc, 0x39004);
   LogHex("pre GDSC usb30_prim", gdsc30);
@@ -439,6 +460,7 @@ static VOID PhyWriteSeq(VOID) {
   KeStallExecutionProcessor(1000);
   LogLine("clocks done");
 
+#if USBPHY_WRITE_STAGE >= 2
   // eUSB2 HS PHY: BCR pulse + init table
   LogLine("w GCC+0x12000 eusb2 BCR assert");
   WR(g_Gcc, 0x12000, 1u);
@@ -451,7 +473,9 @@ static VOID PhyWriteSeq(VOID) {
   }
   KeStallExecutionProcessor(400);
   LogLine("eUSB2 table done");
+#endif
 
+#if USBPHY_WRITE_STAGE >= 3
   // USB3/DP PHY BCR pulses
   LogLine("w GCC+0x50008 dp BCR assert");
   WR(g_Gcc, 0x50008, 1u);
@@ -481,8 +505,24 @@ static VOID PhyWriteSeq(VOID) {
   } else {
     LogLine("VERDICT: PCS still busy (bit0=1) - link not settled");
   }
+#endif
+
+#if USBPHY_WRITE_STAGE >= 4
+  // MuChain.c UsbVbusOverride: DWC3 glue overrides used by dwc3-msm in
+  // peripheral mode. This is only the VBUS/session view; Type-C 5V boost is
+  // a separate PMIC GLINK concern and is not enabled by this stage.
+  LogLine("w QSCRATCH+0x10 UTMI_OTG_VBUS_VALID | SW_SESSVLD_SEL");
+  WR(g_Usb, UPHY_QSCR_OFF + 0x10, RD(g_Usb, UPHY_QSCR_OFF + 0x10) | (1u << 20) | (1u << 28));
+  LogLine("w QSCRATCH+0x30 LANE0_PWR_PRESENT");
+  WR(g_Usb, UPHY_QSCR_OFF + 0x30, RD(g_Usb, UPHY_QSCR_OFF + 0x30) | (1u << 24));
+  LogLine("w QSCRATCH+0x08 GENERAL_CFG |0x2");
+  WR(g_Usb, UPHY_QSCR_OFF + 0x08, RD(g_Usb, UPHY_QSCR_OFF + 0x08) | 2u);
+  LogLine("stage 4 VBUS override done");
+#endif
+
+  LogLine("staged write sequence done");
 }
-#endif // USBPHY_WRITE_SEQ
+#endif // USBPHY_WRITE_STAGE >= 1
 
 static VOID PhyUnload(PDRIVER_OBJECT DriverObject) {
   (VOID)DriverObject;
@@ -506,7 +546,7 @@ static NTSTATUS PhyAddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Physica
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
   (VOID)RegistryPath;
-  PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_SEQ=%u)\n", USBPHY_WRITE_SEQ);
+  PHYLOG("DriverEntry v1.0 (USBPHY_WRITE_STAGE=%u)\n", USBPHY_WRITE_STAGE);
 
 #if CH_USBPHY_ESP_LOG
   PhyRegLoadLogPath();
@@ -530,10 +570,10 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
   LogLine("map matrix + probe compiled OUT (CH_USBPHY_MAP_MATRIX=0)");
 #endif
 
-#if USBPHY_WRITE_SEQ
+#if USBPHY_WRITE_STAGE >= 1
   PhyWriteSeq();
 #else
-  LogLine("write sequence compiled OUT (USBPHY_WRITE_SEQ=0); probe-only build");
+  LogLine("write sequence compiled OUT (USBPHY_WRITE_STAGE=0); probe-only build");
 #endif
 
   DriverObject->DriverUnload = PhyUnload;

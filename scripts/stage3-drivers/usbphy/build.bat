@@ -4,8 +4,9 @@ rem  caihongusbphy build - SM8650 USB PHY bring-up kernel driver (ARM64).
 rem  Same toolchain as caihongtouch: clang --target=aarch64-pc-windows-msvc
 rem  + lld-link against WDK km\arm64, freestanding wdm_arm64.h (shared with
 rem  caihongtouch via ..\touch). Default = READ-ONLY probe build
-rem  (USBPHY_WRITE_SEQ=0, zero write risk). Pass "write" as the first
-rem  argument to compile the full rm9 write sequence (USBPHY_WRITE_SEQ=1).
+rem  (USBPHY_WRITE_STAGE=0, zero write risk). Pass 1..4 as the first argument
+rem  to enable one cumulative stage: 1 clocks, 2 +eUSB2, 3 +USB3/QMP,
+rem  4 +QSCRATCH VBUS override. "write" remains an alias for stage 4.
 rem ============================================================================
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
@@ -19,8 +20,12 @@ if not defined WV ( echo [ERR] WDK km headers not found under %W10% - install WD
 echo [cfg] WDK=%WV%
 
 rem plain clang driver (not clang-cl): defines are -D, not /D
-set "GATE=-D USBPHY_WRITE_SEQ=0"
-if /i "%~1"=="write" set "GATE=-D USBPHY_WRITE_SEQ=1"
+set "STAGE=%~1"
+if "%STAGE%"=="" set "STAGE=0"
+if /i "%STAGE%"=="write" set "STAGE=4"
+echo %STAGE%| findstr /r "^[0-4]$" >nul
+if errorlevel 1 ( echo [ERR] stage must be 0..4 ^(or "write"^) & exit /b 1 )
+set "GATE=-D USBPHY_WRITE_STAGE=%STAGE%"
 echo [cfg] gate=%GATE%
 
 rem [drift-guard] replay tables must stay byte-identical to the UEFI-side copy
@@ -46,10 +51,11 @@ if errorlevel 1 ( echo [ERR] link failed & exit /b 1 )
 copy /y caihongusbphy.inf out\ >nul
 copy /y install-usbphy.ps1 out\ >nul 2>&1
 echo [OK] built out\caihongusbphy.sys (%GATE%)
-rem [diag] gate machine-proof: write-sequence strings exist only inside
-rem #if USBPHY_WRITE_SEQ, so they must be ABSENT from the default build.
+rem [diag] gate machine-proof: stage strings only exist when that stage is compiled in.
 echo [diag] gate proof:
-findstr /c:"VERDICT: PCS LOCKED" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_WRITE_SEQ_BUG || echo SYS_NO_WRITE_SEQ_OK
-findstr /c:"aborting write sequence" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_WRITE_SEQ_BUG2 || echo SYS_NO_WRITE_SEQ_OK2
+findstr /c:"staged USB PHY write sequence" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STAGE_WRITE || echo SYS_NO_STAGE_WRITE
+findstr /c:"stage 4 enabled" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STAGE4 || echo SYS_NO_STAGE4
+findstr /c:"stage 3 enabled" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STAGE3 || echo SYS_NO_STAGE3
+findstr /c:"stage 2 enabled" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STAGE2 || echo SYS_NO_STAGE2
 findstr /c:"CAIHONGUSBPHY: " out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_PHYLOG_OK || echo SYS_MISSING_PHYLOG_BUG
 exit /b 0
