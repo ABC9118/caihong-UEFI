@@ -96,6 +96,9 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
     var resolving by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var pickedIsoPath by remember { mutableStateOf<String?>(null) }
+    var pickedIsoName by remember { mutableStateOf<String?>(null) }
+    var pickedIsoSize by remember { mutableStateOf<Long?>(null) }
     var isoFile by remember { mutableStateOf<File?>(null) }
     var isoName by remember { mutableStateOf<String?>(null) }
     var isoError by remember { mutableStateOf<String?>(null) }
@@ -128,7 +131,7 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
 
     val verdict = plan?.let { WindowsPartitionPlan.verify(it.allocatableBytes, espBytes, windowsBytes) }
     val okLayout = (verdict as? WindowsPartitionPlan.Verdict.Ok)?.layout
-    val isoReady = isoFile != null || linkUrl != null
+    val isoReady = isoFile != null || pickedIsoPath != null || linkUrl != null
 
     val canNext = when (step) {
         STEP_SPACE -> plan?.enough == true && !checking
@@ -145,6 +148,25 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
         isoError = null
         scope.launch {
             var source: File? = isoFile
+            val picked = pickedIsoPath
+            if (source == null && picked != null) {
+                importing = true
+                phaseLabel = "正在把 ISO 复制到应用目录…"
+                val copied = withContext(Dispatchers.IO) {
+                    runCatching {
+                        PickedFile.importToPrivate(context, picked, File(context.filesDir, "win-iso"))
+                    }.getOrNull()
+                }
+                importing = false
+                if (copied == null) {
+                    isoError = "复制 ISO 失败（空间不足或文件不可读）"
+                    installing = false
+                    return@launch
+                }
+                source = copied
+                isoFile = copied
+                isoName = copied.name
+            }
             if (source == null) {
                 val url = linkUrl
                 if (url == null) {
@@ -204,24 +226,13 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
             onDismiss = { picking = false },
             onPick = { entry ->
                 picking = false
-                importing = true
                 isoError = null
-                scope.launch {
-                    val copied = withContext(Dispatchers.IO) {
-                        runCatching {
-                            PickedFile.importToPrivate(context, entry.path, File(context.filesDir, "win-iso"))
-                        }.getOrNull()
-                    }
-                    importing = false
-                    if (copied == null) {
-                        isoError = "导入所选 ISO 失败（空间不足或文件不可读）"
-                    } else {
-                        isoFile = copied
-                        isoName = copied.name
-                        linkUrl = null
-                        linkEdition = null
-                    }
-                }
+                pickedIsoPath = entry.path
+                pickedIsoSize = entry.sizeBytes
+                pickedIsoName = entry.name
+                isoFile = null
+                linkUrl = null
+                linkEdition = null
             },
         )
     }
@@ -268,6 +279,8 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
                             linkEdition = linkEdition,
                             isoName = isoName,
                             isoFile = isoFile,
+                            pickedIsoName = pickedIsoName,
+                            pickedIsoSize = pickedIsoSize,
                             error = isoError,
                             onResolve = {
                                 if (resolving) return@StepIso
@@ -295,9 +308,9 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
                             onWindows = { windowsBytes = it },
                         )
                         else -> StepConfirm(
-                            isoName = isoName,
+                            isoName = isoName ?: pickedIsoName,
                             isoEdition = linkEdition,
-                            isoSize = isoFile?.length(),
+                            isoSize = isoFile?.length() ?: pickedIsoSize,
                             allocatableBytes = plan?.allocatableBytes ?: 0L,
                             userdataBytes = plan?.userdataBytes ?: 0L,
                             espBytes = espBytes,
@@ -428,6 +441,8 @@ private fun StepIso(
     linkEdition: String?,
     isoName: String?,
     isoFile: File?,
+    pickedIsoName: String?,
+    pickedIsoSize: Long?,
     error: String?,
     onResolve: () -> Unit,
     onPick: () -> Unit,
@@ -453,10 +468,12 @@ private fun StepIso(
         GlasmioButton(onClick = onPick, enabled = !importing && !resolving, modifier = Modifier.fillMaxWidth()) {
             Text(if (importing) "正在导入…" else "选择本机 ISO…")
         }
-        if (isoName != null) {
+        val pickedName = isoName ?: pickedIsoName
+        if (pickedName != null) {
             Spacer(Modifier.height(10.dp))
-            Text("✓ 已选：$isoName", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            isoFile?.let { Hint("大小 ${gib(it.length())}") }
+            Text("✓ 已选：$pickedName", style = GlasmioTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            val size = isoFile?.length() ?: pickedIsoSize
+            if (size != null) Hint("大小 ${gib(size)}" + if (isoFile == null) " · 确认后才复制到应用目录" else "")
         }
     }
     error?.let {

@@ -180,19 +180,35 @@ fun ShrinkScreen(onBack: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(6.dp))
-                    if (ok != null && totalGib > minGib) {
+                    val adjustable = ok != null && totalGib > minGib
+                    if (ok != null) {
+                        // GlasmioSlider 要求起点 < 终点：范围退化时给一个 1 GiB 的禁用槽，避免抛异常。
+                        val rangeEnd = if (adjustable) totalGib else minGib + 1
                         GlasmioSlider(
-                            value = targetGib.toFloat().coerceIn(minGib.toFloat(), totalGib.toFloat()),
+                            value = if (adjustable) targetGib.toFloat().coerceIn(minGib.toFloat(), totalGib.toFloat())
+                            else minGib.toFloat(),
                             onValueChange = { raw ->
-                                targetGib = raw.toDouble().roundToLong().coerceIn(minGib, totalGib)
+                                if (adjustable) {
+                                    targetGib = raw.toDouble().roundToLong().coerceIn(minGib, totalGib)
+                                }
                             },
-                            valueRange = minGib.toFloat()..totalGib.toFloat(),
-                            enabled = !running,
+                            valueRange = minGib.toFloat()..rangeEnd.toFloat(),
+                            enabled = adjustable && !running,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (!adjustable) {
+                            Text(
+                                text = "当前读数下没有可缩容的空间（最小可保留 = 当前容量）",
+                                style = GlasmioTheme.typography.bodySmall,
+                                color = LocalGlassColors.current.secondaryContent,
+                            )
+                        }
                     } else {
                         Text(
-                            text = if (ok == null) "等待巡检后可用" else "可调范围为空（最小可保留 = 当前容量）",
+                            text = when (inspect) {
+                                is ShrinkTransaction.Inspect.Failed -> "巡检失败，读不到可缩容范围"
+                                else -> "正在巡检，稍候可拖动"
+                            },
                             style = GlasmioTheme.typography.bodySmall,
                             color = LocalGlassColors.current.secondaryContent,
                         )
