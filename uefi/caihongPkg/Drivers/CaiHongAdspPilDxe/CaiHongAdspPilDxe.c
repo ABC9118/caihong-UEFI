@@ -612,6 +612,7 @@ CaiHongPilLoadOne (
   CAIHONG_ELF32_PHDR  HashPhdr;
   UINTN               Index;
   UINTN               HashIndex;
+  UINTN               MetaPages;
   UINT64              EhdrSize;
   UINT64              HashSize;
   VOID                *Metadata;
@@ -664,11 +665,14 @@ CaiHongPilLoadOne (
   HashSize = HashPhdr.p_filesz;
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u ehdr=%lu hash=%lu (segment %lu)\n", PasId, EhdrSize, HashSize, (UINT64)HashIndex));
 
-  Metadata = AllocatePool ((UINTN)(EhdrSize + HashSize));
+  MetaPages = EFI_SIZE_TO_PAGES ((UINTN)(EhdrSize + HashSize));
+  Metadata  = AllocatePages (MetaPages);
   if (Metadata == NULL) {
     FreePool (Mdt);
     return EFI_OUT_OF_RESOURCES;
   }
+
+  ZeroMem (Metadata, MetaPages * EFI_PAGE_SIZE);
 
   CopyMem (Metadata, Mdt, (UINTN)EhdrSize);
   if ((EhdrSize + HashSize) == MdtSize) {
@@ -690,7 +694,7 @@ CaiHongPilLoadOne (
     Status = CaiHongPilReadFile (Fs, Path, &SegBuf, &SegSize);
     if (EFI_ERROR (Status) || (SegSize < HashSize)) {
       DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u hash segment read %s %r\n", PasId, Path, Status));
-      FreePool (Metadata);
+      FreePages (Metadata, MetaPages);
       FreePool (Mdt);
       return EFI_LOAD_ERROR;
     }
@@ -703,7 +707,7 @@ CaiHongPilLoadOne (
   Status = gBS->LocateProtocol (&gQcomScmProtocolGuid, NULL, (VOID **)&Scm);
   if (EFI_ERROR (Status) || (Scm == NULL)) {
     DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u no SCM protocol %r\n", PasId, Status));
-    FreePool (Metadata);
+    FreePages (Metadata, MetaPages);
     FreePool (Mdt);
     return EFI_DEVICE_ERROR;
   }
@@ -717,7 +721,7 @@ CaiHongPilLoadOne (
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u init=%r ret0=%lx\n", PasId, Status, Results[0]));
   PilMark (PasId, "init done");
   if (EFI_ERROR (Status)) {
-    FreePool (Metadata);
+    FreePages (Metadata, MetaPages);
     FreePool (Mdt);
     return Status;
   }
@@ -753,7 +757,7 @@ CaiHongPilLoadOne (
     DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u mem=%r range=%lx+%lx\n", PasId, Status, MinAddr, MaxAddr - MinAddr));
     PilMark (PasId, "mem_setup done");
     if (EFI_ERROR (Status)) {
-      FreePool (Metadata);
+      FreePages (Metadata, MetaPages);
       FreePool (Mdt);
       return Status;
     }
@@ -784,7 +788,7 @@ CaiHongPilLoadOne (
       if (EFI_ERROR (Status) || (SegSize != Phdr.p_filesz)) {
         DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u segment %lu %s size=%lu want=%u %r\n",
                 PasId, (UINT64)Index, Path, (UINT64)SegSize, Phdr.p_filesz, Status));
-        FreePool (Metadata);
+        FreePages (Metadata, MetaPages);
         FreePool (Mdt);
         return EFI_LOAD_ERROR;
       }
@@ -805,7 +809,7 @@ CaiHongPilLoadOne (
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u auth_reset=%r\n", PasId, Status));
   PilMark (PasId, "auth_reset done");
 
-  FreePool (Metadata);
+  FreePages (Metadata, MetaPages);
   FreePool (Mdt);
   return Status;
 }
