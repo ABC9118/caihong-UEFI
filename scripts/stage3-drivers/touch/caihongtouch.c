@@ -376,6 +376,10 @@
  *     free-poll window (12 reads, ~12 ms) so a frame the fw delivers without
  *     a fresh INT can still land; counted as ng=<reads>/<hits> in the health
  *     line. 12 reads stays well below the ~36-idle-read fw crash threshold.
+ *   - v1.4.0.37 = OEM probe-default host commands (upstream issue #2 finding
+ *     4): EDGE_LIMIT {0x7A,40}, CHARGE {0x51}, WATER_POLLING {0x7F,0x07}
+ *     sent once after the firmware download. Upstream measured them accepted
+ *     but neutral; this build confirms it on our firmware.
  *   - v1.4.0.36 = quiet log. v1.4.0.35 (wndump off) cut the miss rate roughly
  *     in half (9 of 32 -> ~4 of 36), so the log IO is clearly part of it: the
  *     remaining per-IOCTL / per-push / per-candidate lines are now off too
@@ -1357,6 +1361,28 @@ static BOOLEAN NvtSendHostCommand(PTOUCH_DEV_EXT E, UCHAR cmd) {
     return NvtWriteAddr(E, NVT_HOST_CMD_ADDR, cmd);
 }
 
+/* v1.4.0.37: 2-byte host command {cmd, val} at EVENT_MAP_HOST_CMD + the
+ * fw-clear readback poll (same shape as the charge helper, but always
+ * compiled). Used for the OEM probe-default commands from upstream issue #2
+ * finding 4 that our driver never sent: EDGE_LIMIT {0x7A, 40}, CHARGE {0x51},
+ * WATER_POLLING {0x7F, 0x07}. */
+static BOOLEAN NvtHostCmd2(PTOUCH_DEV_EXT E, UCHAR cmd, UCHAR val) {
+    UCHAR buf[3];
+    ULONG i;
+    if (!NvtSetPage(E, NVT_HOST_CMD_ADDR)) return FALSE;
+    buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+    buf[1] = cmd;
+    buf[2] = val;
+    if (!NvtSpiWrite(E, buf, 3u)) return FALSE;
+    for (i = 0; i < 20u; i++) {
+        memset(buf, 0, sizeof(buf));
+        buf[0] = (UCHAR)(NVT_HOST_CMD_ADDR & 0x7Fu);
+        if (NvtSpiRead(E, buf, 2u) && buf[1] == 0x00u) return TRUE;
+        DelayMs(1);
+    }
+    return FALSE;
+}
+
 #if TOUCH_T1_NOISE
 /* Direct 2-byte host command {cmd, 0x00} at EVENT_MAP_HOST_CMD + the Lenovo
  * patch-9 completion check: the fw clears the command byte after consuming
@@ -2159,6 +2185,18 @@ static VOID TouchThread(PVOID Ctx) {
         LogAppendStr(E, " sclkDiv="); LogAppendHex(E, E->SclkDiv, 1);
         LogAppendStr(E, " pid=0x"); LogAppendHex(E, E->FwPid, 4);
         LogAppendStr(E, "\r\n");
+        /* v1.4.0.37: OEM probe-default commands (upstream issue #2, finding 4).
+         * Upstream measured them as accepted (readback 0x00) but neutral; sent
+         * once here so this build can confirm on the same firmware. */
+        {
+            BOOLEAN e1 = NvtHostCmd2(E, 0x7Au, 0x28u); /* EDGE_LIMIT 40 */
+            BOOLEAN e2 = NvtHostCmd2(E, 0x51u, 0x00u); /* CHARGE (DC) */
+            BOOLEAN e3 = NvtHostCmd2(E, 0x7Fu, 0x07u); /* WATER_POLLING */
+            LogAppendStr(E, "T1 oeminit edge="); LogAppendHex(E, e1 ? 1u : 0u, 1);
+            LogAppendStr(E, " chg="); LogAppendHex(E, e2 ? 1u : 0u, 1);
+            LogAppendStr(E, " water="); LogAppendHex(E, e3 ? 1u : 0u, 1);
+            LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+        }
 #if TOUCH_T1_NOISE
         /* boot-time AC form (Lenovo patch 9: 开机下发 0x53); ACDC callback
            maintains thereafter. enrich: 2-byte direct form {0x53,0x00} +
@@ -3298,7 +3336,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.36 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.37 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog oeminit densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
