@@ -70,21 +70,42 @@ CaiHongScmSipSysCall (
 {
   UINT64  Args[8];
   UINT32  Index;
+  UINT64  SessionId;
+  UINTN   Retry;
+  UINTN   Retries;
 
   if (Results == NULL) {
     return EFI_INVALID_PARAMETER;
   }
 
-  ZeroMem (Args, sizeof (Args));
-  Args[0] = SmcId;
-  Args[1] = ParamId;
-  for (Index = 0; Index < 6; Index++) {
-    if ((Parameters != NULL) && (Index < SCM_MAX_NUM_PARAMETERS)) {
-      Args[2 + Index] = Parameters[Index];
+  //
+  // Qualcomm SMC64 calls can return early with QCOM_SCM_INTERRUPTED (1).
+  // The call is then restarted with x0 = 1 and x6 = the returned session id.
+  //
+  SessionId = 0;
+  Retries   = 0;
+  for (Retry = 0; Retry < 200; Retry++) {
+    ZeroMem (Args, sizeof (Args));
+    Args[0] = (Retry == 0) ? SmcId : 1;
+    Args[1] = ParamId;
+    for (Index = 0; Index < 4; Index++) {
+      if (Parameters != NULL) {
+        Args[2 + Index] = Parameters[Index];
+      }
     }
-  }
 
-  CaiHongScmSmc (Args);
+    Args[6] = SessionId;
+
+    CaiHongScmSmc (Args);
+
+    if (Args[0] != 1) {
+      break;
+    }
+
+    SessionId = Args[6];
+    Retries++;
+    gBS->Stall (100);
+  }
 
   Results[0] = Args[1];
   Results[1] = Args[2];
@@ -93,7 +114,7 @@ CaiHongScmSipSysCall (
 
   DEBUG ((
     DEBUG_ERROR,
-    "CaiHongScm: sip id=0x%x param=0x%x arg=%lx,%lx,%lx ret=0x%lx res=%lx,%lx,%lx,%lx\n",
+    "CaiHongScm: sip id=0x%x param=0x%x arg=%lx,%lx,%lx ret=0x%lx res=%lx,%lx,%lx,%lx retries=%lu\n",
     SmcId,
     ParamId,
     (Parameters != NULL) ? Parameters[0] : 0,
@@ -103,7 +124,8 @@ CaiHongScmSipSysCall (
     Results[0],
     Results[1],
     Results[2],
-    Results[3]
+    Results[3],
+    (UINT64)Retries
     ));
 
   return (Args[0] == 0) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
