@@ -75,6 +75,21 @@ jobs:
           file mkfs.fat
           ls -l mkfs.fat
 
+      - name: Build wimlib-imagex (wimlib) static aarch64
+        run: |
+          set -eu
+          # 批3：Windows 安装流程的 WIM 解包工具（GPL-3.0，独立进程调用）。
+          # 上游只发源码与 Windows 二进制，这里用同一 NDK 静态交叉编译；
+          # 不启用 ntfs-3g/FUSE 支持（apply 到已挂载目录，不需要）。
+          curl -sSL -o "$RUNNER_TEMP/wimlib.tar.gz" https://wimlib.net/downloads/wimlib-1.14.4.tar.gz
+          tar xzf "$RUNNER_TEMP/wimlib.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/wimlib-1.14.4"
+          ./configure --host=aarch64-linux-android --without-fuse --without-ntfs-3g \
+            --disable-shared --enable-static
+          make -j"$(nproc)"
+          file wimlib-imagex
+          ls -l wimlib-imagex
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -82,4 +97,5 @@ jobs:
           path: |
             android-gptfdisk/sgdisk
             dosfstools/src/mkfs.fat
+            ${{ runner.temp }}/wimlib-1.14.4/wimlib-imagex
           if-no-files-found: error

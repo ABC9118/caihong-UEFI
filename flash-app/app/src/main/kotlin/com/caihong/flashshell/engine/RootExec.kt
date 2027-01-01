@@ -362,6 +362,246 @@ sealed class RootCommand(val argv: List<String>) {
     )
 
     /**
+     * 批2 补全：只读 userdata 单个 4096 块（F2FS 检查点），输出十六进制。
+     * App 侧解析检查点头部的 user/valid 计数，取真实已用量算安全下界。
+     */
+    data class ReadUserdataBlock(val blockIndex: Long) : RootCommand(
+        listOf(
+            "su", "-c",
+            "dd if=/dev/block/by-name/userdata bs=4096 skip=$blockIndex count=1 2>/dev/null | " +
+                "od -A n -t x1 | tr -d ' \\n'",
+        ),
+    ) {
+        init {
+            require(blockIndex >= 0) { "invalid block index" }
+        }
+    }
+
+    /** 批2 补全：解析 by-name 别名到真实块节点（如 /dev/block/sda58）。 */
+    data class ResolveByName(val alias: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "readlink -f /dev/block/by-name/$alias 2>/dev/null || readlink /dev/block/by-name/$alias",
+        ),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+        }
+    }
+
+    /** 批2 补全：用内置 sgdisk 读单盘 GPT（路径白名单守卫，输出供 GPT 解析器解析）。 */
+    data class SgdiskPrintTool(val sgdiskPath: String, val diskPath: String) : RootCommand(
+        listOf("su", "-c", "${shQuote(sgdiskPath)} --print ${shQuote(diskPath)}"),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+        }
+    }
+
+    /** 批2 补全：读取单个 GPT 条目详情（取唯一 GUID，GPT 改写时保留）。 */
+    data class SgdiskPartitionInfo(
+        val sgdiskPath: String,
+        val diskPath: String,
+        val partitionNumber: Int,
+    ) : RootCommand(
+        listOf("su", "-c", "${shQuote(sgdiskPath)} --info=$partitionNumber ${shQuote(diskPath)}"),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+            require(partitionNumber in 1..128) { "invalid partition number" }
+        }
+    }
+
+    /** 批2 护栏：只读系统属性（ro.boot.slot_suffix / flash.locked / vbmeta.device_state 等）。 */
+    data class Getprop(val name: String) : RootCommand(
+        listOf("su", "-c", "getprop $name"),
+    ) {
+        init {
+            require(name.matches(Regex("^[A-Za-z0-9_.-]{1,64}$"))) { "unsupported prop name: $name" }
+        }
+    }
+
+    /** 批2 护栏：列出 by-name 别名对应块设备的 holder（/sys/class/block/<dev>/holders）。 */
+    data class ReadBlockHolders(val alias: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "t=\$(readlink -f /dev/block/by-name/$alias 2>/dev/null || readlink /dev/block/by-name/$alias); " +
+                "b=\${t##*/}; " +
+                "[ -n \"\$b\" ] || exit 3; " +
+                "ls /sys/class/block/\$b/holders 2>/dev/null",
+        ),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+        }
+    }
+
+    /** 批2 护栏：只读 by-name 分区的 sha256（引导分区摘要核对）。 */
+    data class Sha256ByName(val alias: String) : RootCommand(
+        listOf("su", "-c", "sha256sum /dev/block/by-name/$alias 2>/dev/null"),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+        }
+    }
+
+    /**
+     * 批2 护栏：只读 OTA 快照目录。输出 `__NO_DIR__` = 目录不存在/不可读；
+     * 否则逐行列出 /metadata/ota 条目，最后一行 `__END__`。
+     */
+    object ReadOtaSnapshotDir : RootCommand(
+        listOf(
+            "su", "-c",
+            "if [ -d /metadata/ota ]; then ls -A /metadata/ota 2>/dev/null; echo __END__; " +
+                "else echo __NO_DIR__; fi",
+        ),
+    )
+
+    /**
+     * 批3 驱动投放：把应用私有目录生成的文件复制到应用内挂载卷（如 Windows NTFS）的
+     * 目标路径；仅允许写入 /data/local/tmp/caihong-mounts/ 之下，自动建父目录。
+     */
+    data class CopyToVolume(val srcPath: String, val destPath: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "mkdir -p ${shQuote(destPath.substringBeforeLast('/'))} && " +
+                "cp ${shQuote(srcPath)} ${shQuote(destPath)} && chmod 644 ${shQuote(destPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(srcPath)
+            requireCleanAbsolutePath(destPath)
+            require(destPath.startsWith("$VOLUME_MOUNT_ROOT/")) {
+                "volume writes are limited to $VOLUME_MOUNT_ROOT: $destPath"
+            }
+            require(srcPath != destPath) { "source and destination are identical" }
+        }
+    }
+
+    /**
+     * 批3：在未分配空间里创建新 GPT 分区（Windows NTFS / 恢复分区）。
+     * 只追加新条目，不动既有分区；主备双写由 sgdisk 保证。
+     */
+    data class CreateGptPartition(
+        val sgdiskPath: String,
+        val diskPath: String,
+        val partitionNumber: Int,
+        val firstLba: Long,
+        val lastLba: Long,
+        val typeCode: String = "0700",
+        val partitionName: String = "Windows",
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --new=$partitionNumber:$firstLba:$lastLba " +
+                "--typecode=$partitionNumber:$typeCode " +
+                "--change-name=$partitionNumber:${shQuote(partitionName)} ${shQuote(diskPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+            require(partitionNumber in 1..128) { "invalid partition number" }
+            require(firstLba > 0 && lastLba >= firstLba) { "invalid LBA range" }
+            require(typeCode.matches(Regex("^[0-9A-Fa-f]{4}$"))) { "invalid type code: $typeCode" }
+            require(partitionName.length in 1..36 &&
+                partitionName.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }) {
+                "invalid partition name: $partitionName"
+            }
+        }
+    }
+
+    /** 批3：mkntfs 快速格式化 by-name 分区为 NTFS（Windows 系统盘）。 */
+    data class FormatVolumeNtfs(
+        val mkntfsPath: String,
+        val alias: String,
+        val label: String = "Windows",
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(mkntfsPath)} -f -L $label /dev/block/by-name/$alias",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(mkntfsPath)
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(label.matches(Regex("^[A-Za-z0-9_-]{1,16}$"))) { "invalid volume label: $label" }
+        }
+    }
+
+    /** 批3：把用户存储里的 ISO 以只读 loop 挂载到应用内挂载根目录下。 */
+    data class MountIsoReadOnly(val isoPath: String, val mountDir: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "mkdir -p ${shQuote(mountDir)} && mount -o loop,ro ${shQuote(isoPath)} ${shQuote(mountDir)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(isoPath)
+            requireCleanAbsolutePath(mountDir)
+            require(mountDir.startsWith("$VOLUME_MOUNT_ROOT/")) {
+                "iso mounts are limited to $VOLUME_MOUNT_ROOT: $mountDir"
+            }
+        }
+    }
+
+    /** 批3：卸载并删除应用内挂载根目录下的挂载点。 */
+    data class UnmountAndCleanup(val mountDir: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "umount ${shQuote(mountDir)} 2>/dev/null || umount -l ${shQuote(mountDir)} 2>/dev/null; " +
+                "rmdir ${shQuote(mountDir)} 2>/dev/null; echo OK",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(mountDir)
+            require(mountDir.startsWith("$VOLUME_MOUNT_ROOT/")) {
+                "cleanup is limited to $VOLUME_MOUNT_ROOT: $mountDir"
+            }
+        }
+    }
+
+    /**
+     * 批3：把 Windows 分区以可写方式挂载到应用内挂载根（wimlib 应用目标与驱动投放）。
+     * ntfs3 内核模块优先，回落 ntfs；两路都不行则响亮失败。
+     */
+    data class MountVolumeWritable(
+        val alias: String,
+        val deviceName: String? = null,
+    ) : RootCommand(
+        listOf("su", "-c", mountWritableScript(alias, deviceName)),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(deviceName == null || DEVICE_NAME_RE.matches(deviceName)) {
+                "unsupported device name: $deviceName"
+            }
+        }
+    }
+
+    /** 批3：wimlib-imagex apply 把 install.wim 的第 N 个映像解包到已挂载的 Windows 目录。 */
+    data class ApplyWimImage(
+        val wimlibPath: String,
+        val wimPath: String,
+        val imageNumber: Int,
+        val targetDir: String,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(wimlibPath)} apply ${shQuote(wimPath)} $imageNumber ${shQuote(targetDir)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(wimlibPath)
+            requireCleanAbsolutePath(wimPath)
+            requireCleanAbsolutePath(targetDir)
+            require(imageNumber in 1..99) { "invalid WIM image number" }
+        }
+    }
+
+    /**
      * B2 缩容执行：调用内置 pad-f2fs-online-shrink 二进制（assets/tools 推送后授权）。
      * 参数 = <挂载点或文件> <目标块数> <期望块设备节点>；成功输出 JSON {"ok":true,...}。
      * 高风险写操作——调用方（ShrinkTransaction）负责前置校验与人闸确认。
@@ -388,9 +628,10 @@ sealed class RootCommand(val argv: List<String>) {
     }
 
     /**
-     * B2 GPT 改写：sgdisk 缩 userdata 分区条目到新尺寸（首尾扇区）。
-     * 参数 = <sgdisk 路径> <磁盘路径> <userdata 分区号> <新首扇区> <新尾扇区>。
-     * 高风险写操作——调用方负责 GPT 备份与人闸确认；主备双写由 sgdisk 保证。
+     * B2 GPT 改写：sgdisk 删后重建 userdata 条目到新尺寸（首扇区不动、尾扇区缩小），
+     * 并回写类型码、分区名与唯一 GUID（`--new` 会丢这三项，丢失后 by-name 映射与
+     * 引用 GUID 的配置在重启后失配）。主备双写由 sgdisk 保证。
+     * 高风险写操作——调用方负责 GPT 备份、动态解析与人闸确认。
      */
     data class ResizeGptPartition(
         val sgdiskPath: String,
@@ -398,12 +639,18 @@ sealed class RootCommand(val argv: List<String>) {
         val partitionNumber: Int,
         val newFirstLba: Long,
         val newLastLba: Long,
+        val typeCode: String,
+        val partitionName: String,
+        val uniqueGuid: String? = null,
     ) : RootCommand(
         listOf(
             "su", "-c",
             "${shQuote(sgdiskPath)} --delete=$partitionNumber ${shQuote(diskPath)} && " +
                 "${shQuote(sgdiskPath)} --new=$partitionNumber:$newFirstLba:$newLastLba " +
-                "--attributes=$partitionNumber:0 ${shQuote(diskPath)}",
+                "--typecode=$partitionNumber:$typeCode " +
+                "--change-name=$partitionNumber:${shQuote(partitionName)} " +
+                (uniqueGuid?.let { "--partition-guid=$partitionNumber:$it " } ?: "") +
+                shQuote(diskPath),
         ),
     ) {
         init {
@@ -411,6 +658,15 @@ sealed class RootCommand(val argv: List<String>) {
             require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
             require(partitionNumber in 1..128) { "invalid partition number" }
             require(newFirstLba > 0 && newLastLba >= newFirstLba) { "invalid LBA range" }
+            require(typeCode.matches(Regex("^[0-9A-Fa-f]{4}$"))) { "invalid type code: $typeCode" }
+            require(partitionName.length in 1..36 &&
+                partitionName.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }) {
+                "invalid partition name: $partitionName"
+            }
+            require(uniqueGuid == null ||
+                uniqueGuid.matches(Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"))) {
+                "invalid partition guid: $uniqueGuid"
+            }
         }
     }
 
@@ -514,6 +770,28 @@ private fun unmountVolumeScript(alias: String): String {
     return "d=${shQuote(mountPoint)}; " +
         "umount \"\$d\" 2>/dev/null || umount -l \"\$d\" 2>/dev/null; rc=\$?; " +
         "rmdir \"\$d\" 2>/dev/null; exit \$rc"
+}
+
+private fun mountWritableScript(alias: String, deviceName: String?): String {
+    val fs = "ntfs"
+    val byName = "/dev/block/by-name/$alias"
+    val mountPoint = volumeMountPoint(alias)
+    val fallback = deviceName
+        ?.takeIf { DEVICE_NAME_RE.matches(it) }
+        ?.let { "[ -b \"\$dev\" ] || dev=${shQuote("/dev/block/$it")}; " }
+        .orEmpty()
+    return "d=${shQuote(mountPoint)}; " +
+        "dev=${shQuote(byName)}; " +
+        fallback +
+        "[ -b \"\$dev\" ] || { echo \"no block node for $alias\"; exit 4; }; " +
+        "mkdir -p \"\$d\" || { echo \"cannot create mount point\"; exit 1; }; " +
+        "umount \"\$d\" 2>/dev/null; " +
+        "mount -t ntfs3 -o rw \$dev \"\$d\" 2>/dev/null || mount -t $fs -o rw \$dev \"\$d\" 2>/dev/null; rc=\$?; " +
+        "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; " +
+        "grep -q \" \$d \" /proc/mounts && { echo \"mounted read-only only\"; umount \"\$d\"; rmdir \"\$d\"; exit 5; }; " +
+        "echo \"writable ntfs mount failed (exit \$rc)\"; exit \$rc; fi; " +
+        "grep -q \" \$d \" /proc/mounts || { umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; " +
+        "echo \"mounted but not visible in /proc/mounts\"; exit 3; }; echo OK"
 }
 
 /**

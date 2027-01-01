@@ -63,6 +63,13 @@ object F2fsShrink {
     /** 检查点计数：user_block_count / valid_block_count（4096 块单位）。 */
     data class CheckpointCounts(val userBlockCount: Long, val validBlockCount: Long)
 
+    /** 检查点头部：version（可回绕 u64）+ 计数。 */
+    data class Checkpoint(
+        val version: Long,
+        val userBlockCount: Long,
+        val validBlockCount: Long,
+    )
+
     /** 卷信息：探测结论（device 为块设备路径或 dm 映射路径）。 */
     data class VolumeInfo(
         val device: String,
@@ -102,6 +109,26 @@ object F2fsShrink {
         if (sawMagic) throw ShrinkError.InvalidSuperblock()
         throw ShrinkError.MetadataLocked()
     }
+
+    /**
+     * 解析检查点头部前 24 字节：version / user_block_count / valid_block_count
+     * （u64 LE x3，xin1104 checkpoint_counts 同款）。字段自相矛盾 = null。
+     */
+    fun parseCheckpoint(raw: ByteArray): Checkpoint? {
+        if (raw.size < 24) return null
+        val version = readU64(raw, 0)
+        val user = readU64(raw, 8)
+        val valid = readU64(raw, 16)
+        if (user <= 0L || valid > user) return null
+        return Checkpoint(version, user, valid)
+    }
+
+    /** 检查点版本号回绕比较：candidate 比 current 新 = 有符号差 > 0（等价于无符号差落在 (0, 2^63)）。 */
+    fun isNewerCheckpoint(candidateVersion: Long, currentVersion: Long): Boolean =
+        candidateVersion - currentVersion > 0L
+
+    /** 由检查点计数推已用字节（valid_block_count × 4096）。 */
+    fun usedBytesOf(counts: CheckpointCounts): Long = counts.validBlockCount * BLOCK_SIZE
 
     /** 安全下界（字节，8MiB 向上取整）：max(24GiB, used + max(4GiB, used/10))。 */
     fun minimumAndroidBytes(usedBytes: Long): Long {

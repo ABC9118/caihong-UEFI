@@ -215,4 +215,60 @@ class RootCommandTest {
             RootCommand.ReadProcPartitions.argv,
         )
     }
+
+    @Test
+    fun batch3_commandsKeepTypeNameGuidAndRejectUnsafeInputs() {
+        val resize = RootCommand.ResizeGptPartition(
+            sgdiskPath = "/data/tools/sgdisk",
+            diskPath = "/dev/block/sda",
+            partitionNumber = 58,
+            newFirstLba = 16384,
+            newLastLba = 16_779_263,
+            typeCode = "0700",
+            partitionName = "userdata",
+            uniqueGuid = "1A2B3C4D-5E6F-7081-92A3-B4C5D6E7F809",
+        )
+        val cmd = resize.argv.last()
+        assertEquals(true, cmd.contains("--new=58:16384:16779263"))
+        assertEquals(true, cmd.contains("--typecode=58:0700"))
+        assertEquals(true, cmd.contains("--change-name=58:'userdata'"))
+        assertEquals(true, cmd.contains("--partition-guid=58:1A2B3C4D-5E6F-7081-92A3-B4C5D6E7F809"))
+        assertEquals(true, runCatching {
+            RootCommand.ResizeGptPartition("/data/tools/sgdisk", "/dev/block/sda", 58, 1, 2, "0700", "bad name")
+        }.isFailure)
+        assertEquals(true, runCatching {
+            RootCommand.ResizeGptPartition("/data/tools/sgdisk", "/dev/block/sda", 58, 1, 2, "0700", "x", "not-a-guid")
+        }.isFailure)
+    }
+
+    @Test
+    fun batch3_partitionFormatMountAndApplyCommands() {
+        val create = RootCommand.CreateGptPartition("/data/tools/sgdisk", "/dev/block/sda", 59, 20000, 30000, partitionName = "Windows")
+        assertEquals(true, create.argv.last().contains("--new=59:20000:30000"))
+        assertEquals(true, create.argv.last().contains("--change-name=59:'Windows'"))
+
+        val format = RootCommand.FormatVolumeNtfs("/data/tools/mkntfs", "windows")
+        assertEquals(listOf("su", "-c", "'/data/tools/mkntfs' -f -L Windows /dev/block/by-name/windows"), format.argv)
+        assertEquals(true, runCatching { RootCommand.FormatVolumeNtfs("/data/tools/mkntfs", "windows; reboot") }.isFailure)
+
+        val iso = RootCommand.MountIsoReadOnly("/storage/emulated/0/win.iso", "/data/local/tmp/caihong-mounts/iso")
+        assertEquals(true, iso.argv.last().contains("mount -o loop,ro"))
+        assertEquals(true, runCatching {
+            RootCommand.MountIsoReadOnly("/storage/emulated/0/win.iso", "/data/other/iso")
+        }.isFailure)
+        assertEquals(true, runCatching {
+            RootCommand.CopyToVolume("/data/app/a", "/data/other/a")
+        }.isFailure)
+
+        val apply = RootCommand.ApplyWimImage(
+            "/data/tools/wimlib-imagex",
+            "/data/local/tmp/caihong-mounts/iso/sources/install.wim",
+            1,
+            "/data/local/tmp/caihong-mounts/windows",
+        )
+        assertEquals(true, apply.argv.last().contains(" apply "))
+        assertEquals(true, runCatching {
+            RootCommand.ApplyWimImage("/data/tools/wimlib-imagex", "/wim", 0, "/data/local/tmp/caihong-mounts/windows")
+        }.isFailure)
+    }
 }
