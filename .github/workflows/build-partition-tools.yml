@@ -71,7 +71,7 @@ jobs:
           # mkfs.fat 源（据 src/Makefile.am mkfs_fat_SOURCES）；iconv 由 bionic libc 提供
           # NDK r27c：version.h 由 configure 生成（这里直接写最小版）；bionic 已有 vasprintf 与 major/minor 宏
           printf '#define VERSION "4.2"\n#define PACKAGE_STRING "dosfstools 4.2"\n' > version.h
-          "$CC" -O2 -D_FILE_OFFSET_BITS=64 -DHAVE_VASPRINTF -include sys/sysmacros.h -include endian.h -I. -Iblkdev -o mkfs.fat \
+          "$CC" -O2 -D_FILE_OFFSET_BITS=64 -DHAVE_VASPRINTF -DHAVE_ENDIAN_H -include sys/sysmacros.h -include endian.h -I. -Iblkdev -o mkfs.fat \
             mkfs.fat.c common.c charconv.c device_info.c \
             blkdev/blkdev.c blkdev/linux_version.c
           file mkfs.fat
