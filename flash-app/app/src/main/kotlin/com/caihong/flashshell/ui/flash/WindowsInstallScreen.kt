@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +55,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -618,16 +617,12 @@ private fun SizeControl(
     }
     Column {
         Hint(label)
-        Slider(
+        GlasmioSlider(
             value = valueGiB.toFloat().coerceIn(minGiB.toFloat(), safeMax.toFloat()),
             onValueChange = { raw -> onChangeGiB(snapGiB(raw.toDouble(), minGiB, safeMax, stepGiB)) },
             valueRange = minGiB.toFloat()..safeMax.toFloat(),
             enabled = safeMax > minGiB + 0.001,
-            colors = SliderDefaults.colors(
-                thumbColor = colors.content,
-                activeTrackColor = colors.content.copy(alpha = 0.75f),
-                inactiveTrackColor = colors.content.copy(alpha = 0.18f),
-            ),
+            modifier = Modifier.fillMaxWidth(),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(

@@ -41,10 +41,12 @@ import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioCardTitle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioSlider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToLong
 
 private val AndroidTone = Color(0xFF5E7C8A)
 private val FreeTone = Color(0xFFB0764C)
@@ -172,24 +174,27 @@ fun ShrinkScreen(onBack: () -> Unit) {
             GlasmioCard {
                 GlasmioCardTitle(title = stringResource(R.string.shrink_target_title))
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        GlasmioButton(
-                            onClick = { if (targetGib > minGib) targetGib = (targetGib - 4).coerceAtLeast(minGib) },
-                            enabled = !running && ok != null && targetGib > minGib,
-                        ) { Text("-4") }
-                        Text(
-                            text = "$targetGib GiB",
-                            style = GlasmioTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        GlasmioButton(
-                            onClick = { if (targetGib < totalGib) targetGib = (targetGib + 4).coerceAtMost(totalGib) },
-                            enabled = !running && ok != null && targetGib < totalGib,
-                        ) { Text("+4") }
-                    }
+                    Text(
+                        text = "$targetGib GiB",
+                        style = GlasmioTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    GlasmioSlider(
+                        value = targetGib.toFloat().coerceIn(minGib.toFloat(), maxOf(minGib, totalGib).toFloat()),
+                        onValueChange = { raw ->
+                            targetGib = raw.toDouble().roundToLong().coerceIn(minGib, maxOf(minGib, totalGib))
+                        },
+                        valueRange = minGib.toFloat()..maxOf(minGib, totalGib).toFloat(),
+                        enabled = !running && ok != null && totalGib > minGib,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "$minGib GiB（最小保留） — $totalGib GiB（当前）",
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = LocalGlassColors.current.secondaryContent,
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = stringResource(R.string.shrink_target_hint),

@@ -111,17 +111,14 @@ fun AppFilePickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
-            Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 40.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
+                    .fillMaxWidth(0.56f)
+                    .fillMaxHeight(0.58f)
                     .clip(RoundedCornerShape(28.dp))
                     .background(colors.elevatedBackground)
-                    .padding(20.dp),
+                    .padding(22.dp),
             ) {
             Text(
                 text = title,
