@@ -52,7 +52,8 @@ findstr /c:"T0 pins cfg48" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_pin
 findstr /c:"T0 raw:" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T0_raw || echo SYS_MISSING_T0_raw
 findstr /c:"bb t1: map48-51" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t1 || echo SYS_MISSING_bb_t1
 findstr /c:"bb t10: rst pulse done" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_bb_t10 || echo SYS_MISSING_bb_t10
-findstr /c:"T1 build v1.4.0.31 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG_31 || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG_31
+findstr /c:"T1 build v1.4.0.32 live-package enabled" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_T1_LIVE_PACKAGE_TAG_32 || echo SYS_MISSING_T1_LIVE_PACKAGE_TAG_32
+findstr /c:"nbarm" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_NBARM_32 || echo SYS_MISSING_NBARM_32
 findstr /c:"intconfirm" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_INTCONFIRM_30 || echo SYS_MISSING_INTCONFIRM_30
 findstr /c:"intresync" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_INTRESYNC_31 || echo SYS_MISSING_INTRESYNC_31
 findstr /c:"T1 wndump arm" out\caihongtouch.sys >nul 2>&1 && echo SYS_HAS_WNDUMP_29 || echo SYS_MISSING_WNDUMP_29
