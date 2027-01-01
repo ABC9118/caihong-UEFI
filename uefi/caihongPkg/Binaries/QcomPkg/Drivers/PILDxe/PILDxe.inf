@@ -12,5 +12,11 @@
 [Binaries]
   PE32|PILDxe.efi
 
+[Packages]
+  caihongPkg/caihong.dec
+
+[Protocols]
+  gCaiHongPilDependencyProtocolGuid
+
 [Depex]
-  TRUE
+  gCaiHongPilDependencyProtocolGuid

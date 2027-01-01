@@ -40,9 +40,7 @@ APRIORI DXE {
   INF MdeModulePkg/Bus/Scsi/ScsiBusDxe/ScsiBusDxe.inf
   INF MdeModulePkg/Bus/Scsi/ScsiDiskDxe/ScsiDiskDxe.inf
 
-  # USB A-route：先发布原厂 PIL 代理服务，再由原厂 PILDxe 接收
-  # FULL_ADSP 请求；触发驱动在 BDS 应用级入口调用，不参与早期派发。
-  INF caihongPkg/Binaries/QcomPkg/Drivers/PILProxyDxe/PILProxyDxe.inf
-  INF caihongPkg/Binaries/QcomPkg/Drivers/PILDxe/PILDxe.inf
-  INF caihongPkg/Drivers/CaiHongAdspPilDxe/CaiHongAdspPilDxe.inf
+  # USB A-route：不参与 APRIORI 早期派发。原厂 PILDxe 保留其
+  # AE37B942-457F-4C91-A196-D9669FD347A3 DEPEX；缺该协议时保持未加载，
+  # 不得把厂家二进制改成 TRUE 后强行执行。
 }
