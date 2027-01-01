@@ -59,7 +59,7 @@ jobs:
           for f in $C_SRC; do
             "$CC" -O2 -D_FILE_OFFSET_BITS=64 -DHAVE_STPCPY -I. -Ipopt -Iuuid -c "$f" -o "obj/$(basename "$f" .c).o"
           done
-          "$CXX" obj/*.o -o sgdisk
+          "$CXX" obj/*.o -static-libstdc++ -o sgdisk
           file sgdisk
           ls -l sgdisk
 
