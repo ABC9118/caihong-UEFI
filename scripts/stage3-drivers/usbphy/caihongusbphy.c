@@ -67,12 +67,16 @@ NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOf
 // USB holds the DWC3 core + QSCRATCH. All are NS_DEVICE regions on this SoC.
 //
 #define UPHY_GCC      0x00100000ULL   // Global Clock Controller
-#define UPHY_TCSR     0x01F00000ULL   // CLK_TCSR registers
+#define UPHY_TCSR     0x01FC0000ULL   // CLK_TCSR registers (SM8650 mainline DT tcsr@1fc0000)
 #define UPHY_PERIPHSS 0x08800000ULL   // PERIPH_SS (eUSB2 @ +0xE3000, QMP @ +0xE8000)
 #define UPHY_USB      0x0A600000ULL   // DWC3 core + QSCRATCH (@ +0xF8800)
 #define UPHY_EUSB2_OFF 0x000E3000u    // eUSB2 HS PHY within PERIPH_SS
 #define UPHY_QMP_OFF   0x000E8000u    // QMP USB3/DP SS PHY within PERIPH_SS
 #define UPHY_QSCR_OFF  0x000F8800u    // QSCRATCH within USB (HS_PHY_CTRL @ +0x10, SS @ +0x30)
+// SM8650 (pineapple) TCSR USB clkref registers, from tcsrcc-pineapple.c:
+//   USB3 clkref enable_reg = 0xb1108, USB2 clkref enable_reg = 0xb1118.
+#define UPHY_TCSR_USB3_CLKREF 0x000B1108u  // physical 0x01FCB1108
+#define UPHY_TCSR_USB2_CLKREF 0x000B1118u  // physical 0x01FCB1118
 
 // iter9: iter8 proved the AddDevice guard lets DriverEntry return SUCCESS
 // without a 0x7E, so turn the evidence gates back on together: ESP-native
@@ -353,12 +357,12 @@ static VOID PhyProbeRead(VOID) {
   PHYLOG("GDSC usb30_prim=%08X (bit31=%u) usb3_phy=%08X\n",
          gdsc30, (gdsc30 >> 31) & 1u, gdsc3);
 
-  LogLine("rd TCSR+0x1108 (clkref_en)");
-  tcsr08 = RD(g_Tcsr, 0x1108);
-  LogHex("TCSR clkref @0x1108", tcsr08);
-  LogLine("rd TCSR+0x1118 (clkref_en)");
-  tcsr18 = RD(g_Tcsr, 0x1118);
-  LogHex("TCSR clkref @0x1118", tcsr18);
+  LogLine("rd TCSR+0xB1108 (usb3 clkref_en)");
+  tcsr08 = RD(g_Tcsr, UPHY_TCSR_USB3_CLKREF);
+  LogHex("TCSR usb3 clkref @0xB1108", tcsr08);
+  LogLine("rd TCSR+0xB1118 (usb2 clkref_en)");
+  tcsr18 = RD(g_Tcsr, UPHY_TCSR_USB2_CLKREF);
+  LogHex("TCSR usb2 clkref @0xB1118", tcsr18);
 
   LogLine("rd GCC+0x39060 (phy_aux)");
   aux    = RD(g_Gcc, 0x39060);
@@ -418,10 +422,10 @@ static VOID PhyWriteSeq(VOID) {
   WR(g_Gcc, 0x39004, gdsc30 & ~1u);
   LogLine("w GCC+0x50018 usb3_phy gdsc on");
   WR(g_Gcc, 0x50018, RD(g_Gcc, 0x50018) & ~1u);
-  LogLine("w TCSR+0x1118 clkref_en=1");
-  WR(g_Tcsr, 0x1118, 1u);
-  LogLine("w TCSR+0x1108 clkref_en=1");
-  WR(g_Tcsr, 0x1108, 1u);
+  LogLine("w TCSR+0xB1118 usb2 clkref_en=1");
+  WR(g_Tcsr, UPHY_TCSR_USB2_CLKREF, 1u);
+  LogLine("w TCSR+0xB1108 usb3 clkref_en=1");
+  WR(g_Tcsr, UPHY_TCSR_USB3_CLKREF, 1u);
   LogLine("w GCC+0x39064 phy_com_aux |1");
   WR(g_Gcc, 0x39064, RD(g_Gcc, 0x39064) | 1u);
   LogLine("w GCC+0x39060 phy_aux |1");
