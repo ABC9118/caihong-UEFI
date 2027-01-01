@@ -67,16 +67,20 @@ NTKERNELAPI PVOID MmMapIoSpace(PHYSICAL_ADDRESS PhysicalAddress, SIZE_T NumberOf
 // USB holds the DWC3 core + QSCRATCH. All are NS_DEVICE regions on this SoC.
 //
 #define UPHY_GCC      0x00100000ULL   // Global Clock Controller
-#define UPHY_TCSR     0x01FC0000ULL   // CLK_TCSR registers (SM8650 mainline DT tcsr@1fc0000)
+#define UPHY_TCSR     0x01F40000ULL   // CLK_TCSR registers (device live DT clock-controller@1f40000, qcom,pineapple-tcsrcc)
 #define UPHY_PERIPHSS 0x08800000ULL   // PERIPH_SS (eUSB2 @ +0xE3000, QMP @ +0xE8000)
 #define UPHY_USB      0x0A600000ULL   // DWC3 core + QSCRATCH (@ +0xF8800)
 #define UPHY_EUSB2_OFF 0x000E3000u    // eUSB2 HS PHY within PERIPH_SS
 #define UPHY_QMP_OFF   0x000E8000u    // QMP USB3/DP SS PHY within PERIPH_SS
 #define UPHY_QSCR_OFF  0x000F8800u    // QSCRATCH within USB (HS_PHY_CTRL @ +0x10, SS @ +0x30)
-// SM8650 (pineapple) TCSR USB clkref registers, from tcsrcc-pineapple.c:
-//   USB3 clkref enable_reg = 0xb1108, USB2 clkref enable_reg = 0xb1118.
-#define UPHY_TCSR_USB3_CLKREF 0x000B1108u  // physical 0x01FCB1108
-#define UPHY_TCSR_USB2_CLKREF 0x000B1118u  // physical 0x01FCB1118
+// SM8650 (pineapple) TCSR USB clkref registers. Base = device live DT
+// clock-controller@1f40000 (qcom,pineapple-tcsrcc) = 0x01F40000; offsets from
+// oneplus tcsrcc-pineapple.c (USB3 enable_reg 0xb1108, USB2 0xb1118):
+//   USB3 clkref = 0x01F40000 + 0xB1108 = 0x01FF1108
+//   USB2 clkref = 0x01F40000 + 0xB1118 = 0x01FF1118
+// (matches lenovo HANDOFF.md: "SM8650's 0x01FF1108/118").
+#define UPHY_TCSR_USB3_CLKREF 0x000B1108u  // physical 0x01FF1108
+#define UPHY_TCSR_USB2_CLKREF 0x000B1118u  // physical 0x01FF1118
 
 // iter9: iter8 proved the AddDevice guard lets DriverEntry return SUCCESS
 // without a 0x7E, so turn the evidence gates back on together: ESP-native
