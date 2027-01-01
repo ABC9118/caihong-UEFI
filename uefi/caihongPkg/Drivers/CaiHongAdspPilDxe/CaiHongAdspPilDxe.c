@@ -21,6 +21,7 @@
 #include <Library/UefiDriverEntryPoint.h>
 #include <Pi/PiFirmwareFile.h>
 #include <Guid/EventGroup.h>
+#include <Protocol/EFIScm.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/PartitionInfo.h>
 #include <Protocol/SimpleFileSystem.h>
@@ -458,6 +459,359 @@ Cleanup:
   }
 }
 
+//
+// Own PIL loader (route 1): read the split ELF from the active modem slot,
+// build the hash metadata the same way the stock PIL path does and drive the
+// three TZ SIP calls directly. This replaces the vendor PILDxe contract whose
+// segment stage could not be observed.
+//
+#define CAIHONG_MDT_TYPE_MASK      (7U << 24)
+#define CAIHONG_MDT_TYPE_HASH      (2U << 24)
+#define CAIHONG_MDT_RELOCATABLE    BIT27
+
+#define CAIHONG_SCM_PIL_INIT       0x42000201U
+#define CAIHONG_SCM_PIL_MEM_SETUP  0x42000202U
+#define CAIHONG_SCM_PIL_AUTH_RESET 0x42000205U
+
+typedef struct {
+  UINT8   e_ident[16];
+  UINT16  e_type;
+  UINT16  e_machine;
+  UINT32  e_version;
+  UINT32  e_entry;
+  UINT32  e_phoff;
+  UINT32  e_shoff;
+  UINT32  e_flags;
+  UINT16  e_ehsize;
+  UINT16  e_phentsize;
+  UINT16  e_phnum;
+  UINT16  e_shentsize;
+  UINT16  e_shnum;
+  UINT16  e_shstrndx;
+} CAIHONG_ELF32_EHDR;
+
+typedef struct {
+  UINT32  p_type;
+  UINT32  p_offset;
+  UINT32  p_vaddr;
+  UINT32  p_paddr;
+  UINT32  p_filesz;
+  UINT32  p_memsz;
+  UINT32  p_flags;
+  UINT32  p_align;
+} CAIHONG_ELF32_PHDR;
+
+STATIC
+EFI_STATUS
+CaiHongPilReadFile (
+  IN EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs,
+  IN CONST CHAR16                     *Path,
+  OUT VOID                            **Buffer,
+  OUT UINTN                           *Length
+  )
+{
+  EFI_FILE_PROTOCOL  *Root;
+  EFI_FILE_PROTOCOL  *File;
+  EFI_STATUS         Status;
+  UINTN              Capacity;
+  UINTN              Total;
+  UINT8              *Data;
+  UINT8              *New;
+
+  *Buffer = NULL;
+  *Length = 0;
+  Status  = Fs->OpenVolume (Fs, &Root);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Root->Open (Root, &File, (CHAR16 *)Path, EFI_FILE_MODE_READ, 0);
+  if (EFI_ERROR (Status)) {
+    Root->Close (Root);
+    return Status;
+  }
+
+  Capacity = 64 * 1024;
+  Total    = 0;
+  Data     = AllocatePool (Capacity);
+  if (Data == NULL) {
+    File->Close (File);
+    Root->Close (Root);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  for (;;) {
+    UINTN  Want;
+
+    if (Total == Capacity) {
+      New = AllocatePool (Capacity * 2);
+      if (New == NULL) {
+        Status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+
+      CopyMem (New, Data, Total);
+      FreePool (Data);
+      Data     = New;
+      Capacity = Capacity * 2;
+    }
+
+    Want   = Capacity - Total;
+    Status = File->Read (File, &Want, Data + Total);
+    if (EFI_ERROR (Status)) {
+      break;
+    }
+
+    Total += Want;
+    if (Want == 0) {
+      break;
+    }
+  }
+
+  File->Close (File);
+  Root->Close (Root);
+
+  if (EFI_ERROR (Status)) {
+    FreePool (Data);
+    return Status;
+  }
+
+  *Buffer = Data;
+  *Length = Total;
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+CaiHongPilLoadOne (
+  IN EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs,
+  IN CONST CHAR16                     *BasePath,
+  IN UINT32                           PasId
+  )
+{
+  EFI_STATUS          Status;
+  CHAR16              Path[128];
+  VOID                *Mdt;
+  UINTN               MdtSize;
+  CAIHONG_ELF32_EHDR  Ehdr;
+  CAIHONG_ELF32_PHDR  Phdr;
+  CAIHONG_ELF32_PHDR  HashPhdr;
+  UINTN               Index;
+  UINTN               HashIndex;
+  UINT64              EhdrSize;
+  UINT64              HashSize;
+  VOID                *Metadata;
+  UINT64              MinAddr;
+  UINT64              MaxAddr;
+  BOOLEAN             Relocate;
+  QCOM_SCM_PROTOCOL   *Scm;
+  UINT64              Params[4];
+  UINT64              Results[4];
+
+  Mdt = NULL;
+  StrCpy (Path, BasePath);
+  StrCat (Path, L".mdt");
+  Status = CaiHongPilReadFile (Fs, Path, &Mdt, &MdtSize);
+  DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u read %s size=%lu %r\n", PasId, Path, (UINT64)MdtSize, Status));
+  if (EFI_ERROR (Status) || (MdtSize < sizeof (CAIHONG_ELF32_EHDR))) {
+    return EFI_LOAD_ERROR;
+  }
+
+  CopyMem (&Ehdr, Mdt, sizeof (Ehdr));
+  if ((Ehdr.e_ident[0] != 0x7F) || (Ehdr.e_ident[1] != 'E') ||
+      (Ehdr.e_ident[2] != 'L') || (Ehdr.e_ident[3] != 'F') ||
+      (Ehdr.e_phentsize != sizeof (CAIHONG_ELF32_PHDR))) {
+    DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u bad ELF header\n", PasId));
+    FreePool (Mdt);
+    return EFI_LOAD_ERROR;
+  }
+
+  HashIndex = 0;
+  ZeroMem (&HashPhdr, sizeof (HashPhdr));
+  for (Index = 1; Index < Ehdr.e_phnum; Index++) {
+    CopyMem (&Phdr, (UINT8 *)Mdt + Ehdr.e_phoff + Index * sizeof (Phdr), sizeof (Phdr));
+    if ((Phdr.p_flags & CAIHONG_MDT_TYPE_MASK) == CAIHONG_MDT_TYPE_HASH) {
+      HashIndex = Index;
+      CopyMem (&HashPhdr, &Phdr, sizeof (HashPhdr));
+      break;
+    }
+  }
+
+  if (HashIndex == 0) {
+    DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u no hash segment\n", PasId));
+    FreePool (Mdt);
+    return EFI_LOAD_ERROR;
+  }
+
+  CopyMem (&Phdr, (UINT8 *)Mdt + Ehdr.e_phoff, sizeof (Phdr));
+  EhdrSize = Phdr.p_filesz;
+  HashSize = HashPhdr.p_filesz;
+  DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u ehdr=%lu hash=%lu (segment %lu)\n", PasId, EhdrSize, HashSize, (UINT64)HashIndex));
+
+  Metadata = AllocatePool ((UINTN)(EhdrSize + HashSize));
+  if (Metadata == NULL) {
+    FreePool (Mdt);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  CopyMem (Metadata, Mdt, (UINTN)EhdrSize);
+  if ((EhdrSize + HashSize) == MdtSize) {
+    CopyMem ((UINT8 *)Metadata + EhdrSize, (UINT8 *)Mdt + EhdrSize, (UINTN)HashSize);
+  } else if ((UINT64)HashPhdr.p_offset + HashSize <= MdtSize) {
+    CopyMem ((UINT8 *)Metadata + EhdrSize, (UINT8 *)Mdt + HashPhdr.p_offset, (UINTN)HashSize);
+  } else {
+    VOID   *SegBuf;
+    UINTN  SegSize;
+    CHAR16 Name[4];
+
+    StrCpy (Path, BasePath);
+    Name[0] = L'b';
+    Name[1] = (CHAR16)(L'0' + HashIndex / 10);
+    Name[2] = (CHAR16)(L'0' + HashIndex % 10);
+    Name[3] = 0;
+    StrCat (Path, Name);
+    SegBuf = NULL;
+    Status = CaiHongPilReadFile (Fs, Path, &SegBuf, &SegSize);
+    if (EFI_ERROR (Status) || (SegSize < HashSize)) {
+      DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u hash segment read %s %r\n", PasId, Path, Status));
+      FreePool (Metadata);
+      FreePool (Mdt);
+      return EFI_LOAD_ERROR;
+    }
+
+    CopyMem ((UINT8 *)Metadata + EhdrSize, SegBuf, (UINTN)HashSize);
+    FreePool (SegBuf);
+  }
+
+  Status = gBS->LocateProtocol (&gQcomScmProtocolGuid, NULL, (VOID **)&Scm);
+  if (EFI_ERROR (Status) || (Scm == NULL)) {
+    DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u no SCM protocol %r\n", PasId, Status));
+    FreePool (Metadata);
+    FreePool (Mdt);
+    return EFI_DEVICE_ERROR;
+  }
+
+  ZeroMem (Params, sizeof (Params));
+  Params[0] = PasId;
+  Params[1] = (UINT64)(UINTN)Metadata;
+  Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_INIT, 0x82, Params, Results);
+  DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u init=%r ret0=%lx\n", PasId, Status, Results[0]));
+  if (EFI_ERROR (Status)) {
+    FreePool (Metadata);
+    FreePool (Mdt);
+    return Status;
+  }
+
+  MinAddr  = ~(UINT64)0;
+  MaxAddr  = 0;
+  Relocate = FALSE;
+  for (Index = 1; Index < Ehdr.e_phnum; Index++) {
+    CopyMem (&Phdr, (UINT8 *)Mdt + Ehdr.e_phoff + Index * sizeof (Phdr), sizeof (Phdr));
+    if ((Phdr.p_type != 1) || ((Phdr.p_flags & CAIHONG_MDT_TYPE_MASK) == CAIHONG_MDT_TYPE_HASH) || (Phdr.p_memsz == 0)) {
+      continue;
+    }
+
+    if ((Phdr.p_flags & CAIHONG_MDT_RELOCATABLE) != 0) {
+      Relocate = TRUE;
+    }
+
+    if (Phdr.p_paddr < MinAddr) {
+      MinAddr = Phdr.p_paddr;
+    }
+
+    if ((UINT64)Phdr.p_paddr + Phdr.p_memsz > MaxAddr) {
+      MaxAddr = ALIGN_VALUE ((UINT64)Phdr.p_paddr + Phdr.p_memsz, 0x1000);
+    }
+  }
+
+  if (Relocate) {
+    ZeroMem (Params, sizeof (Params));
+    Params[0] = PasId;
+    Params[1] = MinAddr;
+    Params[2] = MaxAddr - MinAddr;
+    Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_MEM_SETUP, 0x3, Params, Results);
+    DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u mem=%r range=%lx+%lx\n", PasId, Status, MinAddr, MaxAddr - MinAddr));
+    if (EFI_ERROR (Status)) {
+      FreePool (Metadata);
+      FreePool (Mdt);
+      return Status;
+    }
+  }
+
+  for (Index = 1; Index < Ehdr.e_phnum; Index++) {
+    UINT8  *Dest;
+
+    CopyMem (&Phdr, (UINT8 *)Mdt + Ehdr.e_phoff + Index * sizeof (Phdr), sizeof (Phdr));
+    if ((Phdr.p_type != 1) || ((Phdr.p_flags & CAIHONG_MDT_TYPE_MASK) == CAIHONG_MDT_TYPE_HASH) || (Phdr.p_memsz == 0)) {
+      continue;
+    }
+
+    Dest = (UINT8 *)(UINTN)Phdr.p_paddr;
+    if (Phdr.p_filesz != 0) {
+      VOID    *SegBuf;
+      UINTN   SegSize;
+      CHAR16  Name[4];
+
+      StrCpy (Path, BasePath);
+      Name[0] = L'b';
+      Name[1] = (CHAR16)(L'0' + Index / 10);
+      Name[2] = (CHAR16)(L'0' + Index % 10);
+      Name[3] = 0;
+      StrCat (Path, Name);
+      SegBuf = NULL;
+      Status = CaiHongPilReadFile (Fs, Path, &SegBuf, &SegSize);
+      if (EFI_ERROR (Status) || (SegSize != Phdr.p_filesz)) {
+        DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u segment %lu %s size=%lu want=%u %r\n",
+                PasId, (UINT64)Index, Path, (UINT64)SegSize, Phdr.p_filesz, Status));
+        FreePool (Metadata);
+        FreePool (Mdt);
+        return EFI_LOAD_ERROR;
+      }
+
+      CopyMem (Dest, SegBuf, Phdr.p_filesz);
+      FreePool (SegBuf);
+    }
+
+    if (Phdr.p_memsz > Phdr.p_filesz) {
+      ZeroMem (Dest + Phdr.p_filesz, Phdr.p_memsz - Phdr.p_filesz);
+    }
+  }
+
+  ZeroMem (Params, sizeof (Params));
+  Params[0] = PasId;
+  Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_AUTH_RESET, 0x1, Params, Results);
+  DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u auth_reset=%r\n", PasId, Status));
+
+  FreePool (Metadata);
+  FreePool (Mdt);
+  return Status;
+}
+
+STATIC
+EFI_STATUS
+CaiHongPilLoadAll (
+  IN EFI_HANDLE  ModemHandle
+  )
+{
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs;
+  EFI_STATUS                       Status;
+
+  Status = gBS->HandleProtocol (ModemHandle, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = CaiHongPilLoadOne (Fs, L"\\image\\adsp_dtb", 36);
+  DEBUG ((DEBUG_ERROR, "CaiHongPil: adsp_dtb done %r\n", Status));
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = CaiHongPilLoadOne (Fs, L"\\image\\adsp", 1);
+  DEBUG ((DEBUG_ERROR, "CaiHongPil: adsp done %r\n", Status));
+  return Status;
+}
+
 EFI_STATUS
 EFIAPI
 CaiHongAdspPilStart (
@@ -466,6 +820,7 @@ CaiHongAdspPilStart (
 {
   EFI_HANDLE      ModemHandle;
   CONST CHAR16    *SlotName;
+  EFI_STATUS      Status;
 
   if (mDone) {
     return EFI_SUCCESS;
@@ -484,22 +839,26 @@ CaiHongAdspPilStart (
   }
 
   mDone = TRUE;
-  StartVendorPilImage (&mPilProxyFileGuid, "PILProxyDxe");
-  StartVendorPilImage (&mPilFileGuid, "PILDxe");
-  {
-    EFI_GUID    ProxyGuid = { 0x36FE27E1, 0x33E9, 0x45AD, { 0x98, 0xDA, 0xC8, 0x84, 0x38, 0xCA, 0x88, 0x16 } };
-    EFI_GUID    ChipGuid  = { 0xB0760469, 0x970C, 0x487A, { 0xA4, 0xB5, 0x28, 0xDB, 0x7B, 0x45, 0xCE, 0xF1 } };
-    VOID        *Ifc;
-    EFI_STATUS  St;
+  Status = CaiHongPilLoadAll (ModemHandle);
+  DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: own PIL loader=%r\n", Status));
+  if (EFI_ERROR (Status)) {
+    StartVendorPilImage (&mPilProxyFileGuid, "PILProxyDxe");
+    StartVendorPilImage (&mPilFileGuid, "PILDxe");
+    {
+      EFI_GUID    ProxyGuid = { 0x36FE27E1, 0x33E9, 0x45AD, { 0x98, 0xDA, 0xC8, 0x84, 0x38, 0xCA, 0x88, 0x16 } };
+      EFI_GUID    ChipGuid  = { 0xB0760469, 0x970C, 0x487A, { 0xA4, 0xB5, 0x28, 0xDB, 0x7B, 0x45, 0xCE, 0xF1 } };
+      VOID        *Ifc;
+      EFI_STATUS  St;
 
-    Ifc = NULL;
-    St  = gBS->LocateProtocol (&ProxyGuid, NULL, &Ifc);
-    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: locate PIL proxy protocol=%r ifc=%p\n", St, Ifc));
-    Ifc = NULL;
-    St  = gBS->LocateProtocol (&ChipGuid, NULL, &Ifc);
-    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: locate chipinfo protocol=%r ifc=%p\n", St, Ifc));
+      Ifc = NULL;
+      St  = gBS->LocateProtocol (&ProxyGuid, NULL, &Ifc);
+      DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: locate PIL proxy protocol=%r ifc=%p\n", St, Ifc));
+      Ifc = NULL;
+      St  = gBS->LocateProtocol (&ChipGuid, NULL, &Ifc);
+      DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: locate chipinfo protocol=%r ifc=%p\n", St, Ifc));
+    }
+    StartAdsp (ModemHandle, SlotName);
   }
-  StartAdsp (ModemHandle, SlotName);
   DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: BDS application-level start end\n"));
   return EFI_SUCCESS;
 }

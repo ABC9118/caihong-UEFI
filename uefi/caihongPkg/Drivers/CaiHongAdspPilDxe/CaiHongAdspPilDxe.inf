@@ -18,6 +18,7 @@
 [Packages]
   MdePkg/MdePkg.dec
   caihongPkg/caihong.dec
+  Silicon/Qualcomm/QcomPkg/QcomPkg.dec
 
 [LibraryClasses]
   BaseLib
@@ -32,6 +33,7 @@
   gEfiFirmwareVolume2ProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
+  gQcomScmProtocolGuid
 
 [Guids]
   gEfiEventReadyToBootGuid
