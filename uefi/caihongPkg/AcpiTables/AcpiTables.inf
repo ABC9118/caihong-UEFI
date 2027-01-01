@@ -36,6 +36,10 @@
   #   SSDT_gpu  ：GPU0 (ACPI\QCOM0750) → tb710gpu/Adreno750.sys
   ASL|SSDT_input.aml
   ASL|SSDT_gpu.aml
+  # SSDT_usb (batch #157 draft promoted 2027-01-01 after Stage 5 host-role live
+  # verification): USB0 PNP0D10 + Memory 0x0A600000/0x100000 + GSIV 165, so the
+  # inbox Windows USBXHCI driver can bind the DWC3 controller.
+  ASL|SSDT_usb.aml
   # PPTT 由 tools/acpi/gen_pptt.py 生成（iter3.53）：1 package + 4 cluster + 8 processor，
   # 数值全部来自本机实测拓扑与 MADT GICC uid 0..7；暂不含 Type1 缓存节点（cache 未实测）。
   ASL|PPTT.aml

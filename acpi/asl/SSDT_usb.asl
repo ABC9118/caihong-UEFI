@@ -1,8 +1,11 @@
-// SSDT_usb.asl — USB host controller ACPI description DRAFT (pre-work batch #157, item 2)
+// SSDT_usb.asl — USB host controller ACPI description
 //
-// Location: acpi/asl/ (covered by acpi-check glob compile gate; DRAFT state =
-//   compiled+validated but NOT wired in caihong.fdf = not embedded into FD.
-//   Promotion gate = U2 host-force sequence verified on device, then wire FDF).
+// Promoted 2027-01-01 after the Stage 5 DWC3 host-role write was verified on
+// device (PROJECT-STATE #197: GCTL PRTCAPDIR=1, QSCRATCH HS_PHY_CTRL cleared,
+// PE stable). Wired via AcpiTables.inf [Binaries] ASL|SSDT_usb.aml and the
+// build.sh iasl loop, so the table is embedded in the FD.
+// Boundary unchanged: this table only publishes the controller (PNP0D10).
+// Type-C 5V boost (PMIC GLINK) and role-switch/ACPI UCSI are separate layers.
 //
 // Contract basis:
 //   - shawude/oneplus13-sm8750-woa SM8750 recipe (same IP family): PNP0D10 +
