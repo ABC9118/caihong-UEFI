@@ -376,6 +376,12 @@
  *     free-poll window (12 reads, ~12 ms) so a frame the fw delivers without
  *     a fresh INT can still land; counted as ng=<reads>/<hits> in the health
  *     line. 12 reads stays well below the ~36-idle-read fw crash threshold.
+ *   - v1.4.0.34 = the user's remaining loss is in the fastest tap bursts; the
+ *     grace window recovered 0 and the nodata turns out to be a pre-pulse (the
+ *     real frame follows within a few ms in 9 of 10 cases). The last blind
+ *     stretch is the re-arm itself: 12 idle reads + an 8-sample vote (~17 ms).
+ *     Both are cut to the bone: re-arm starts after 2 idle reads and the vote
+ *     needs 4 samples (abort if >=2 read high), so the hole drops to ~5 ms.
  */
 
 #include "wdm_arm64.h"
@@ -2065,9 +2071,9 @@ static BOOLEAN NvtArmVoteStep(PTOUCH_DEV_EXT E) {
         E->ArmOnes += (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u);
     }
     E->ArmCount++;
-    if (E->ArmCount < 8u) return FALSE;
+    if (E->ArmCount < 4u) return FALSE;
     E->ArmPending = FALSE;
-    if (E->ArmOnes >= 4u) {
+    if (E->ArmOnes >= 2u) {
         E->ArmRetries++;
         E->FastIdleRun = 0;
         if (E->IntGateLog < 192u) {
@@ -2331,7 +2337,7 @@ static VOID TouchThread(PVOID Ctx) {
          * crash signature, so it accumulates straight through the heartbeat
          * interleaving. At >=30 idle reads (~120 ms untouched) re-sample the
          * INT idle level and re-arm the gate. */
-        if (E->Gpio162Base != NULL && !E->IntGated && !E->ArmPending && E->FastIdleRun >= 12u) {
+        if (E->Gpio162Base != NULL && !E->IntGated && !E->ArmPending && E->FastIdleRun >= 2u) {
             NvtArmIntGate(E, "rearm", loopIter);
             E->FastIdleRun = 0;
         }
@@ -3279,7 +3285,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.33 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll intconfirm intresync nbarm nodatagrace log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.34 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
