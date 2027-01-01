@@ -443,6 +443,32 @@
     <string name="deploy_boot_repair">UEFI boot repair</string>
     <string name="deploy_boot_repair_summary">Detect installed systems and rebuild UEFI boot entries</string>
 
+    <!-- shrink (batch 2) -->
+    <string name="shrink_status">Transaction status</string>
+    <string name="shrink_journal_status">Journal</string>
+    <string name="shrink_journal_none">No shrink transaction recorded</string>
+    <string name="shrink_journal_complete">Shrink transaction complete</string>
+    <string name="shrink_journal_partial">Shrink transaction in progress</string>
+    <string name="shrink_target">Target capacity</string>
+    <string name="shrink_target_title">Android capacity after shrink</string>
+    <string name="shrink_target_gib">Target</string>
+    <string name="shrink_target_hint">Minimum 24 GiB; free space becomes unallocated for Windows/Linux install.</string>
+    <string name="shrink_action">Action</string>
+    <string name="shrink_start">Start shrink</string>
+    <string name="shrink_running">Shrinking...</string>
+    <string name="shrink_result">Result</string>
+    <string name="shrink_done">Done</string>
+    <string name="shrink_failed">Failed</string>
+    <string name="shrink_in_progress">In progress</string>
+    <string name="shrink_done_detail">Shrink complete. Target: %1$d GiB. Reboot required.</string>
+    <string name="shrink_probe_ok">Probe OK. Current volume: %1$d GiB</string>
+    <string name="shrink_resize_returned">Filesystem resized to %1$d blocks</string>
+    <string name="shrink_gpt_backed_up">GPT backed up to %1$s</string>
+    <string name="shrink_gpt_written">GPT partition %1$d written</string>
+    <string name="shrink_gpt_committed">GPT partition %1$d committed</string>
+    <string name="shrink_volume_verified">Volume verified: %1$d blocks</string>
+    <string name="shrink_shrink_started">Filesystem shrink started: %1$d blocks</string>
+
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT readback: %1$d entries</string>
     <string name="manage_9008_summary">Reboot into 9008/EDL download mode for rescue; skills and a PC are required.</string>

@@ -354,6 +354,67 @@ sealed class RootCommand(val argv: List<String>) {
     object ReadProcPartitions : RootCommand(listOf("su", "-c", "cat /proc/partitions"))
 
     /**
+     * B2 缩容 probe：只读 userdata 块设备前 8KiB（主/备超级块区域），输出十六进制。
+     * 节点名走 by-name 白名单；只读，零写入。App 侧解析超级块判断是否可缩容。
+     */
+    object ProbeUserdataSuperblock : RootCommand(
+        listOf("su", "-c", "dd if=/dev/block/by-name/userdata bs=8192 count=1 2>/dev/null | od -A n -t x1 | tr -d ' \\n'"),
+    )
+
+    /**
+     * B2 缩容执行：调用内置 pad-f2fs-online-shrink 二进制（assets/tools 推送后授权）。
+     * 参数 = <挂载点或文件> <目标块数> <期望块设备节点>；成功输出 JSON {"ok":true,...}。
+     * 高风险写操作——调用方（ShrinkTransaction）负责前置校验与人闸确认。
+     */
+    data class ExecuteF2fsShrink(
+        val toolPath: String,
+        val target: String,
+        val blocks: Long,
+        val deviceNode: String,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(toolPath)} ${shQuote(target)} $blocks ${shQuote(deviceNode)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(toolPath)
+            requireCleanAbsolutePath(target)
+            require(blocks > 0) { "invalid block count" }
+            require(DISK_PATH_RE.matches(deviceNode) || BY_NAME_RE.matches(deviceNode)) {
+                "unsupported device node: $deviceNode"
+            }
+        }
+    }
+
+    /**
+     * B2 GPT 改写：sgdisk 缩 userdata 分区条目到新尺寸（首尾扇区）。
+     * 参数 = <sgdisk 路径> <磁盘路径> <userdata 分区号> <新首扇区> <新尾扇区>。
+     * 高风险写操作——调用方负责 GPT 备份与人闸确认；主备双写由 sgdisk 保证。
+     */
+    data class ResizeGptPartition(
+        val sgdiskPath: String,
+        val diskPath: String,
+        val partitionNumber: Int,
+        val newFirstLba: Long,
+        val newLastLba: Long,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --delete=$partitionNumber ${shQuote(diskPath)} && " +
+                "${shQuote(sgdiskPath)} --new=$partitionNumber:$newFirstLba:$newLastLba " +
+                "--attributes=$partitionNumber:0 ${shQuote(diskPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+            require(partitionNumber in 1..128) { "invalid partition number" }
+            require(newFirstLba > 0 && newLastLba >= newFirstLba) { "invalid LBA range" }
+        }
+    }
+
+    /**
      * OEM 型号码只读：getprop ro.vendor.product.oem（OPD2401/2403/2404 族硬件版本码，
      * 同设备不同版本/国版外版区分口径）。单串命令形态（su -c 后整体作为命令串，跨 su
      * 实现语义精确）。真机实证（2026-12-27 OPD2513）：app 进程属性区该键不可见

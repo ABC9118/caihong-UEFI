@@ -60,7 +60,10 @@ private val RepairTone = Color(0xFF5E7C8A)
  * 门控=双信号（[DeployGate]）：分区表布局 + 缩容事务 journal，任一命中即开放。
  */
 @Composable
-fun DeployScreen(onStartWindows: () -> Unit) {
+fun DeployScreen(
+    onStartWindows: () -> Unit,
+    onStartShrink: () -> Unit = {},
+) {
     val reading = rememberHomeReading(LocalShellRefreshTick.current)
     // 批1 门控第二信号：缩容事务 journal（批2 事务写入；本期只读判定）。
     val context = LocalContext.current
@@ -103,6 +106,7 @@ fun DeployScreen(onStartWindows: () -> Unit) {
                     icon = Icons.Default.Storage,
                     tone = ShrinkTone,
                     enabled = true,
+                    onClick = onStartShrink,
                 )
                 DeployMethodRow(
                     title = stringResource(R.string.deploy_boot_repair),

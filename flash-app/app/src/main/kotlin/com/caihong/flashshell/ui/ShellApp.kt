@@ -71,6 +71,7 @@ import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.files.FilesScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
+import com.caihong.flashshell.ui.flash.ShrinkScreen
 import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.manage.ManageUefiScreen
@@ -248,6 +249,11 @@ fun ShellApp() {
         if (stack.last() != "Flash#wizard") stack.add("Flash#wizard")
         if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
     }
+    fun openShrinkScreen() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.last() != "Flash#shrink") stack.add("Flash#shrink")
+        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
+    }
     fun finishFlashWizard() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.size > 1) stack.subList(1, stack.size).clear()
@@ -367,16 +373,24 @@ fun ShellApp() {
                     onNavigate = ::navigate,
                 )
                 Screen.Flash.name -> if (entryKey.contains('#')) {
-                    // Flash#wizard=刷写向导 detail（部署落地页 Windows 卡/分区页刷入镜像
-                    // 深推；完成=finishFlashWizard 栈回落+转分区表 tab）
-                    FlashWizardScreen(
-                        onFinish = { finishFlashWizard() },
-                        onCancel = navigateBack,
-                    )
+                    when (entryKey.substringAfter('#')) {
+                        "wizard" -> FlashWizardScreen(
+                            onFinish = { finishFlashWizard() },
+                            onCancel = navigateBack,
+                        )
+                        "shrink" -> ShrinkScreen(onBack = navigateBack)
+                        else -> DeployScreen(
+                            onStartWindows = { openFlashWizard() },
+                            onStartShrink = { openShrinkScreen() },
+                        )
+                    }
                 } else {
                     // 部署落地页（fixup15）：双栏大色块卡——合体 boot 修补 disabled 占位/
                     // Windows 部署深推向导/Linux·macOS 入口预留
-                    DeployScreen(onStartWindows = { openFlashWizard() })
+                    DeployScreen(
+                        onStartWindows = { openFlashWizard() },
+                        onStartShrink = { openShrinkScreen() },
+                    )
                 }
                 Screen.Manage.name -> if (entryKey.contains('#')) {
                     // Manage#uefi=UEFI 启动项只读详情（批 5）；返回键自动继承

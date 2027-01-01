@@ -293,6 +293,8 @@ private fun FilePane(
     var queryField by remember(target.id, target.rootPath) {
         mutableStateOf(TextFieldValue(""))
     }
+    // 批 8 修复：搜索框默认不激活，点击才激活（避免自动弹输入法）。
+    var searchActive by remember(target.id, target.rootPath) { mutableStateOf(false) }
     val query = queryField.text
     var busy by remember { mutableStateOf(false) }
     var notice by remember(target.id, target.rootPath) { mutableStateOf<String?>(null) }
@@ -713,9 +715,9 @@ private fun FilePane(
                 GlasmioSearchBar(
                     query = queryField,
                     onQueryChange = { queryField = it },
-                    active = true,
-                    onActiveChange = {},
-                    onClose = { queryField = TextFieldValue("") },
+                    active = searchActive,
+                    onActiveChange = { searchActive = it },
+                    onClose = { queryField = TextFieldValue(""); searchActive = false },
                     placeholder = stringResource(R.string.files_search_hint),
                     closeContentDescription = stringResource(R.string.search_cancel),
                     modifier = Modifier.weight(1f),

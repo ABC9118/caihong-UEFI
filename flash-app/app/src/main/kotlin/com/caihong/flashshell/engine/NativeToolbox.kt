@@ -4,7 +4,7 @@ import android.content.Context
 import java.io.File
 
 /**
- * B2 批：内置静态分区工具链（sgdisk / mkfs.fat）的解包与授权。
+ * B2 批：内置静态分区工具链（sgdisk / mkfs.fat / pad-f2fs-online-shrink）的解包与授权。
  *
  * 工具以 assets 只读形态随 APK 分发；运行时解包到应用私有目录并授可执行位，
  * 由 root（su）按绝对路径调用。工具作为独立进程被调用、不链接进 app——app 本体
@@ -16,15 +16,19 @@ import java.io.File
  */
 object NativeToolbox {
     private const val ASSET_DIR = "tools"
-    private val TOOL_NAMES = listOf("sgdisk", "mkfs.fat")
+    private val TOOL_NAMES = listOf("sgdisk", "mkfs.fat", "pad-f2fs-online-shrink")
 
     /** 内置工具绝对路径（供 RootCommand 构造；root 域可执行）。 */
-    data class Tools(val sgdisk: String, val mkfsFat: String)
+    data class Tools(
+        val sgdisk: String,
+        val mkfsFat: String,
+        val f2fsShrink: String,
+    )
 
     @Volatile
     private var cached: Tools? = null
 
-    /** 解包 + 授可执行位，返回两工具绝对路径。幂等；命中缓存后零 IO。 */
+    /** 解包 + 授可执行位，返回三工具绝对路径。幂等；命中缓存后零 IO。 */
     fun ensure(context: Context): Tools {
         cached?.let { return it }
         synchronized(this) {
@@ -41,7 +45,7 @@ object NativeToolbox {
                 out.setExecutable(true, false)
                 out.absolutePath
             }
-            return Tools(paths[0], paths[1]).also { cached = it }
+            return Tools(paths[0], paths[1], paths[2]).also { cached = it }
         }
     }
 }

@@ -443,6 +443,32 @@
     <string name="deploy_boot_repair">UEFI 启动修复</string>
     <string name="deploy_boot_repair_summary">检测已安装系统并重建 UEFI 启动项</string>
 
+    <!-- shrink (batch 2) -->
+    <string name="shrink_status">事务状态</string>
+    <string name="shrink_journal_status">日志</string>
+    <string name="shrink_journal_none">无缩容事务记录</string>
+    <string name="shrink_journal_complete">缩容事务已完成</string>
+    <string name="shrink_journal_partial">缩容事务进行中</string>
+    <string name="shrink_target">目标容量</string>
+    <string name="shrink_target_title">缩容后 Android 容量</string>
+    <string name="shrink_target_gib">目标</string>
+    <string name="shrink_target_hint">最小 24 GiB；缩出的空间成为未分配空间，供 Windows/Linux 安装使用。</string>
+    <string name="shrink_action">操作</string>
+    <string name="shrink_start">开始缩容</string>
+    <string name="shrink_running">缩容中...</string>
+    <string name="shrink_result">结果</string>
+    <string name="shrink_done">完成</string>
+    <string name="shrink_failed">失败</string>
+    <string name="shrink_in_progress">进行中</string>
+    <string name="shrink_done_detail">缩容完成。目标：%1$d GiB。需重启生效。</string>
+    <string name="shrink_probe_ok">预检通过。当前卷：%1$d GiB</string>
+    <string name="shrink_resize_returned">文件系统已缩容至 %1$d 块</string>
+    <string name="shrink_gpt_backed_up">GPT 已备份到 %1$s</string>
+    <string name="shrink_gpt_written">GPT 分区 %1$d 已写入</string>
+    <string name="shrink_gpt_committed">GPT 分区 %1$d 已提交</string>
+    <string name="shrink_volume_verified">卷已验证：%1$d 块</string>
+    <string name="shrink_shrink_started">文件系统缩容开始：%1$d 块</string>
+
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT 读回：%1$d 条目</string>
     <string name="manage_9008_summary">重启进入 9008/EDL 下载模式救砖；需技能与电脑。</string>
