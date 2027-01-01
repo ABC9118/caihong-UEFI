@@ -428,6 +428,20 @@
     <string name="deploy_ready_storage_unknown">Available space unknown</string>
     <string name="deploy_ready">Ready</string>
     <string name="deploy_coming_soon">Coming soon</string>
+    <string name="deploy_group_tools">Tools</string>
+    <string name="deploy_group_install">System install</string>
+    <string name="deploy_shrink">Shrink and partition</string>
+    <string name="deploy_shrink_summary">Carve free space out of Android data</string>
+    <string name="deploy_gate_needs_shrink">Shrink and partition first</string>
+    <string name="deploy_gate_basis_partition">Based on partition table</string>
+    <string name="deploy_gate_basis_journal">Based on shrink transaction</string>
+    <string name="deploy_macos_not_detected">No macOS partition detected</string>
+    <string name="deploy_macos_detected">macOS partition detected</string>
+    <string name="deploy_macos_hint">Install macOS with the dedicated image</string>
+    <string name="deploy_installed">Installed</string>
+    <string name="deploy_not_installed">Not installed</string>
+    <string name="deploy_boot_repair">UEFI boot repair</string>
+    <string name="deploy_boot_repair_summary">Detect installed systems and rebuild UEFI boot entries</string>
 
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT readback: %1$d entries</string>

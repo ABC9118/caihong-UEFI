@@ -428,6 +428,20 @@
     <string name="deploy_ready_storage_unknown">可用空间未知</string>
     <string name="deploy_ready">可部署</string>
     <string name="deploy_coming_soon">即将开放</string>
+    <string name="deploy_group_tools">工具</string>
+    <string name="deploy_group_install">系统安装</string>
+    <string name="deploy_shrink">缩容及分区</string>
+    <string name="deploy_shrink_summary">从安卓 data 缩出空间，产出未分配空间</string>
+    <string name="deploy_gate_needs_shrink">需先完成缩容分区</string>
+    <string name="deploy_gate_basis_partition">依据：分区表</string>
+    <string name="deploy_gate_basis_journal">依据：缩容事务记录</string>
+    <string name="deploy_macos_not_detected">未检测到 macOS 分区</string>
+    <string name="deploy_macos_detected">已检测到 macOS 分区</string>
+    <string name="deploy_macos_hint">macOS 安装请使用专用镜像完成</string>
+    <string name="deploy_installed">已安装</string>
+    <string name="deploy_not_installed">未安装</string>
+    <string name="deploy_boot_repair">UEFI 启动修复</string>
+    <string name="deploy_boot_repair_summary">检测已安装系统并重建 UEFI 启动项</string>
 
     <!-- manage (batch BC framework) -->
     <string name="manage_gpt_readback_count">GPT 读回：%1$d 条目</string>

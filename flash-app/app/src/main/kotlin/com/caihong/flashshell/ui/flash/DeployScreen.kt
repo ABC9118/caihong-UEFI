@@ -1,250 +1,180 @@
 package com.caihong.flashshell.ui.flash
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caihong.flashshell.R
-import com.caihong.flashshell.data.PartitionMath
+import com.caihong.flashshell.data.DeployGate
+import com.caihong.flashshell.data.ShrinkJournal
 import com.caihong.flashshell.ui.home.HomeReading
 import com.caihong.flashshell.ui.home.rememberHomeReading
 import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasSectionLabel
+import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import java.io.File
 
 private val BootTone = Color(0xFF6E6E73)
 private val LinuxTone = Color(0xFF7C8A62)
 private val MacosTone = Color(0xFF8A7183)
+private val ShrinkTone = Color(0xFFB0764C)
+private val RepairTone = Color(0xFF5E7C8A)
 
 /**
- * 部署落地页（用户 2026-12-28 定稿）：Windows 是唯一可执行主行动，使用中性实体
- * 面板与一个系统蓝实心按钮；合体 boot、Linux、macOS 只是同一分组列表里的预留入口。
+ * 部署落地页（批1 改版；PLAN-01 §2）：两组入口。
+ * 组 A 工具（不需缩容）：合体 boot 修补、缩容及分区、UEFI 启动修复、macOS 占位。
+ * 组 B 系统安装（需先缩容分区）：Windows、Linux——门控未达时置灰并显示原因。
+ * 门控=双信号（[DeployGate]）：分区表布局 + 缩容事务 journal，任一命中即开放。
  */
 @Composable
 fun DeployScreen(onStartWindows: () -> Unit) {
-    val wide = LocalConfiguration.current.screenWidthDp >= 720
-    val reading = rememberHomeReading()
+    val reading = rememberHomeReading(LocalShellRefreshTick.current)
+    // 批1 门控第二信号：缩容事务 journal（批2 事务写入；本期只读判定）。
+    val context = LocalContext.current
+    val journalFile = remember(context) {
+        File(context.applicationContext.filesDir, "shrink-journal.json")
+    }
+    val journal = remember(journalFile) { ShrinkJournal.load(journalFile) }
+    val gate = remember(reading, journal) {
+        reading?.let {
+            DeployGate.evaluate(
+                DeployGate.Signals(
+                    espDetected = it.espBytes > 0L,
+                    windowsNtfsDetected = it.windowsPartitionDetected,
+                    linuxPartitionDetected = it.linuxPartitionDetected,
+                    shrinkJournalComplete = journal?.complete == true,
+                ),
+            )
+        }
+    }
     AtlasPage(
         title = stringResource(R.string.nav_flash),
         subtitle = stringResource(R.string.deploy_subtitle),
     ) {
-        item(key = "deploy-content") {
-            if (wide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    // 右列卡片上方有 AtlasSectionLabel；左列补同样式空占位（与真实
-                    // 标签同字体度量），两卡顶边对齐。
-                    Column(Modifier.weight(0.58f)) {
-                        AtlasSectionLabel(text = " ")
-                        WindowsDeployPanel(
-                            onStartWindows = onStartWindows,
-                            reading = reading,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    OtherMethodsPanel(Modifier.weight(0.42f))
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    WindowsDeployPanel(
-                        onStartWindows = onStartWindows,
-                        reading = reading,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OtherMethodsPanel(Modifier.fillMaxWidth())
-                }
+        item(key = "deploy-tools-label") {
+            AtlasSectionLabel(text = stringResource(R.string.deploy_group_tools))
+        }
+        item(key = "deploy-tools") {
+            GlasmioGroupedList {
+                DeployMethodRow(
+                    title = stringResource(R.string.deploy_boot_patch),
+                    summary = stringResource(R.string.deploy_boot_patch_summary),
+                    icon = Icons.Default.Build,
+                    tone = BootTone,
+                    enabled = true,
+                    showTopSeparator = false,
+                )
+                DeployMethodRow(
+                    title = stringResource(R.string.deploy_shrink),
+                    summary = stringResource(R.string.deploy_shrink_summary),
+                    icon = Icons.Default.Storage,
+                    tone = ShrinkTone,
+                    enabled = true,
+                )
+                DeployMethodRow(
+                    title = stringResource(R.string.deploy_boot_repair),
+                    summary = stringResource(R.string.deploy_boot_repair_summary),
+                    icon = Icons.Default.Settings,
+                    tone = RepairTone,
+                    enabled = true,
+                )
+                DeployMethodRow(
+                    title = stringResource(R.string.deploy_macos),
+                    summary = macosSummary(reading),
+                    icon = Icons.Default.Computer,
+                    tone = MacosTone,
+                    enabled = false,
+                    detail = macosDetail(reading),
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun WindowsDeployPanel(
-    onStartWindows: () -> Unit,
-    reading: HomeReading?,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGlassColors.current
-    GlasmioCard(modifier) {
-        Column(Modifier.fillMaxWidth().padding(22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(AtlasColors.Windows),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WindowsMark(color = Color.White, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.deploy_windows),
-                        style = GlasmioTheme.typography.titleLarge,
-                        color = colors.content,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(R.string.deploy_windows_summary),
-                        style = GlasmioTheme.typography.bodyMedium,
-                        color = colors.secondaryContent,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = stringResource(R.string.deploy_windows_steps),
-                style = GlasmioTheme.typography.bodyLarge,
-                color = colors.content.copy(alpha = 0.82f),
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.deploy_windows_check_note),
-                style = GlasmioTheme.typography.bodySmall,
-                color = colors.secondaryContent,
-            )
-            Spacer(Modifier.height(14.dp))
-            // 动作就绪条件（设计稿 §8）：只陈述执行条件（目标分区、本机空间），
-            // 不抢首页「系统已安装」结论的职责。
-            ReadinessRow(
-                ok = reading?.windowsPartitionDetected == true,
-                text = when {
-                    reading == null -> null
-                    reading.windowsPartitionDetected -> stringResource(
-                        R.string.deploy_ready_partition_ok,
-                        PartitionMath.formatPartitionSize(reading.windowsBytes),
-                    )
-                    else -> stringResource(R.string.deploy_ready_partition_missing)
-                },
-            )
-            ReadinessRow(
-                ok = reading?.dataAvailBytes != null,
-                text = reading?.let {
-                    val avail = it.dataAvailBytes
-                    if (avail != null) {
-                        stringResource(
-                            R.string.deploy_ready_storage,
-                            PartitionMath.formatGiB(avail),
-                        )
-                    } else {
-                        stringResource(R.string.deploy_ready_storage_unknown)
-                    }
-                },
-            )
-            Spacer(Modifier.height(28.dp))
-            GlasmioButton(
-                onClick = onStartWindows,
-                emphasis = GlassEmphasis.Prominent,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.deploy_start),
-                    fontWeight = FontWeight.SemiBold,
+        item(key = "deploy-install-label") {
+            AtlasSectionLabel(text = stringResource(R.string.deploy_group_install))
+        }
+        item(key = "deploy-install") {
+            GlasmioGroupedList {
+                DeployMethodRow(
+                    title = stringResource(R.string.deploy_windows),
+                    summary = stringResource(R.string.deploy_windows_summary),
+                    icon = Icons.Default.Info,
+                    tone = AtlasColors.Windows,
+                    enabled = gate?.get(DeployGate.System.Windows)?.open == true,
+                    blockedReason = gateBlockedText(gate?.get(DeployGate.System.Windows)),
+                    detail = installDetail(reading?.windowsInstalled),
+                    onClick = if (gate?.get(DeployGate.System.Windows)?.open == true) onStartWindows else null,
+                    showTopSeparator = false,
+                )
+                DeployMethodRow(
+                    title = stringResource(R.string.deploy_linux),
+                    summary = stringResource(R.string.deploy_linux_summary),
+                    icon = Icons.Default.Terminal,
+                    tone = LinuxTone,
+                    enabled = gate?.get(DeployGate.System.Linux)?.open == true,
+                    blockedReason = gateBlockedText(gate?.get(DeployGate.System.Linux)),
+                    detail = installDetail(reading?.linuxPartitionDetected),
                 )
             }
         }
     }
 }
 
-/** 就绪条件行：状态点 + 单行文字；读不到时点为琥珀色、文字如实「未知」。 */
+/** macOS 占位摘要：检测态如实显示（PLAN-06 §1）。 */
 @Composable
-private fun ReadinessRow(ok: Boolean, text: String?) {
-    val colors = LocalGlassColors.current
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(7.dp)
-                .clip(CircleShape)
-                .background(if (ok) AtlasColors.Success else AtlasColors.Warning),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = text ?: "—",
-            style = GlasmioTheme.typography.bodyMedium,
-            color = colors.secondaryContent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+private fun macosSummary(reading: HomeReading?): String = when {
+    reading == null -> stringResource(R.string.deploy_macos_summary)
+    reading.macosPartitionDetected -> stringResource(R.string.deploy_macos_detected)
+    else -> stringResource(R.string.deploy_macos_not_detected)
 }
 
+/** macOS 占位附加行：检测态 + 安装提示。 */
 @Composable
-private fun OtherMethodsPanel(modifier: Modifier = Modifier) {
-    Column(modifier) {
-        AtlasSectionLabel(stringResource(R.string.deploy_other_methods))
-        GlasmioGroupedList {
-            DeployMethodRow(
-                title = stringResource(R.string.deploy_boot_patch),
-                summary = stringResource(R.string.deploy_boot_patch_summary),
-                icon = Icons.Default.Build,
-                tone = BootTone,
-                showTopSeparator = false,
-            )
-            DeployMethodRow(
-                title = stringResource(R.string.deploy_linux),
-                summary = stringResource(R.string.deploy_linux_summary),
-                icon = Icons.Default.Terminal,
-                tone = LinuxTone,
-            )
-            DeployMethodRow(
-                title = stringResource(R.string.deploy_macos),
-                summary = stringResource(R.string.deploy_macos_summary),
-                icon = Icons.Default.Computer,
-                tone = MacosTone,
-            )
-        }
-    }
+private fun macosDetail(reading: HomeReading?): String =
+    stringResource(R.string.deploy_macos_hint)
+
+/** 安装状态角标：已安装=绿，未安装/未知=灰。 */
+@Composable
+private fun installDetail(installed: Boolean?): String = when (installed) {
+    true -> stringResource(R.string.deploy_installed)
+    else -> stringResource(R.string.deploy_not_installed)
 }
+
+/** 门控置灰原因（开放=null）。 */
+@Composable
+private fun gateBlockedText(gate: DeployGate.Gate?): String? =
+    if (gate?.open == false) stringResource(R.string.deploy_gate_needs_shrink) else null
 
 @Composable
 private fun DeployMethodRow(
@@ -253,6 +183,10 @@ private fun DeployMethodRow(
     icon: ImageVector,
     tone: Color,
     showTopSeparator: Boolean = true,
+    enabled: Boolean = true,
+    blockedReason: String? = null,
+    detail: String? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalGlassColors.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -282,64 +216,35 @@ private fun DeployMethodRow(
                 Text(
                     text = title,
                     style = GlasmioTheme.typography.bodyLarge,
-                    color = colors.content,
+                    color = if (enabled) colors.content else colors.content.copy(alpha = 0.45f),
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = if (onClick != null) {
+                        Modifier.clickable(onClick = onClick)
+                    } else {
+                        Modifier
+                    },
                 )
                 Text(
-                    text = summary,
+                    text = blockedReason ?: summary,
                     style = GlasmioTheme.typography.bodySmall,
-                    color = colors.secondaryContent,
+                    color = if (enabled) colors.secondaryContent else colors.secondaryContent.copy(alpha = 0.45f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.deploy_coming_soon),
-                style = GlasmioTheme.typography.labelMedium,
-                color = colors.secondaryContent,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
+            detail?.let {
+                Text(
+                    text = it,
+                    style = GlasmioTheme.typography.labelMedium,
+                    color = colors.secondaryContent,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
 
-@Composable
-private fun WindowsMark(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier) {
-        val gap = size.minDimension * 0.09f
-        val cellWidth = (size.width - gap) / 2f
-        val cellHeight = (size.height - gap) / 2f
-        val radius = CornerRadius(size.minDimension * 0.06f)
-        drawRoundRect(
-            color = color,
-            topLeft = Offset.Zero,
-            size = Size(cellWidth, cellHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(cellWidth + gap, 0f),
-            size = Size(cellWidth, cellHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(0f, cellHeight + gap),
-            size = Size(cellWidth, cellHeight),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(cellWidth + gap, cellHeight + gap),
-            size = Size(cellWidth, cellHeight),
-            cornerRadius = radius,
-        )
-    }
-}

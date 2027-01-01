@@ -114,7 +114,18 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+
 import kotlin.math.max
+
+/** 批1 缓存层：分区快照文件路径（列表页与详情页共享）。 */
+@Composable
+private fun rememberPartitionSnapshotFile(): File {
+    val context = LocalContext.current
+    return remember(context) {
+        File(context.applicationContext.filesDir, "partition-snapshot.json")
+    }
+}
 
 @Composable
 fun PartitionScreen(entryKey: String, onNavigate: (String) -> Unit) {
@@ -135,7 +146,9 @@ private fun PartitionListScreen(
     // manualTick 与壳级 tick 求和作读取键，任一方递增都触发重读。
     val shellTick = LocalShellRefreshTick.current
     var manualTick by remember { mutableIntStateOf(0) }
-    val reading = rememberPartitionReading(shellTick + manualTick)
+    // 批1 缓存层：快照文件走持久缓存，手动刷新/事务失效才全量重探。
+    val snapshotFile = rememberPartitionSnapshotFile()
+    val reading = rememberPartitionReading(shellTick + manualTick, snapshotFile)
     val wide = LocalConfiguration.current.screenWidthDp >= 900
     var selectedId by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -959,7 +972,9 @@ private fun PartitionDetailCard(
 
 @Composable
 private fun PartitionDetailScreen(partitionId: String) {
-    val reading = rememberPartitionReading(LocalShellRefreshTick.current)
+    // 批1 缓存层：详情页与列表页共享同一持久快照文件，进详情不再全量重探。
+    val snapshotFile = rememberPartitionSnapshotFile()
+    val reading = rememberPartitionReading(LocalShellRefreshTick.current, snapshotFile)
     val row = reading?.alignedRows?.firstOrNull { it.id == partitionId }
     val backup = rememberPartitionBackupController()
     val format = rememberPartitionFormatController()

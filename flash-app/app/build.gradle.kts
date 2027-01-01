@@ -92,6 +92,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     testImplementation("junit:junit:4.13.2")
+    // 批1 缓存层：分区快照/journal 的 JSON 编解码在 JVM 单测里走真实 org.json 实现
+    // （Android 的 org.json 在单测 classpath 是 stub，方法默认抛 not mocked）。
+    testImplementation("org.json:json:20231013")
 }
 
 // coui 时代的 configurations.all JB compose 组排除面已随 coui 全撤拆除：

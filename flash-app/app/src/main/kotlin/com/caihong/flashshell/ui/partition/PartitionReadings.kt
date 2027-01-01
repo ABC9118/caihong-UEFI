@@ -12,8 +12,10 @@ import com.caihong.flashshell.data.PartitionByName
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionGroups
 import com.caihong.flashshell.data.PartitionRow
+import com.caihong.flashshell.data.PartitionSnapshotStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class DiskPartitionReading(
     val diskName: String,
@@ -61,24 +63,55 @@ object PartitionReadingCache {
     }
 }
 
-/** 分区页读数（refreshKey 递增触发重读；组装期=null=加载态；重进先落缓存）。 */
+/**
+ * 分区页读数（refreshKey 递增触发重读；组装期=null=加载态；重进先落缓存）。
+ * 批1 缓存层：底层分区快照改走 [PartitionSnapshotStore] 持久缓存——
+ * 冷启动即回上次真实快照，手动刷新（refreshKey>0）才全量重探，
+ * 事务失效（store.invalidated）后下次进页自动重探。
+ */
 @Composable
-fun rememberPartitionReading(refreshKey: Int = 0): PartitionReading? {
+fun rememberPartitionReading(refreshKey: Int = 0, file: File? = null): PartitionReading? {
     var reading by remember(refreshKey) {
         mutableStateOf<PartitionReading?>(if (refreshKey == 0) PartitionReadingCache.latest else null)
     }
     LaunchedEffect(refreshKey) {
-        val fresh = withContext(Dispatchers.IO) { assemblePartitionReading() }
+        val fresh = withContext(Dispatchers.IO) {
+            if (file == null) {
+                assemblePartitionReading()
+            } else {
+                assemblePartitionReading(
+                    snapshot = PartitionSnapshotStore.load(file)?.snapshot,
+                    file = file,
+                    forceRefresh = refreshKey > 0 || PartitionSnapshotStore.invalidated,
+                )
+            }
+        }
         PartitionReadingCache.update(fresh)
         reading = fresh
     }
     return reading
 }
 
-fun assemblePartitionReading(): PartitionReading {
-    val snapshot = LivePartitionSource.readPartitionSnapshot()
-    val byNameEntries = snapshot.entries
-    if (byNameEntries.isNotEmpty()) return assembleByNameReading(snapshot)
+fun assemblePartitionReading(
+    snapshot: LivePartitionSource.PartitionSnapshot? = null,
+    file: File? = null,
+    forceRefresh: Boolean = false,
+): PartitionReading {
+    // 批1 缓存层：快照优先；无快照或强制刷新（手动/事务失效）才全量重探并落盘。
+    val resolved = when {
+        snapshot != null && !forceRefresh -> snapshot
+        else -> {
+            val fresh = LivePartitionSource.readPartitionSnapshot()
+            if (file != null && fresh.entries.isNotEmpty()) {
+                val stamped = PartitionSnapshotStore.Stamped(fresh, System.currentTimeMillis())
+                PartitionSnapshotStore.encode(file, stamped)
+                PartitionSnapshotStore.latest = stamped
+            }
+            fresh
+        }
+    }
+    val byNameEntries = resolved.entries
+    if (byNameEntries.isNotEmpty()) return assembleByNameReading(resolved)
 
     val rows = PartitionFixture.PARTITIONS
     val total = PartitionFixture.TOTAL_BYTES

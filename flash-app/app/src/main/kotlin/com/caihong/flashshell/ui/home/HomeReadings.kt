@@ -15,6 +15,7 @@ import com.caihong.flashshell.data.BuildPropSource
 import com.caihong.flashshell.data.MountableVolumeKind
 import com.caihong.flashshell.data.HomeMath
 import com.caihong.flashshell.data.LivePartitionSource
+import com.caihong.flashshell.data.PartitionSnapshotStore
 import com.caihong.flashshell.data.PartitionByName
 import com.caihong.flashshell.data.PartitionFixture
 import com.caihong.flashshell.data.PartitionMath
@@ -27,6 +28,7 @@ import com.caihong.flashshell.engine.RootResult
 import com.caihong.flashshell.ui.files.FilesystemUsageRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 首页读数单源组装（批 B：读数单源化裁定——五屏同口径消费面批 C/D/E 接同一组装函数；
@@ -91,10 +93,15 @@ object HomeReadingCache {
     }
 }
 
-/** 首页读数（refreshKey 递增触发重读；组装期=null=加载态；重进先落缓存）。 */
+/**
+ * 首页读数（refreshKey 递增触发重读；组装期=null=加载态；重进先落缓存）。
+ * 批1 缓存层：底层分区快照改走 [PartitionSnapshotStore] 持久缓存——
+ * 冷启动即回上次真实快照，手动刷新（refreshKey>0）才全量重探，
+ * 事务失效（store.invalidated）后下次进页自动重探。
+ */
 @Composable
 fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     var base by remember(refreshKey) {
         mutableStateOf<HomeReading?>(if (refreshKey == 0) HomeReadingCache.latest else null)
     }
@@ -105,7 +112,15 @@ fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
         )
     }
     LaunchedEffect(refreshKey) {
-        val fresh = withContext(Dispatchers.IO) { assembleHomeReading(context) }
+        val snapshotFile = File(context.filesDir, "partition-snapshot.json")
+        val fresh = withContext(Dispatchers.IO) {
+            assembleHomeReading(
+                context,
+                snapshot = PartitionSnapshotStore.load(snapshotFile)?.snapshot,
+                file = snapshotFile,
+                forceRefresh = refreshKey > 0 || PartitionSnapshotStore.invalidated,
+            )
+        }
         HomeReadingCache.update(fresh)
         base = fresh
     }
@@ -122,14 +137,30 @@ fun rememberHomeReading(refreshKey: Int = 0): HomeReading? {
     }
 }
 
-private fun assembleHomeReading(context: Context): HomeReading {
+private fun assembleHomeReading(
+    context: Context,
+    snapshot: LivePartitionSource.PartitionSnapshot? = null,
+    file: File? = null,
+    forceRefresh: Boolean = false,
+): HomeReading {
     val dataStat = runCatching { StatFs("/data") }.getOrNull()
     val battery = context.getSystemService(BatteryManager::class.java)
     val batteryPercent = battery
         ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         ?.takeIf { it in 0..100 }
-    val snapshot = LivePartitionSource.readPartitionSnapshot()
-    val byNameEntries = snapshot.entries
+    // 批1 缓存层：快照优先；无快照或强制刷新（手动/事务失效）才全量重探并落盘。
+    val resolved = when {
+        snapshot != null && !forceRefresh -> snapshot
+        else -> {
+            val fresh = LivePartitionSource.readPartitionSnapshot()
+            if (file != null && fresh.entries.isNotEmpty()) {
+                PartitionSnapshotStore.encode(file, PartitionSnapshotStore.Stamped(fresh, System.currentTimeMillis()))
+                PartitionSnapshotStore.latest = PartitionSnapshotStore.Stamped(fresh, System.currentTimeMillis())
+            }
+            fresh
+        }
+    }
+    val byNameEntries = resolved.entries
     val byNameAvailable = byNameEntries.isNotEmpty()
     val allByNameRows = if (byNameAvailable) PartitionByName.rows(byNameEntries) else emptyList()
     val (liveRows, fallbackChannel) = if (byNameAvailable) {
@@ -198,7 +229,7 @@ private fun assembleHomeReading(context: Context): HomeReading {
         } else {
             fallbackChannel
         },
-        diag = LivePartitionSource.diagnose(snapshot),
+        diag = LivePartitionSource.diagnose(resolved),
     )
 }
 
