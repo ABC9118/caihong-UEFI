@@ -362,6 +362,35 @@ sealed class RootCommand(val argv: List<String>) {
     )
 
     /**
+     * 批2 补全：按块设备路径只读前 8KiB（十六进制）。userdata 有 dm 加密映射时
+     * 明文超级块只能经 dm 节点读取（raw 分区读出的是密文，magic 不匹配）。
+     */
+    data class ProbeBlockPrefix(val devicePath: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "dd if=$devicePath bs=8192 count=1 2>/dev/null | od -A n -t x1 | tr -d ' \\n'",
+        ),
+    ) {
+        init {
+            require(BLOCK_DEVICE_RE.matches(devicePath)) { "unsupported block device path: $devicePath" }
+        }
+    }
+
+    /** 批2 补全：按块设备路径只读单个 4096 块（F2FS 检查点），输出十六进制。 */
+    data class ReadBlockAt(val devicePath: String, val blockIndex: Long) : RootCommand(
+        listOf(
+            "su", "-c",
+            "dd if=$devicePath bs=4096 skip=$blockIndex count=1 2>/dev/null | " +
+                "od -A n -t x1 | tr -d ' \\n'",
+        ),
+    ) {
+        init {
+            require(BLOCK_DEVICE_RE.matches(devicePath)) { "unsupported block device path: $devicePath" }
+            require(blockIndex >= 0) { "invalid block index" }
+        }
+    }
+
+    /**
      * 批2 补全：只读 userdata 单个 4096 块（F2FS 检查点），输出十六进制。
      * App 侧解析检查点头部的 user/valid 计数，取真实已用量算安全下界。
      */
@@ -496,12 +525,15 @@ sealed class RootCommand(val argv: List<String>) {
         val lastLba: Long,
         val typeCode: String = "0700",
         val partitionName: String = "Windows",
+        val uniqueGuid: String? = null,
     ) : RootCommand(
         listOf(
             "su", "-c",
             "${shQuote(sgdiskPath)} --new=$partitionNumber:$firstLba:$lastLba " +
                 "--typecode=$partitionNumber:$typeCode " +
-                "--change-name=$partitionNumber:${shQuote(partitionName)} ${shQuote(diskPath)}",
+                "--change-name=$partitionNumber:${shQuote(partitionName)} " +
+                (uniqueGuid?.let { "--partition-guid=$partitionNumber:$it " } ?: "") +
+                shQuote(diskPath),
         ),
     ) {
         init {
@@ -513,6 +545,50 @@ sealed class RootCommand(val argv: List<String>) {
             require(partitionName.length in 1..36 &&
                 partitionName.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }) {
                 "invalid partition name: $partitionName"
+            }
+            require(uniqueGuid == null ||
+                uniqueGuid.matches(Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"))) {
+                "invalid partition guid: $uniqueGuid"
+            }
+        }
+    }
+
+    /**
+     * 批3：改写已有 GPT 分区的唯一 GUID（BCD 不改路线的配套：新 Windows 分区继承旧
+     * Windows 分区 GUID 之前，先把旧分区的 GUID 换成新的避免冲突）。
+     */
+    data class SetPartitionGuid(
+        val sgdiskPath: String,
+        val diskPath: String,
+        val partitionNumber: Int,
+        val uniqueGuid: String,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --partition-guid=$partitionNumber:$uniqueGuid ${shQuote(diskPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(diskPath)) { "unsupported disk path: $diskPath" }
+            require(partitionNumber in 1..128) { "invalid partition number" }
+            require(uniqueGuid.matches(Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"))) {
+                "invalid partition guid: $uniqueGuid"
+            }
+        }
+    }
+
+    /** 批3：ESP 等 FAT 分区可写挂载（vfat，回落自动探测）。 */
+    data class MountVolumeWritableFat(
+        val alias: String,
+        val deviceName: String? = null,
+    ) : RootCommand(
+        listOf("su", "-c", mountWritableFatScript(alias, deviceName)),
+    ) {
+        init {
+            require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(deviceName == null || DEVICE_NAME_RE.matches(deviceName)) {
+                "unsupported device name: $deviceName"
             }
         }
     }
@@ -685,6 +761,10 @@ sealed class RootCommand(val argv: List<String>) {
     private companion object {
         val DISK_PATH_RE = Regex("^/dev/block/(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)$")
         val BY_NAME_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
+        val BLOCK_DEVICE_RE = Regex(
+            "^/dev/block/(dm-\\d+|by-name/[A-Za-z0-9_.-]{1,128}|sd[a-z]+\\d+|" +
+                "mmcblk\\d+(p\\d+)?|nvme\\d+n\\d+(p\\d+)?)$",
+        )
     }
 }
 
@@ -794,6 +874,26 @@ private fun mountWritableScript(alias: String, deviceName: String?): String {
         "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; " +
         "grep -q \" \$d \" /proc/mounts && { echo \"mounted read-only only\"; umount \"\$d\"; rmdir \"\$d\"; exit 5; }; " +
         "echo \"writable ntfs mount failed (exit \$rc)\"; exit \$rc; fi; " +
+        "grep -q \" \$d \" /proc/mounts || { umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; " +
+        "echo \"mounted but not visible in /proc/mounts\"; exit 3; }; echo OK"
+}
+
+private fun mountWritableFatScript(alias: String, deviceName: String?): String {
+    val byName = "/dev/block/by-name/$alias"
+    val mountPoint = volumeMountPoint(alias)
+    val fallback = deviceName
+        ?.takeIf { DEVICE_NAME_RE.matches(it) }
+        ?.let { "[ -b \"\$dev\" ] || dev=${shQuote("/dev/block/$it")}; " }
+        .orEmpty()
+    return "d=${shQuote(mountPoint)}; " +
+        "dev=${shQuote(byName)}; " +
+        fallback +
+        "[ -b \"\$dev\" ] || { echo \"no block node for $alias\"; exit 4; }; " +
+        "mkdir -p \"\$d\" || { echo \"cannot create mount point\"; exit 1; }; " +
+        "umount \"\$d\" 2>/dev/null; " +
+        "mount -t vfat -o rw \$dev \"\$d\" 2>/dev/null || mount -o rw \$dev \"\$d\" 2>/dev/null; rc=\$?; " +
+        "if [ \$rc -ne 0 ]; then rmdir \"\$d\" 2>/dev/null; " +
+        "echo \"writable vfat mount failed (exit \$rc)\"; exit \$rc; fi; " +
         "grep -q \" \$d \" /proc/mounts || { umount \"\$d\" 2>/dev/null; rmdir \"\$d\" 2>/dev/null; " +
         "echo \"mounted but not visible in /proc/mounts\"; exit 3; }; echo OK"
 }

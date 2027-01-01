@@ -271,4 +271,23 @@ class RootCommandTest {
             RootCommand.ApplyWimImage("/data/tools/wimlib-imagex", "/wim", 0, "/data/local/tmp/caihong-mounts/windows")
         }.isFailure)
     }
+
+    @Test
+    fun batch3GuidInheritanceAndEspMountCommands() {
+        val guid = "1A2B3C4D-5E6F-7081-92A3-B4C5D6E7F809"
+        val rotate = RootCommand.SetPartitionGuid("/data/tools/sgdisk", "/dev/block/sda", 17, guid)
+        assertEquals("su", rotate.argv.first())
+        assertEquals(true, rotate.argv.last().contains("--partition-guid=17:$guid"))
+        assertEquals(true, runCatching {
+            RootCommand.SetPartitionGuid("/data/tools/sgdisk", "/dev/block/sda", 17, "not-a-guid")
+        }.isFailure)
+        val create = RootCommand.CreateGptPartition(
+            "/data/tools/sgdisk", "/dev/block/sda", 59, 20000, 30000, partitionName = "Windows", uniqueGuid = guid,
+        )
+        assertEquals(true, create.argv.last().contains("--partition-guid=59:$guid"))
+        val fat = RootCommand.MountVolumeWritableFat("esp")
+        assertEquals("su", fat.argv.first())
+        assertEquals(true, fat.argv.last().contains("mount -t vfat -o rw"))
+        assertEquals(true, runCatching { RootCommand.MountVolumeWritableFat("esp; reboot") }.isFailure)
+    }
 }

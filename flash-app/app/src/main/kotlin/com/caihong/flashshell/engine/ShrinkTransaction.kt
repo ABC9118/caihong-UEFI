@@ -76,8 +76,9 @@ class ShrinkTransaction(
             listOf(ShrinkGuardrails.Violation("guardrails", "护栏采集异常：${e.message}"))
         }
         return try {
-            val sb = readSuperblock()
-            val counts = readCheckpointCounts(sb)
+            val devicePath = probeDevice(userdataAlias)
+            val sb = readSuperblock(devicePath)
+            val counts = readCheckpointCounts(sb, devicePath)
             val userBlocks = counts?.userBlockCount ?: sb.blockCount
             val validBlocks = counts?.validBlockCount ?: sb.blockCount
             val usedBytes = validBlocks * F2fsShrink.BLOCK_SIZE
@@ -148,8 +149,9 @@ class ShrinkTransaction(
     /** probe：只读超级块 + 检查点计数 + 区段对齐计算。 */
     private suspend fun probe(targetBytes: Long, userdataAlias: String): Result {
         return try {
-            val sb = readSuperblock()
-            val counts = readCheckpointCounts(sb)
+            val devicePath = probeDevice(userdataAlias)
+            val sb = readSuperblock(devicePath)
+            val counts = readCheckpointCounts(sb, devicePath)
             // 检查点计数不可信 = 按全满处理，绝不把未知空间当作可释放空间。
             val userBlocks = counts?.userBlockCount ?: sb.blockCount
             val validBlocks = counts?.validBlockCount ?: sb.blockCount
@@ -204,7 +206,7 @@ class ShrinkTransaction(
     /** 回读超级块：确认块数已缩到预期范围（未变化 = 中止，GPT 不动）。 */
     private suspend fun verifyVolume(probeOk: Result.ProbeOk, userdataAlias: String): Result {
         return try {
-            val sbAfter = readSuperblock()
+            val sbAfter = readSuperblock(probeDevice(userdataAlias))
             val oldBlocks = probeOk.info.blockCount
             val newBlocks = sbAfter.blockCount
             if (newBlocks <= 0 || newBlocks >= oldBlocks) {
@@ -312,9 +314,23 @@ class ShrinkTransaction(
         }.getOrNull()
     }
 
+    /**
+     * probe 读取目标：userdata 有且仅有一个 dm 映射时读 dm 节点（元数据加密下 raw
+     * 分区为密文，明文 F2FS 超级块只在 dm 设备上）；否则回落 by-name 原节点。
+     */
+    private fun probeDevice(userdataAlias: String): String {
+        val holders = when (val r = RootExec.run(RootCommand.ReadBlockHolders(userdataAlias))) {
+            is RootResult.Ok -> r.stdout.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            else -> emptyList()
+        }
+        val single = holders.singleOrNull()
+        return if (single != null && single.matches(Regex("dm-\\d+"))) "/dev/block/$single"
+        else "/dev/block/by-name/$userdataAlias"
+    }
+
     /** 读超级块 8KiB 并解析（主/备两处都试）；读不到 = ShrinkError。 */
-    private fun readSuperblock(): F2fsShrink.Superblock {
-        val hex = when (val result = RootExec.run(RootCommand.ProbeUserdataSuperblock)) {
+    private fun readSuperblock(devicePath: String): F2fsShrink.Superblock {
+        val hex = when (val result = RootExec.run(RootCommand.ProbeBlockPrefix(devicePath))) {
             is RootResult.Ok -> result.stdout.trim()
             else -> throw F2fsShrink.ShrinkError.MetadataLocked()
         }
@@ -325,14 +341,14 @@ class ShrinkTransaction(
     }
 
     /** 读两个检查点候选块，取版本最新的可信计数；都不可信 = null（调用方按全满处理）。 */
-    private fun readCheckpointCounts(sb: F2fsShrink.Superblock): F2fsShrink.CheckpointCounts? {
+    private fun readCheckpointCounts(sb: F2fsShrink.Superblock, devicePath: String): F2fsShrink.CheckpointCounts? {
         val first = sb.cpBlkaddr
         val shift = sb.logBlocksPerSeg
         if (first < 2 || shift <= 0 || shift >= 32) return null
         var latest: F2fsShrink.Checkpoint? = null
         for (block in longArrayOf(first, first + (1L shl shift))) {
             if (block >= sb.blockCount) continue
-            val raw = readBlock(block) ?: continue
+            val raw = readBlock(devicePath, block) ?: continue
             val cp = F2fsShrink.parseCheckpoint(raw) ?: continue
             if (cp.userBlockCount <= 0L || cp.userBlockCount > sb.blockCount) continue
             if (latest == null || F2fsShrink.isNewerCheckpoint(cp.version, latest.version)) {
@@ -343,8 +359,8 @@ class ShrinkTransaction(
     }
 
     /** 读 userdata 单个 4096 块；读不到/长度不足 = null。 */
-    private fun readBlock(blockIndex: Long): ByteArray? {
-        val hex = (RootExec.run(RootCommand.ReadUserdataBlock(blockIndex)) as? RootResult.Ok)
+    private fun readBlock(devicePath: String, blockIndex: Long): ByteArray? {
+        val hex = (RootExec.run(RootCommand.ReadBlockAt(devicePath, blockIndex)) as? RootResult.Ok)
             ?.stdout?.trim() ?: return null
         if (hex.length < F2fsShrink.BLOCK_SIZE * 2) return null
         return hexToBytes(hex.take(F2fsShrink.BLOCK_SIZE * 2))

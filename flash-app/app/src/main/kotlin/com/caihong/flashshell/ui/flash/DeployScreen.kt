@@ -97,7 +97,7 @@ fun DeployScreen(
                     summary = stringResource(R.string.deploy_boot_patch_summary),
                     icon = Icons.Default.Build,
                     tone = BootTone,
-                    enabled = true,
+                    enabled = false,
                     showTopSeparator = false,
                 )
                 DeployMethodRow(
@@ -113,7 +113,7 @@ fun DeployScreen(
                     summary = stringResource(R.string.deploy_boot_repair_summary),
                     icon = Icons.Default.Settings,
                     tone = RepairTone,
-                    enabled = true,
+                    enabled = false,
                 )
                 DeployMethodRow(
                     title = stringResource(R.string.deploy_macos),
@@ -198,7 +198,10 @@ private fun DeployMethodRow(
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.separator))
         }
         Row(
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -224,11 +227,6 @@ private fun DeployMethodRow(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (onClick != null) {
-                        Modifier.clickable(onClick = onClick)
-                    } else {
-                        Modifier
-                    },
                 )
                 Text(
                     text = blockedReason ?: summary,

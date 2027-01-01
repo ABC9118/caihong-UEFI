@@ -1,6 +1,7 @@
 package com.caihong.flashshell.engine
 
 import android.content.Context
+import com.caihong.flashshell.data.DriverDropTarget
 import com.caihong.flashshell.data.GptResize
 import com.caihong.flashshell.data.LivePartitionSource
 import com.caihong.flashshell.data.WindowsSpacePlan
@@ -57,6 +58,25 @@ class WindowsInstaller(
         val lastLba = tailLast
         val diskPath = "/dev/block/${ref.disk}"
 
+        // BCD 不改路线：新分区继承旧 Windows 分区的唯一 GUID（旧条目先轮换新 GUID）。
+        val existingWindows = gpt.entries.firstOrNull { it.name.contains("windows", ignoreCase = true) }
+        var inheritedGuid: String? = null
+        if (existingWindows != null) {
+            val info = RootExec.run(RootCommand.SgdiskPartitionInfo(toolbox.sgdisk, diskPath, existingWindows.index))
+            val oldGuid = (info as? RootResult.Ok)?.let { GptResize.parsePartitionGuid(it.stdout) }
+                ?: return Result.Failed("bcd", "无法读取旧 Windows 分区的唯一 GUID")
+            val rotated = RootExec.run(
+                RootCommand.SetPartitionGuid(
+                    sgdiskPath = toolbox.sgdisk,
+                    diskPath = diskPath,
+                    partitionNumber = existingWindows.index,
+                    uniqueGuid = java.util.UUID.randomUUID().toString().uppercase(),
+                ),
+            )
+            if (rotated !is RootResult.Ok) return Result.Failed("bcd", "旧分区 GUID 轮换失败：${describe(rotated)}")
+            inheritedGuid = oldGuid
+        }
+
         val created = RootExec.run(
             RootCommand.CreateGptPartition(
                 sgdiskPath = toolbox.sgdisk,
@@ -65,6 +85,7 @@ class WindowsInstaller(
                 firstLba = firstLba,
                 lastLba = lastLba,
                 partitionName = windowsAlias,
+                uniqueGuid = inheritedGuid,
             ),
         )
         if (created !is RootResult.Ok) return Result.Failed("partition", "新建 GPT 分区失败：${describe(created)}")
@@ -86,10 +107,75 @@ class WindowsInstaller(
             )
             if (apply !is RootResult.Ok) return Result.Failed("apply", "wimlib apply 失败：${describe(apply)}")
 
+            val espError = writeEspBootFiles(isoDir)
+            if (espError != null) return Result.Failed("esp", espError)
+
             return Result.Done(windowsAlias)
         } finally {
             RootExec.run(RootCommand.UnmountVolume(windowsAlias))
             RootExec.run(RootCommand.UnmountAndCleanup(isoDir))
+        }
+    }
+
+    /** ESP 启动文件写入（bootmgfw + fallback BOOTAA64）；成功返回 null，失败返回原因。 */
+    private fun writeEspBootFiles(isoDir: String): String? {
+        val espMount = "/data/local/tmp/caihong-mounts/esp"
+        val mounted = RootExec.run(RootCommand.MountVolumeWritableFat("esp"))
+        if (mounted !is RootResult.Ok) return "ESP 可写挂载失败：${describe(mounted)}"
+        try {
+            val copies = listOf(
+                "$isoDir/efi/microsoft/boot/bootmgfw.efi" to "$espMount/EFI/Microsoft/Boot/bootmgfw.efi",
+                "$isoDir/efi/boot/bootaa64.efi" to "$espMount/EFI/Boot/BOOTAA64.efi",
+            )
+            for ((src, dst) in copies) {
+                val r = RootExec.run(RootCommand.CopyToVolume(src, dst))
+                if (r !is RootResult.Ok) return "ESP 写入失败（${dst.substringAfterLast('/')}）：${describe(r)}"
+            }
+            return null
+        } finally {
+            RootExec.run(RootCommand.UnmountVolume("esp"))
+        }
+    }
+
+    /**
+     * 驱动投放：校验 ZIP → 解压到应用私有目录 → 写 manifest/cmd/任务 XML →
+     * 挂载 Windows 分区可写 → 复制驱动文件与生成文件 → 卸载。
+     */
+    suspend fun dropDrivers(zipPath: String, windowsAlias: String = "Windows"): Result {
+        val zip = java.io.File(zipPath)
+        if (!zip.exists()) return Result.Failed("verify", "驱动包不存在：$zipPath")
+        val verified = try {
+            DriverPackageVerifier.verify(zip)
+        } catch (e: DriverPackageVerifier.VerifyError) {
+            return Result.Failed("verify", e.message ?: "驱动包校验失败")
+        }
+        val stageDir = java.io.File(context.filesDir, "driver-stage").apply { deleteRecursively(); mkdirs() }
+        try {
+            DriverPackageVerifier.extractTo(zip, stageDir)
+        } catch (e: DriverPackageVerifier.VerifyError) {
+            return Result.Failed("extract", e.message ?: "驱动包解压失败")
+        }
+        val generatedDir = java.io.File(context.filesDir, "driver-drop").apply { mkdirs() }
+        val generated = DriverDropTarget.buildDropFiles(verified, zip.name, System.currentTimeMillis())
+        val mount = "/data/local/tmp/caihong-mounts/$windowsAlias"
+
+        val mounted = RootExec.run(RootCommand.MountVolumeWritable(windowsAlias))
+        if (mounted !is RootResult.Ok) return Result.Failed("windows_mount", "Windows 分区挂载失败：${describe(mounted)}")
+        try {
+            stageDir.walkTopDown().filter { it.isFile }.forEach { f ->
+                val rel = f.relativeTo(stageDir).path.replace('\\', '/')
+                val r = RootExec.run(RootCommand.CopyToVolume(f.absolutePath, "$mount/Drivers/$rel"))
+                if (r !is RootResult.Ok) return Result.Failed("driver_copy", "复制驱动失败 $rel：${describe(r)}")
+            }
+            for (df in generated) {
+                val tmp = java.io.File(generatedDir, df.relativePath.replace('/', '_'))
+                tmp.writeBytes(df.content)
+                val r = RootExec.run(RootCommand.CopyToVolume(tmp.absolutePath, "$mount/${df.relativePath}"))
+                if (r !is RootResult.Ok) return Result.Failed("drop", "投放 ${df.relativePath} 失败：${describe(r)}")
+            }
+            return Result.Done(windowsAlias)
+        } finally {
+            RootExec.run(RootCommand.UnmountVolume(windowsAlias))
         }
     }
 

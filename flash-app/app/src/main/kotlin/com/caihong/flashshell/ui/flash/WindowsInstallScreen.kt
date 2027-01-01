@@ -58,6 +58,9 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
     var isoPath by remember { mutableStateOf("") }
     var installing by remember { mutableStateOf(false) }
     var installResult by remember { mutableStateOf<WindowsInstaller.Result?>(null) }
+    var driverZip by remember { mutableStateOf("") }
+    var dropping by remember { mutableStateOf(false) }
+    var driverResult by remember { mutableStateOf<WindowsInstaller.Result?>(null) }
 
     LaunchedEffect(Unit) {
         val checked = withContext(Dispatchers.IO) {
@@ -92,7 +95,7 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
         item(key = "windows-space") {
             GlasmioCard {
                 GlasmioCardTitle(title = "空间检测")
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                     Text(planNote, style = GlasmioTheme.typography.bodyMedium)
                     plan?.let {
                         Spacer(Modifier.height(6.dp))
@@ -110,7 +113,7 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
         item(key = "windows-iso") {
             GlasmioCard {
                 GlasmioCardTitle(title = "获取官方 ISO 直链")
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                     Text(
                         "自动走微软 windows11arm64 官方接口（页面选项 → 校验 → SKU → 直链）。失败时可手填直链。",
                         style = GlasmioTheme.typography.bodySmall,
@@ -173,7 +176,7 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
         item(key = "windows-install") {
             GlasmioCard {
                 GlasmioCardTitle(title = "执行安装")
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                     Text(
                         "请先用浏览器下载 ISO 到设备存储，然后把文件路径填在下面（如 /storage/emulated/0/Download/Win11.iso）。",
                         style = GlasmioTheme.typography.bodySmall,
@@ -206,6 +209,50 @@ fun WindowsInstallScreen(onBack: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         when (res) {
                             is WindowsInstaller.Result.Done -> Text("安装完成：${res.windowsAlias}，请重启后从 UEFI 菜单选择 Windows")
+                            is WindowsInstaller.Result.Failed -> Text("失败（${res.stage}）：${res.message}")
+                            else -> Text("已推进一个阶段：$res")
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "windows-driver-label") { AtlasSectionLabel(text = "驱动注入") }
+        item(key = "windows-driver") {
+            GlasmioCard {
+                GlasmioCardTitle(title = "投放驱动包")
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
+                    Text(
+                        "填设备上的驱动 ZIP 路径（至少包含一个 .inf）。校验通过后写入 Drivers/ 与 C:\\Drivers 计划任务，Windows 首次启动自动 DISM 注入。",
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = LocalGlassColors.current.secondaryContent,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = driverZip,
+                        onValueChange = { driverZip = it },
+                        label = { Text("驱动 ZIP 路径") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlasmioButton(
+                        onClick = {
+                            if (dropping) return@GlasmioButton
+                            dropping = true
+                            driverResult = null
+                            scope.launch {
+                                driverResult = WindowsInstaller(context).dropDrivers(driverZip.trim())
+                                dropping = false
+                            }
+                        },
+                        enabled = !dropping && driverZip.trim().startsWith("/"),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (dropping) "正在投放…" else "校验并投放驱动") }
+                    driverResult?.let { res ->
+                        Spacer(Modifier.height(8.dp))
+                        when (res) {
+                            is WindowsInstaller.Result.Done -> Text("驱动已投放，重启后 Windows 首次启动自动注入（日志 C:\\caihong-driver-inject.log）")
                             is WindowsInstaller.Result.Failed -> Text("失败（${res.stage}）：${res.message}")
                             else -> Text("已推进一个阶段：$res")
                         }

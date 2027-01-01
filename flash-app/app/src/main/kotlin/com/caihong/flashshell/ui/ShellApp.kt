@@ -435,6 +435,8 @@ fun ShellApp() {
                             .background(LocalGlassColors.current.groupedBackground),
                     ) {
                         val wizardOpen = currentKey == "Flash#wizard"
+                        // 详情/子页（key 含 #）隐藏顶栏胶囊与底部导航，防误触并避免顶栏遮挡标题。
+                        val currentIsDetail = currentKey.contains('#')
                         // 部署过渡（批 7）：向导整屏自右侧滑入/右缘滑出（减弱动效退化为
                         // 纯淡入淡出）；壳脚手架原地淡出，导航状态仍住壳级不丢。
                         AnimatedVisibility(
@@ -489,7 +491,7 @@ fun ShellApp() {
                             },
                             // 顶栏=GlasmioTabBar 上游原生液态玻璃（sample 同款）；尾随搜索
                             // 接统一搜索面板（页面/设置项/by-name 分区），不保留无动作按钮。
-                            topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
+                            topBar = if (navigationLayout == GlasmioNavigationLayout.TopTabs && !currentIsDetail) {
                                 { availableWidth ->
                                     val capped = availableWidth.coerceAtMost(760.dp)
                                     BoxWithConstraints(
@@ -512,7 +514,7 @@ fun ShellApp() {
                                 }
                             } else null,
                             bottomBar = {
-                                if (navigationLayout == GlasmioNavigationLayout.BottomBar) {
+                                if (navigationLayout == GlasmioNavigationLayout.BottomBar && !currentIsDetail) {
                                     GlasmioNavigationBar(
                                         items = tabItems,
                                         selectedKey = selectedRoot,
@@ -528,7 +530,7 @@ fun ShellApp() {
                             },
                         ) { padding ->
                             val fullTop = padding.calculateTopPadding()
-                            val pageTop = if (navigationLayout == GlasmioNavigationLayout.TopTabs) {
+                            val pageTop = if (navigationLayout == GlasmioNavigationLayout.TopTabs && !currentIsDetail) {
                                 (fullTop - 44.dp).coerceAtLeast(10.dp)
                             } else {
                                 fullTop

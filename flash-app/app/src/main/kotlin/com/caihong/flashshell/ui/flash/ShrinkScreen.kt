@@ -127,7 +127,7 @@ fun ShrinkScreen(onBack: () -> Unit) {
         item(key = "shrink-capacity") {
             GlasmioCard {
                 GlasmioCardTitle(title = "userdata 容量分布")
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                     when {
                         inspecting && inspect == null -> Text("正在读取分区信息…")
                         inspect is ShrinkTransaction.Inspect.Failed ->
@@ -164,7 +164,7 @@ fun ShrinkScreen(onBack: () -> Unit) {
         item(key = "shrink-target") {
             GlasmioCard {
                 GlasmioCardTitle(title = stringResource(R.string.shrink_target_title))
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -258,7 +258,7 @@ fun ShrinkScreen(onBack: () -> Unit) {
                             else -> stringResource(R.string.shrink_in_progress)
                         },
                     )
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
                         Text(
                             text = when (res) {
                                 is ShrinkTransaction.Result.Done ->
