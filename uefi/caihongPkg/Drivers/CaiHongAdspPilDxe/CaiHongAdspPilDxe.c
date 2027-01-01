@@ -486,6 +486,19 @@ CaiHongAdspPilStart (
   mDone = TRUE;
   StartVendorPilImage (&mPilProxyFileGuid, "PILProxyDxe");
   StartVendorPilImage (&mPilFileGuid, "PILDxe");
+  {
+    EFI_GUID    ProxyGuid = { 0x36FE27E1, 0x33E9, 0x45AD, { 0x98, 0xDA, 0xC8, 0x84, 0x38, 0xCA, 0x88, 0x16 } };
+    EFI_GUID    ChipGuid  = { 0xB0760469, 0x970C, 0x487A, { 0xA4, 0xB5, 0x28, 0xDB, 0x7B, 0x45, 0xCE, 0xF1 } };
+    VOID        *Ifc;
+    EFI_STATUS  St;
+
+    Ifc = NULL;
+    St  = gBS->LocateProtocol (&ProxyGuid, NULL, &Ifc);
+    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: locate PIL proxy protocol=%r ifc=%p\n", St, Ifc));
+    Ifc = NULL;
+    St  = gBS->LocateProtocol (&ChipGuid, NULL, &Ifc);
+    DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: locate chipinfo protocol=%r ifc=%p\n", St, Ifc));
+  }
   StartAdsp (ModemHandle, SlotName);
   DEBUG ((DEBUG_ERROR, "CaiHongAdspPil: BDS application-level start end\n"));
   return EFI_SUCCESS;
