@@ -84,7 +84,7 @@ CaiHongScmSipSysCall (
   //
   SessionId = 0;
   Retries   = 0;
-  for (Retry = 0; Retry < 200; Retry++) {
+  for (Retry = 0; Retry < 20000; Retry++) {
     ZeroMem (Args, sizeof (Args));
     Args[0] = (Retry == 0) ? SmcId : 1;
     Args[1] = ParamId;
@@ -104,7 +104,6 @@ CaiHongScmSipSysCall (
 
     SessionId = Args[6];
     Retries++;
-    gBS->Stall (100);
   }
 
   Results[0] = Args[1];
