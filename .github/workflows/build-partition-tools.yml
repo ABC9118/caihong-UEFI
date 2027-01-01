@@ -73,9 +73,49 @@ jobs:
           curl -sSL -o "$RUNNER_TEMP/wimlib.tar.gz" https://wimlib.net/downloads/wimlib-1.14.4.tar.gz
           tar xzf "$RUNNER_TEMP/wimlib.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/wimlib-1.14.4"
-          ./configure --host=aarch64-linux-android --without-fuse --without-ntfs-3g \
-            --disable-shared --enable-static
-          make -j"$(nproc)"
+          # bionic 没有 glob(3)（libandroid-glob 不在 libc 里，静态链接时缺符号）。
+          # wimlib-imagex 只用 glob 做通配符展开，我们永远传显式路径；补一个最小替身。
+          mkdir -p shim
+          cat > shim/glob.h <<'EOF'
+          #ifndef CAIHONG_GLOB_H
+          #define CAIHONG_GLOB_H
+          #include <stddef.h>
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          typedef struct { size_t gl_pathc; char **gl_pathv; size_t gl_offs; } glob_t;
+          #define GLOB_ERR 0x1
+          #define GLOB_MARK 0x2
+          #define GLOB_NOSORT 0x4
+          #define GLOB_DOOFFS 0x8
+          #define GLOB_NOCHECK 0x10
+          #define GLOB_APPEND 0x20
+          #define GLOB_NOESCAPE 0x40
+          #define GLOB_PERIOD 0x80
+          #define GLOB_NOSPACE 1
+          #define GLOB_ABORTED 2
+          #define GLOB_NOMATCH 3
+          int glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob);
+          void globfree(glob_t *pglob);
+          #ifdef __cplusplus
+          }
+          #endif
+          #endif
+          EOF
+          cat > shim/glob_stub.c <<'EOF'
+          #include <glob.h>
+          int glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob)
+          {
+              (void)pattern; (void)flags; (void)errfunc;
+              if (pglob) { pglob->gl_pathc = 0; pglob->gl_pathv = 0; pglob->gl_offs = 0; }
+              return GLOB_NOMATCH;
+          }
+          void globfree(glob_t *pglob) { (void)pglob; }
+          EOF
+          "$CC" -O2 -Ishim -c shim/glob_stub.c -o shim/glob_stub.o
+          CPPFLAGS="-I$PWD/shim" ./configure --host=aarch64-linux-android \
+            --without-fuse --without-ntfs-3g --disable-shared --enable-static
+          make -j"$(nproc)" LDFLAGS="$PWD/shim/glob_stub.o"
           file wimlib-imagex
           ls -l wimlib-imagex
 
