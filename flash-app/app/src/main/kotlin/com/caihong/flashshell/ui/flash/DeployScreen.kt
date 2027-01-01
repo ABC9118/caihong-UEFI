@@ -64,6 +64,7 @@ fun DeployScreen(
     onStartWindows: () -> Unit,
     onStartShrink: () -> Unit = {},
     onStartDriver: () -> Unit = {},
+    onStartBootPatch: () -> Unit = {},
 ) {
     val reading = rememberHomeReading(LocalShellRefreshTick.current)
     // 批1 门控第二信号：缩容事务 journal（批2 事务写入；本期只读判定）。
@@ -98,7 +99,8 @@ fun DeployScreen(
                     summary = stringResource(R.string.deploy_boot_patch_summary),
                     icon = Icons.Default.Build,
                     tone = BootTone,
-                    enabled = false,
+                    enabled = true,
+                    onClick = onStartBootPatch,
                     showTopSeparator = false,
                 )
                 DeployMethodRow(

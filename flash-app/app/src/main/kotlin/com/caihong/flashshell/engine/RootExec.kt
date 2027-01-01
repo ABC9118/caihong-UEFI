@@ -467,6 +467,38 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
+    /**
+     * 合体 boot（批4）：把 boot 分区整份 dd 到应用私有目录，属主交 appUid 供 app 解析/
+     * 备份/修补。只允许 boot_a/boot_b——其它 by-name 不开放整份导出。
+     */
+    data class DumpBootToFile(val alias: String, val destPath: String, val appUid: Int) : RootCommand(
+        listOf(
+            "su", "-c",
+            "dd if=/dev/block/by-name/$alias of=${shQuote(destPath)} bs=4M conv=sparse && " +
+                "chown $appUid:$appUid ${shQuote(destPath)} && " +
+                "chmod 600 ${shQuote(destPath)}",
+        ),
+    ) {
+        init {
+            require(BOOT_ALIAS_RE.matches(alias)) { "unsupported boot node: $alias" }
+            require(destPath.none { it == '\n' || it == '\r' }) { "invalid dump destination" }
+            require(appUid > 0) { "invalid app uid" }
+        }
+    }
+
+    /** 合体 boot（批4）：把修补后的镜像写回 boot 分区（bs=4M + fsync），只允许 boot_a/boot_b。 */
+    data class WriteBootFromFile(val alias: String, val srcPath: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "dd if=${shQuote(srcPath)} of=/dev/block/by-name/$alias bs=4M conv=fsync && sync",
+        ),
+    ) {
+        init {
+            require(BOOT_ALIAS_RE.matches(alias)) { "unsupported boot node: $alias" }
+            require(srcPath.none { it == '\n' || it == '\r' }) { "invalid write source" }
+        }
+    }
+
     /** 批2 护栏：只读 by-name 分区的 sha256（引导分区摘要核对）。 */
     data class Sha256ByName(val alias: String) : RootCommand(
         listOf("su", "-c", "sha256sum /dev/block/by-name/$alias 2>/dev/null"),
@@ -761,6 +793,7 @@ sealed class RootCommand(val argv: List<String>) {
     private companion object {
         val DISK_PATH_RE = Regex("^/dev/block/(sd[a-z]+|mmcblk\\d+|nvme\\d+n\\d+)$")
         val BY_NAME_RE = Regex("^[A-Za-z0-9_.-]{1,128}$")
+        val BOOT_ALIAS_RE = Regex("^boot_[ab]$")
         val BLOCK_DEVICE_RE = Regex(
             "^/dev/block/(dm-\\d+|by-name/[A-Za-z0-9_.-]{1,128}|sd[a-z]+\\d+|" +
                 "mmcblk\\d+(p\\d+)?|nvme\\d+n\\d+(p\\d+)?)$",

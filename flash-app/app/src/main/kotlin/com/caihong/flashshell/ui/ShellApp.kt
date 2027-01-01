@@ -69,6 +69,7 @@ import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.files.FilesScreen
+import com.caihong.flashshell.ui.flash.CombinedBootScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.flash.DriverInjectScreen
@@ -261,6 +262,11 @@ fun ShellApp() {
         if (stack.last() != "Flash#driver") stack.add("Flash#driver")
         if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
     }
+    fun openCombinedBoot() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.last() != "Flash#combined") stack.add("Flash#combined")
+        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
+    }
     fun openWindowsInstall() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.last() != "Flash#windows") stack.add("Flash#windows")
@@ -393,10 +399,12 @@ fun ShellApp() {
                         "shrink" -> ShrinkScreen(onBack = navigateBack)
                         "windows" -> WindowsInstallScreen(onBack = navigateBack)
                         "driver" -> DriverInjectScreen(onBack = navigateBack)
+                        "combined" -> CombinedBootScreen(onBack = navigateBack)
                         else -> DeployScreen(
                             onStartWindows = { openWindowsInstall() },
                             onStartShrink = { openShrinkScreen() },
                             onStartDriver = { openDriverInject() },
+                            onStartBootPatch = { openCombinedBoot() },
                         )
                     }
                 } else {
@@ -406,6 +414,7 @@ fun ShellApp() {
                         onStartWindows = { openWindowsInstall() },
                         onStartShrink = { openShrinkScreen() },
                         onStartDriver = { openDriverInject() },
+                        onStartBootPatch = { openCombinedBoot() },
                     )
                 }
                 Screen.Manage.name -> if (entryKey.contains('#')) {
