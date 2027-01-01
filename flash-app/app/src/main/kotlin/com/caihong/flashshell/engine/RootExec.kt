@@ -1023,7 +1023,7 @@ object RootExec {
      */
     private val SU_CANDIDATES = listOf("su", "/system/bin/su", "/system/xbin/su", "/sbin/su")
 
-    fun run(command: RootCommand): RootResult {
+    fun run(command: RootCommand, timeoutSeconds: Long = TIMEOUT_SECONDS): RootResult {
         // 命令白名单 argv 首元素恒为 "su"（gen P2 守卫不变：唯一执行点，白名单外编译期不可达）
         val rest = command.argv.drop(1)
         var lastMessage: String? = null
@@ -1032,9 +1032,9 @@ object RootExec {
                 val process =
                     ProcessBuilder(listOf(candidate) + rest).redirectErrorStream(true).start()
                 val out = process.inputStream.bufferedReader().readText()
-                if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                     process.destroyForcibly()
-                    return RootResult.Failed("timeout ${TIMEOUT_SECONDS}s (su=$candidate)")
+                    return RootResult.Failed("timeout ${timeoutSeconds}s (su=$candidate)")
                 }
                 val code = process.exitValue()
                 if (code == 0) return RootResult.Ok(out, code)

@@ -59,10 +59,10 @@ class CombinedBootTransaction(private val context: Context) {
     /** dd 活动槽 boot 分区到应用私有目录并解析布局（阻塞，调用方须在 IO 线程）。 */
     fun inspectDevice(alias: String): Inspect {
         val dest = File(workDir, "source-$alias.img")
-        val stale = dest.exists() && dest.delete()
-        if (dest.exists() || !stale) dest.delete()
+        dest.delete()
         val dump = RootExec.run(
             RootCommand.DumpBootToFile(alias, dest.absolutePath, context.applicationInfo.uid),
+            timeoutSeconds = IO_TIMEOUT_SECONDS,
         )
         if (dump !is RootResult.Ok) return Inspect.Failed("读取 $alias 失败：${describe(dump)}")
         if (!dest.exists() || dest.length() == 0L) return Inspect.Failed("读取 $alias 后未找到镜像文件")
@@ -144,10 +144,13 @@ class CombinedBootTransaction(private val context: Context) {
             return Result.Failed("verify", "请求页回读不符（记录不可仲裁或 target/seq 不符）")
         }
 
-        val write = RootExec.run(RootCommand.WriteBootFromFile(alias, out.absolutePath))
+        val write = RootExec.run(
+            RootCommand.WriteBootFromFile(alias, out.absolutePath),
+            timeoutSeconds = IO_TIMEOUT_SECONDS,
+        )
         if (write !is RootResult.Ok) return Result.Failed("write", "写入 $alias 失败：${describe(write)}")
 
-        val deviceSha = (RootExec.run(RootCommand.Sha256ByName(alias)) as? RootResult.Ok)
+        val deviceSha = (RootExec.run(RootCommand.Sha256ByName(alias), timeoutSeconds = IO_TIMEOUT_SECONDS) as? RootResult.Ok)
             ?.stdout?.trim()?.substringBefore(' ')
         if (deviceSha != localSha) {
             return Result.Failed("readback", "回读摘要不符：设备=${deviceSha ?: "?"} 本地=$localSha")
@@ -166,6 +169,11 @@ class CombinedBootTransaction(private val context: Context) {
     /** 清理暂存镜像（备份保留在 boot-backups/）。 */
     fun clearStaged() {
         workDir.listFiles()?.forEach { it.delete() }
+    }
+
+    private companion object {
+        /** 192 MiB 分区的 dd / sha256sum 需要的时间远大于探针命令的 10s。 */
+        const val IO_TIMEOUT_SECONDS = 180L
     }
 
     private fun loadAsset(name: String): ByteArray =
