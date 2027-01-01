@@ -65,7 +65,7 @@ UMD（Turnip WDDM / `fd_wddm.c`）在 WSI 获取可呈现图像前，会调用 `
 
 ## 3.2 OPD2404 通用 GPU 能力矩阵验证（2026-12-31，KMD 0010）
 
-这些测试用自研最小程序逐项验证（源码在 `tools/gpu_probes/`，编译要点见其 README），结论是把「驱动/UMD 栈本身是否可用」与「单个软件（如 GravityMark）的特定用法」区分开。**注意**：D3D11 / D3D12 / OpenGL / 刷新率多为 KMD+UMD 原本具备的能力，本节记录的是它们在本机首次实测确认的结果与边界；代码级新增修复为 0010。
+这些测试用自研最小程序逐项验证（源码在 `tools/gpu_probes/`，编译要点见其 README），结论是把「驱动/UMD 栈本身是否可用」与「单个软件（如 GravityMark）的特定用法」区分开。**注意**：D3D11 / D3D12 / OpenGL / 刷新率多为 KMD+UMD 原本具备的能力，本节记录的是它们在本机首次实测确认的结果与边界；代码级新增修复为 0010/0011。
 
 | 子系统 | 测试内容 | 结果 |
 |---|---|---|
@@ -74,7 +74,7 @@ UMD（Turnip WDDM / `fd_wddm.c`）在 WSI 获取可呈现图像前，会调用 `
 | Vulkan | 极简 Vulkan WSI（`VkSwapchainKHR` FIFO，`vkCmdClearColorImage`） | 0010 前：4 张图循环下第 4 次 acquire 报 `VK_ERROR_DEVICE_LOST`；**0010 后：20 秒 2,417 帧全部成功**，GravityMark Vulkan 完整跑分出 3,929 分且窗口有画面 |
 | OpenGL（WGL） | 系统 `opengl32.dll` → 驱动注册的 `adreno740_ogl.dll` ICD，`wglCreateContext` + `glClear` + `SwapBuffers` | **250 帧 SwapBuffers 全部成功，窗口在屏幕上全绿显示**（说明 OpenGL 驱动栈在本机已可上屏；具体 OpenGL 版本/扩展未逐一核对） |
 | D3D12 | `D3D12CreateDevice`、CommandQueue/Allocator/CommandList、CommittedResource 清蓝 + fence 同步 + 读回 | **全部 HRESULT 成功**，fence 1 次信号完成、无超时，读回 `BGRA = 0,0,255,255`（蓝）。注：只验证了离屏渲染/提交路径，未单独做 D3D12 窗口交换链测试 |
-| 刷新率切换 | 枚举 3000×2120 模式：存在 **30 / 48 / 50 / 60 / 90 / 120 / 144 Hz** 七档（对应补丁 0002 的 7 档 DFPS 表）；用 `ChangeDisplaySettingsExW` 依次切 60 → 90 → 120 → 144 → 30 Hz，再恢复 120 Hz | **每次 `ChangeDisplaySettingsExW` 返回 0，且立即读回当前模式频率与目标一致**，最终恢复 120 Hz；全程无黑屏卡死、无需重启（验证了 DFPS 动态切频在本机可用） |
+| 刷新率切换 | 枚举 3000×2120 模式：存在 **30 / 48 / 50 / 60 / 90 / 120 / 144 Hz** 七档（对应补丁 0002 的 7 档 DFPS 表）。**补丁 0011 修复过程与结果**：① 开机实际是 UEFI 留下的 60 Hz（738×4712），原 KMD 在 `DispStart` 又把 `g_HwPanelHz` 重置回 120，导致设置显示 120 但硬件仍 60；改为从 live INTF 时序匹配（`liveHz=60`）后首次提交真正执行 `60→120`，用户确认 120 Hz 明显流畅。② 144 Hz（htotal 738→615）需同步 `DSI_ACTIVE_H` 与 DPU `DISP_HCTL`/`DISP_DATA_HCTL`（按 Hpw/Hbp 推导，回读 0x22e003a/0x22d003a/0x133003a）。③ 根因：`PROG_FETCH_START` 被写成 `(vtotal - g_IntfFetchLines)*htotal + 1`，而 `g_IntfFetchLines` 来自 60 Hz 状态（2381）——120/60 恰好落回 2331 行，但 144 因守卫跳过更新（残留 `2331*738+1`，在 htotal=615 下是第 2798 行＞vtotal 2356）、90 算成第 760 行（活动区内！）、30 算成 7043 行；改为**始终写 `2331 * htotal + 1`**。④ DCS 改为与双缓冲时序同一帧 VFP 调度（`FF10/FB01/b2/b3` 4 包 LP DCS），并在改动时序前做 DSI 状态预检。**结果（KMD 0016 自动扫频）**：`120→144→120→144→120→90→120→50→120→48→120→60→120→30→120` 全部成功，每次切换后 `st=0x2008/0x2008`、`tot/actH/vper/fetch` 读数正确、无 ABORT，且 144/90/50/48 均可正常切回 120。**实测验收（2026-12-31 晚）**：120/144/90/60/50/48/30 七档画面全部正常，144 Hz 体感明显比 120 Hz 更流畅；在 Edge 中打开 testufo.com/refreshrate 逐档核对，UFO 实测刷新率与系统所选档位一致（此前 144 黑屏、90 花屏的根因即上述 fetch 计算/时序问题，已修复） |
 | 面板背光 | KMD 实现了 `DxgkDdiSetBrightness`（日志中可见 `SetBrightness pct=N -> ktz...` 向双 KTZ8866 写入）；亮度滑块因机器无触摸/键鼠无法直接拖动 UI | 亮度设置接口在 KMD 层存在并被调用；**API/系统滑块调用的端到端实测值待补采**（脚本首轮因调用方式问题未拿到结果，数据存于 sda19 待拉取） |
 | GravityMark D3D11 窗口 | 上述 D3D11 能力均正常，但 GravityMark 的 D3D11 窗口在屏幕上仍为全黑（离屏 `gm_image_d3d11.png` 与分数正常） | **判定为 GravityMark（Tellusim）D3D11 特定呈现路径问题**，非 KMD 通用 present 故障；Vulkan 模式窗口已正常 |
 

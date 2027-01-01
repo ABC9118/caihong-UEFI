@@ -88,7 +88,7 @@
 
 ## 7. 未完成 / 后续
 
-- 音频、蓝牙（WCN7850 UART，`drivers/tb710bt`，UART14 @ 3.2 MHz）——下一步；
+- 音频 —— 下一步（同一颗 WCN7850 的蓝牙 UART 已完成 bring-up：见 [`BLUETOOTH-WCN7850.md`](BLUETOOTH-WCN7850.md)）；
 - `ldok6`/`clka1` 的 cmd‑db 别名；QMP wlan_pdc 是否需要（可改用 kbuild 的 mailbox 协议）；
 - Edge 白屏根因；Win11 位置门控真正开关；
 - 长时间稳定性 / radio 开关 / 低功耗（当前 `SKIP_QMP` 未设置 AOP 休眠角）。

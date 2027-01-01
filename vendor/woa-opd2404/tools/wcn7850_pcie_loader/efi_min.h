@@ -1,4 +1,4 @@
-// Auto-generated from EDK2 headers (UefiSpec.h / LoadedImage.h / SimpleFileSystem.h / PiDxeCis.h). Do not edit manually.
+// SPDX-License-Identifier: BSD-2-Clause-Patent - Auto-generated from EDK2 headers (UefiSpec.h / LoadedImage.h / SimpleFileSystem.h / PiDxeCis.h). Do not edit manually.
 #pragma once
 typedef unsigned char UINT8; typedef unsigned short UINT16; typedef unsigned int UINT32; typedef unsigned long long UINT64;
 typedef long long INT64; typedef int INT32; typedef unsigned long long UINTN; typedef long long INTN;

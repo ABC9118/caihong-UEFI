@@ -1,6 +1,6 @@
 # stage3-drivers/wifi — WCN7850 Wi-Fi 测试链（OPD2404）
 
-来源：ycccx `oneplus-pad-pro-woa`（`vendor/woa-opd2404/`，锚点 `a661030`）+
+来源：ycccx `oneplus-pad-pro-woa`（`vendor/woa-opd2404/`，锚点 `18d94fc`）+
 TB710FU-WOA `drivers/tb710wcn` + WOA-Project CRD cab 200.0.57.0。
 完整机制见 `vendor/woa-opd2404/tools/wcn7850_pcie_loader/README.md` 与
 `docs/WIFI-WCN7850.md`。

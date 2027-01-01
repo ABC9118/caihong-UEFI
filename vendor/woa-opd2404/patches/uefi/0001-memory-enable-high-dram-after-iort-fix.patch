@@ -1,0 +1,50 @@
+From fe80168fdacb2246f21fdb2bb9c78c0c63285b37 Mon Sep 17 00:00:00 2001
+From: WoA Memory Fix <woa-memory-fix@local>
+Date: Wed, 30 Dec 2026 23:18:35 +0800
+Subject: [PATCH] memory: enable high DRAM (OS_HighMem_* -> Conv) now that
+ iter3.81 IORT makes UFS SMMU DMA work
+
+iter3.75 had hidden >4GB DRAM (OS_HighMem_Lo/Mid/Hi Reserv) because Windows storufs direct DMA could not reach >4GB physical addresses (UFS 32-bit window -> Check Condition 0xc0000185).
+
+iter3.81 replaced the malformed IORT with a spec-valid table (SMMU-500 @0x15000000, UFS0 SID 0x60 -> SMMU named component \_SB.UFS0) and re-enabled it. With that IORT, Windows storufs uses SMMU-translated DMA and high DRAM is usable.
+
+Real-hardware verification 2026-12-30 (caihong-highmem.img = PIL_Reserved len 0xF400000 + this change): Windows 11 reports TotalVisibleMemoryKB=16130132 (15.38 GB, was 1.60 GB), FreePhysicalMemoryKB=13299868, DWM/Explorer desktop stable, no Check Condition / BSOD.
+---
+ .../Library/MemoryMapLib/MemoryMapLib.c       | 21 +++++++++++--------
+ 1 file changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/uefi/caihongPkg/Library/MemoryMapLib/MemoryMapLib.c b/uefi/caihongPkg/Library/MemoryMapLib/MemoryMapLib.c
+index 13460dd..a44cd41 100644
+--- a/uefi/caihongPkg/Library/MemoryMapLib/MemoryMapLib.c
++++ b/uefi/caihongPkg/Library/MemoryMapLib/MemoryMapLib.c
+@@ -24,15 +24,18 @@
+ #include <Library/MemoryMapLib.h>
+ #include <Library/PcdLib.h>
+ 
+-// PE 模式（#157 staged，2026-12-28；设计=DESIGN-pe-mode-memory-map.md）：
+-//   PcdChPeModeTest=1（仅诊断 FD 变体，build-uefi.yml pe_mode 输入）时
+-//   高段三行分类 Conv —— bootmgr ramdisk 落 >4GB 连续块（#135 死结
+-//   0xc0000017 解除；PE 不跑 Windows 存储栈内核路径，UFS identity
+-//   Check Condition 问题不适用）；=0（默认/产品）维持 iter3.75 Reserv
+-//   （完整 Windows storufs 直址需要高段隐藏，#114 修复链）。
+-//   FixedAtBuild=编译期常量，本 BASE 库无运行时 PCD 依赖；三行仅
+-//   MemoryType 字段换宏，其余字段/证据标注/iter3.75 注释全不动。
+-#define CH_HIGHMEM_TYPE (FixedPcdGet8 (PcdChPeModeTest) ? Conv : Reserv)
++// 2026-12-30 (high-DRAM re-enable after IORT fix, verified on caihong/OPD2404):
++//   History: iter3.75 hid the high DRAM because Windows storufs direct-address DMA
++//   could not reach >4GB physical memory (UFS NoC 32-bit window -> Check Condition
++//   0xc0000185 on >4GB buffers). iter3.81 rewrote and re-enabled a spec-valid IORT
++//   (SMMU-500 @0x15000000, UFS0 SID 0x60 -> SMMU via \_SB.UFS0); with that IORT,
++//   Windows storufs uses SMMU-translated DMA and >4GB memory is usable.
++//   Verified 2026-12-30 on real hardware (builds/caihong-highmem.img = PIL_Reserved
++//   len 0xF400000 + this change): Windows 11 reports 15.38 GB visible RAM (was 1.60 GB),
++//   DWM/Explorer desktop stable, no Check Condition, no BSOD
++//   (18A log: TotalVisibleMemoryKB=16130132, FreePhysicalMemoryKB=13299868).
++//   PcdChPeModeTest retained for existing PE diagnostic builds; both branches are Conv.
++#define CH_HIGHMEM_TYPE Conv
+ 
+ STATIC
+ EFI_MEMORY_REGION_DESCRIPTOR
+-- 
+2.55.0.windows.3
+

@@ -6,8 +6,9 @@ name: build-woa-drivers
 #   - qcwlanhmt8380:     WOA-Project CRD cab 200.0.57.0 + TB710FU-WOA
 #                        patch_qcwlan.py (surgical binary + INF patch, version-gated)
 #   - Adreno750 KMD:     TB710FU-WOA drivers/tb710gpu + vendored ycccx OPD2404
-#                        patches (vendor/woa-opd2404/patches/gpu, git-am verified
-#                        clean on the pinned SHA), packaged KMD-only for PE.
+#                        patches 0001-0011 (vendor/woa-opd2404/patches/gpu,
+#                        git-am verified clean on the pinned SHA), packaged
+#                        KMD-only for PE.
 # Signing uses an ephemeral per-run test cert; the .cer ships in the artifact so
 # the PE harness can trust it offline (testsigning devices only).
 

@@ -1,8 +1,9 @@
 # stage3-drivers/gpu — Adreno750 PE 实时测试包（OPD2404）
 
 GPU 驱动来源：`deinthoedoka/TB710FU-WOA` `drivers/tb710gpu`（锚点
-`8fa14c359f61d23d89373e99fcbf7c0a1309e008`）+ ycccx 的 10 个 OPD2404 补丁
-（`vendor/woa-opd2404/patches/gpu/`，已验证在锚点上 `git am` 零冲突）。
+`8fa14c359f61d23d89373e99fcbf7c0a1309e008`）+ ycccx 的 11 个 OPD2404 补丁
+（`vendor/woa-opd2404/patches/gpu/` 0001–0011（0011 = DFPS 刷新率切换修复），
+已在锚点上 `git am` 零冲突）。
 
 ## 产物与部署
 
