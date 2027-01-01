@@ -54,16 +54,16 @@ class WindowsInstaller(
             ?: return Result.Failed("plan", "无法动态解析 $userdataAlias 的 GPT 条目")
 
         val gpt = lastGpt ?: return Result.Failed("plan", "GPT 摘要缺失")
-        // 缩容后 userdata 条目尾扇区之后到 last-usable 之间是未分配空间。
-        val tailFirst = ref.lastLba + 1
-        val tailLast = gpt.lastUsableSector
-        val allocatable = (tailLast - tailFirst + 1).coerceAtLeast(0) * ref.sectorBytes
+        // userdata 之后到 last-usable 之间的最大空闲窗口（跳过已存在的分区，别踩到旧的 Windows/ESP）。
+        val gap = largestFreeGap(gpt, ref.lastLba + 1, gpt.lastUsableSector)
+            ?: return Result.Failed("plan", "userdata 之后没有空闲空间，请先回缩容页腾出空间")
+        val allocatable = (gap.second - gap.first + 1).coerceAtLeast(0) * ref.sectorBytes
         val layout = when (val v = WindowsPartitionPlan.verify(allocatable, espBytes, windowsBytes)) {
             is WindowsPartitionPlan.Verdict.Rejected -> return Result.Failed("plan", v.reason)
             is WindowsPartitionPlan.Verdict.Ok -> v.layout
         }
-        val spans = WindowsPartitionPlan.spans(tailFirst, tailLast, layout)
-            ?: return Result.Failed("plan", "按 1 MiB 对齐后放不进未分配空间")
+        val spans = WindowsPartitionPlan.spans(gap.first, gap.second, layout)
+            ?: return Result.Failed("plan", "按 1 MiB 对齐后放不进空闲空间")
 
         val usedNumbers = gpt.entries.map { it.index }.toSet()
         val freeNumbers = (1..128).filter { it !in usedNumbers }
@@ -71,6 +71,9 @@ class WindowsInstaller(
         val espNumber = freeNumbers[0]
         val windowsNumber = freeNumbers[1]
         val diskPath = "/dev/block/${ref.disk}"
+        // 刚建的分区还没进 /dev/block/by-name，格式化/挂载都带设备节点名兜底。
+        val espDev = deviceNameOf(ref.disk, espNumber)
+        val winDev = deviceNameOf(ref.disk, windowsNumber)
 
         // BCD 不改路线：新分区继承旧 Windows 分区的唯一 GUID（旧条目先轮换新 GUID）。
         val existingWindows = gpt.entries.firstOrNull { it.name.contains("windows", ignoreCase = true) }
@@ -118,10 +121,10 @@ class WindowsInstaller(
         )
         if (created !is RootResult.Ok) return Result.Failed("partition", "新建 Windows 分区失败：${describe(created)}")
 
-        val formattedEsp = RootExec.run(RootCommand.FormatVolumeFat32(toolbox.mkfsFat, espAlias))
+        val formattedEsp = RootExec.run(RootCommand.FormatVolumeFat32(toolbox.mkfsFat, espAlias, espDev))
         if (formattedEsp !is RootResult.Ok) return Result.Failed("format", "ESP 格式化失败：${describe(formattedEsp)}")
 
-        val formatted = RootExec.run(RootCommand.FormatVolumeNtfs(toolbox.mkntfs, windowsAlias))
+        val formatted = RootExec.run(RootCommand.FormatVolumeNtfs(toolbox.mkntfs, windowsAlias, winDev))
         if (formatted !is RootResult.Ok) return Result.Failed("format", "mkntfs 失败：${describe(formatted)}")
 
         val isoDir = "/data/local/tmp/caihong-mounts/iso"
@@ -129,7 +132,7 @@ class WindowsInstaller(
         if (mountedIso !is RootResult.Ok) return Result.Failed("iso_mount", "ISO 挂载失败：${describe(mountedIso)}")
 
         try {
-            val winMount = RootExec.run(RootCommand.MountVolumeWritable(windowsAlias))
+            val winMount = RootExec.run(RootCommand.MountVolumeWritable(windowsAlias, winDev))
             if (winMount !is RootResult.Ok) return Result.Failed("windows_mount", "Windows 分区挂载失败：${describe(winMount)}")
 
             val wim = "$isoDir/sources/install.wim"
@@ -138,7 +141,7 @@ class WindowsInstaller(
             )
             if (apply !is RootResult.Ok) return Result.Failed("apply", "wimlib apply 失败：${describe(apply)}")
 
-            val espError = writeEspBootFiles(isoDir, espAlias)
+            val espError = writeEspBootFiles(isoDir, espAlias, espDev)
             if (espError != null) return Result.Failed("esp", espError)
 
             return Result.Done(windowsAlias)
@@ -149,9 +152,9 @@ class WindowsInstaller(
     }
 
     /** ESP 启动文件写入（bootmgfw + fallback BOOTAA64）；成功返回 null，失败返回原因。 */
-    private fun writeEspBootFiles(isoDir: String, espAlias: String = "esp"): String? {
+    private fun writeEspBootFiles(isoDir: String, espAlias: String = "esp", espDev: String? = null): String? {
         val espMount = "/data/local/tmp/caihong-mounts/$espAlias"
-        val mounted = RootExec.run(RootCommand.MountVolumeWritableFat(espAlias))
+        val mounted = RootExec.run(RootCommand.MountVolumeWritableFat(espAlias, espDev))
         if (mounted !is RootResult.Ok) return "ESP 可写挂载失败：${describe(mounted)}"
         try {
             val copies = listOf(
@@ -217,10 +220,8 @@ class WindowsInstaller(
     suspend fun spacePlan(): WindowsSpacePlan.Plan? {
         val ref = resolveUserdata() ?: return null
         val gpt = lastGpt ?: return null
-        val tailFirst = ref.lastLba + 1
-        val tailLast = gpt.lastUsableSector
-        val sectors = (tailLast - tailFirst + 1).coerceAtLeast(0L)
-        val allocatable = sectors * ref.sectorBytes
+        val gap = largestFreeGap(gpt, ref.lastLba + 1, gpt.lastUsableSector)
+        val allocatable = gap?.let { (it.second - it.first + 1).coerceAtLeast(0L) * ref.sectorBytes } ?: 0L
         val required = WindowsSpacePlan.MIN_WINDOWS_BYTES + WindowsPartitionPlan.MIN_ESP_BYTES
         return WindowsSpacePlan.Plan(
             allocatableBytes = allocatable,
@@ -245,6 +246,35 @@ class WindowsInstaller(
         val summary = LivePartitionSource.parseSgdiskPrint(text, disk) ?: return null
         lastGpt = summary
         return runCatching { GptResize.resolveTarget(summary, disk, userdataAlias, number) }.getOrNull()
+    }
+
+    /** GPT 分区号 → 设备节点名（mmcblk0p58 / sda58）。 */
+    private fun deviceNameOf(disk: String, number: Int): String =
+        if (disk.startsWith("mmcblk") || disk.startsWith("nvme")) "${disk}p$number" else "$disk$number"
+
+    /** [fromLba, toLba] 里最大的一段未被任何分区占用的扇区区间。 */
+    private fun largestFreeGap(
+        gpt: LivePartitionSource.GptSummary,
+        fromLba: Long,
+        toLba: Long,
+    ): Pair<Long, Long>? {
+        if (toLba < fromLba) return null
+        var cursor = fromLba
+        var best: Pair<Long, Long>? = null
+        fun consider(start: Long, end: Long) {
+            if (end < start) return
+            val cur = best
+            if (cur == null || (end - start) > (cur.second - cur.first)) best = start to end
+        }
+        val occupied = gpt.entries
+            .filter { it.endSector >= fromLba && it.startSector <= toLba }
+            .sortedBy { it.startSector }
+        for (entry in occupied) {
+            if (entry.startSector > cursor) consider(cursor, entry.startSector - 1)
+            if (entry.endSector + 1 > cursor) cursor = entry.endSector + 1
+        }
+        if (cursor <= toLba) consider(cursor, toLba)
+        return best
     }
 
     private fun describe(result: RootResult): String = when (result) {

@@ -648,20 +648,24 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
-    /** 批3：mkntfs 快速格式化 by-name 分区为 NTFS（Windows 系统盘）。 */
+    /**
+     * 批3：mkntfs 快速格式化 by-name 分区为 NTFS（Windows 系统盘）。
+     * deviceName 是设备节点名（如 mmcblk0p59）——刚建的分区还没进 by-name，用它兜底。
+     */
     data class FormatVolumeNtfs(
         val mkntfsPath: String,
         val alias: String,
+        val deviceName: String? = null,
         val label: String = "Windows",
     ) : RootCommand(
-        listOf(
-            "su", "-c",
-            "${shQuote(mkntfsPath)} -f -L $label /dev/block/by-name/$alias",
-        ),
+        listOf("su", "-c", formatNtfsScript(mkntfsPath, alias, deviceName, label)),
     ) {
         init {
             requireCleanAbsolutePath(mkntfsPath)
             require(BY_NAME_RE.matches(alias)) { "unsupported by-name node: $alias" }
+            require(deviceName == null || DEVICE_NAME_RE.matches(deviceName)) {
+                "unsupported device name: $deviceName"
+            }
             require(label.matches(Regex("^[A-Za-z0-9_-]{1,16}$"))) { "invalid volume label: $label" }
         }
     }
@@ -959,6 +963,16 @@ private fun mountWritableFatScript(alias: String, deviceName: String?): String {
  * 格式化前释放应用内挂载点与设备上的任何挂载；mkfs.fat -F 32 强制 FAT32（ESP 口径）；
  * 成功回读 blkid 类型输出 `OK:<type>`，失败响亮退出（诊断进 stdout 供 UI 通知条显示）。
  */
+private fun formatNtfsScript(mkfsPath: String, alias: String, deviceName: String?, label: String): String {
+    val clean = deviceName?.takeIf { DEVICE_NAME_RE.matches(it) }
+        ?: return "${shQuote(mkfsPath)} -f -L $label /dev/block/by-name/$alias"
+    val byName = "/dev/block/by-name/$alias"
+    return "dev=${shQuote(byName)}; " +
+        "[ -b \"\$dev\" ] || dev=${shQuote("/dev/block/$clean")}; " +
+        "[ -b \"\$dev\" ] || { echo \"no block node for $alias\"; exit 4; }; " +
+        "${shQuote(mkfsPath)} -f -L ${shQuote(label)} \"\$dev\""
+}
+
 private fun formatFat32Script(mkfsPath: String, alias: String, deviceName: String?): String {
     val byName = "/dev/block/by-name/$alias"
     val mountPoint = volumeMountPoint(alias)
