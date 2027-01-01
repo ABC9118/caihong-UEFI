@@ -344,6 +344,14 @@
  *     single-frame-noise protection degrades - the INT gate already blocks the
  *     noise class it was built for (v1418 storm was pre-gating), and pd= tracks
  *     any regression (v1428: pd=0001).
+ *   - v1.4.0.30 = INT-triggered first frame confirms immediately (upstream
+ *     issue #2, finding 1). v1429-style logs showed a valid single-frame tap
+ *     ("T1 wndump w=25: 0A 0D 51 35 7A 07 ..." then all FF next frame) being
+ *     dropped by the 2-frame persist filter (CandRun<2 -> no EV tip, no down
+ *     ever reaches Windows), and every touch losing its first frame to the
+ *     confirm delay. An INT-triggered read is already proven by the INT gate,
+ *     so it confirms on the first frame; free-poll reads (gate off / no INT
+ *     line) keep the 2-frame noise filter unchanged.
  */
 
 #include "wdm_arm64.h"
@@ -2748,7 +2756,13 @@ static VOID TouchThread(PVOID Ctx) {
                             LogAppendStr(E, " b5="); LogAppendHex(E, pt[1u + 6u * s + 5u], 2);
                             LogAppendStr(E, "\r\n"); LogFlushToFile(E);
                         }
-                        continue;
+                        /* v1.4.0.30 (upstream issue #2, finding 1): a read the
+                         * INT gate triggered already proves a real touch frame,
+                         * so the first frame confirms immediately - a valid
+                         * single-frame tap is no longer eaten by the 2-frame
+                         * filter and every touch starts one frame earlier.
+                         * Free-poll reads keep the noise filter. */
+                        if (!readViaInt) continue;
                     }
                     E->CandRun[s]++;
                     if (E->CandRun[s] < 2u) continue;
@@ -3165,7 +3179,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.29 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.30 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm wndump densint fastpoll intconfirm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
