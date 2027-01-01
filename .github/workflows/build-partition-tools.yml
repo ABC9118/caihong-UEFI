@@ -113,6 +113,17 @@ jobs:
           void globfree(glob_t *pglob) { (void)pglob; }
           EOF
           "$CC" -O2 -Ishim -c shim/glob_stub.c -o shim/glob_stub.o
+          # bionic 同样没有 futimes/lutimes（只有 futimens/utimensat）；unix_apply.c 的
+          # 旧式时间戳回退分支删掉即可，HAVE_FUTIMENS 路径才是正常路径。
+          python3 - <<'PY'
+          p = 'src/unix_apply.c'
+          s = open(p).read()
+          for line in ('\t\tif (fd >= 0 && !futimes(fd, times))\n\t\t\treturn 0;\n',
+                       '\t\tif (fd < 0 && !lutimes(path, times))\n\t\t\treturn 0;\n'):
+              assert line in s, 'unix_apply.c fallback line not found'
+              s = s.replace(line, '')
+          open(p, 'w').write(s)
+          PY
           CPPFLAGS="-I$PWD/shim" ./configure --host=aarch64-linux-android \
             --without-fuse --without-ntfs-3g --disable-shared --enable-static
           make -j"$(nproc)" LDFLAGS="$PWD/shim/glob_stub.o"
