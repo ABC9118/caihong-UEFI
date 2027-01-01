@@ -534,7 +534,7 @@ CaiHongAdspPilInitialize (
   ReadyToBootEvent = NULL;
   Status           = gBS->CreateEventEx (
                             EVT_NOTIFY_SIGNAL,
-                            TPL_APPLICATION,
+                            TPL_CALLBACK,
                             CaiHongAdspPilReadyToBoot,
                             NULL,
                             &gEfiEventReadyToBootGuid,
