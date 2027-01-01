@@ -139,6 +139,13 @@ PE 里两包都通过后，把 PE 从默认启动项撤下来再进阶段 4；�
 | 视频编解码 | Iris VPU 3.3 `QcomIris.sys` + MFT | H.264/HEVC 硬解硬编、P010 10-bit、D3D11VA 桥、4K | 上游 `docs/VIDEO-IRIS-SM8650.md`（二进制不随上游发布） |
 | 音频 | 尚未实施 | — | 上游 `docs/AUDIO-SM8650.md`（M0 硬件采集） |
 
+**探针二进制**：`build-woa-probes` workflow 把 `vendor/woa-opd2404/tools/gpu_probes/` 编成
+ARM64 exe（artifact `gpu-probes-arm64`：`DrawProbe.exe` / `VkProbe.exe` / `GlProbe.exe` /
+`PresentTest.exe` / `RefreshProbe.exe`）。拷到完整 Windows 任意目录后：
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\run-probes.ps1`（加 `-IncludeRefresh`
+才会跑刷新率探测，它会切档并在末尾恢复 120 Hz，需有人盯着屏幕）。结果落在
+`probe-results\summary.txt` 与各 `*.log`（探针默认写 `C:\Users\Public\*.log`）。
+
 **UMD 前提**：本分支 CI 的 `gpu-opd2404` 是 **KMD-only**（给 PE 用，不含 UMD）。完整 Windows
 里要出图还需要 UMD + 固件：`adreno740_d3d11umd.dll`、`vulkan_freedreno.dll`、`adreno740_ogl.dll`、
 `freedreno_icd.{aarch64,x86}.json`、`gmu_gen70900.bin` / `gen70900_zap.mbn` / `gen70900_sqe.fw`

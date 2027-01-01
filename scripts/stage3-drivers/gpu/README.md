@@ -49,3 +49,20 @@ WinPE 没有 dxgmms2/D3D 栈，WDDM KMD 在 PE 里的证据上限是：
 
 `pnputil /delete-driver oemNN.inf /uninstall`（NN 见 run.txt 的 enum-drivers 段）；
 需要恢复 USB 线时按上节反向操作。ESP 上只增不改系统文件。
+
+## 完整 Windows 重测（阶段 5）
+
+PE 包只证明 KMD 装得上；出图、刷新率、基准要在完整 Windows 里做：
+
+1. 驱动：完整 Windows 需要 **UMD + 固件**（`adreno740_d3d11umd.dll`、`vulkan_freedreno.dll`、
+   `adreno740_ogl.dll`、`freedreno_icd.{aarch64,x86}.json`、`gmu_gen70900.bin` /
+   `gen70900_zap.mbn` / `gen70900_sqe.fw`）——本分支 CI 的 `gpu-opd2404` 是 KMD-only；
+   第三方二进制不在仓库，主机参考包在
+   `参考资料/厂商参考-联想小新/woa初版驱动/woa-drivers/tb710gpu/pkg/`。
+2. 探针：CI `build-woa-probes` 的 `gpu-probes-arm64`（`DrawProbe.exe`、`VkProbe.exe`、
+   `GlProbe.exe`、`PresentTest.exe`、`RefreshProbe.exe`）拷到任意目录，
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\run-probes.ps1 [-IncludeRefresh]`。
+   `-IncludeRefresh` 会跑 `RefreshProbe`（切 7 档刷新率并恢复 120 Hz，需盯屏幕）。
+   结果在 `probe-results\summary.txt` 与各 `*.log`。
+3. 判据见 `docs/woa-driver-test-sequence.md` §5：D3D11 呈现/绘制、Vulkan swapchain、
+   OpenGL WGL、7 档刷新率回读、GravityMark（D3D11 3150 / Vulkan 3929）。
