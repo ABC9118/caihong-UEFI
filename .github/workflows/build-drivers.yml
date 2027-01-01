@@ -16,6 +16,16 @@ on:
           - '3'
           - '4'
           - '5'
+      vbus_stage:
+        description: 'PMIC GLINK VBUS stage (0=off, 1=read-only probe, 2=OTG role prep, 3=5V boost)'
+        required: false
+        default: '0'
+        type: choice
+        options:
+          - '0'
+          - '1'
+          - '2'
+          - '3'
   push:
     paths:
       - 'scripts/stage3-drivers/**'
@@ -86,7 +96,7 @@ jobs:
         shell: cmd
         working-directory: scripts\stage3-drivers\usbphy
         run: |
-          call build.bat ${{ inputs.usb_stage || '5' }}
+          call build.bat ${{ inputs.usb_stage || '5' }} ${{ inputs.vbus_stage || '0' }}
 
       - name: Sign caihongusbphy (same test cert as touch) + package
         shell: pwsh

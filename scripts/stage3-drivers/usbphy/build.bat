@@ -28,6 +28,15 @@ if errorlevel 1 ( echo [ERR] stage must be 0..5 ^(or "write"^) & exit /b 1 )
 set "GATE=-D USBPHY_WRITE_STAGE=%STAGE%"
 echo [cfg] gate=%GATE%
 
+rem Optional second argument: PMIC GLINK / Type-C 5V VBUS stage.
+rem   0 = off (default), 1 = read-only GLINK probe, 2 = OTG role prep, 3 = 5V boost
+set "VBUS=%~2"
+if "%VBUS%"=="" set "VBUS=0"
+echo %VBUS%| findstr /r "^[0-3]$" >nul
+if errorlevel 1 ( echo [ERR] vbus stage must be 0..3 & exit /b 1 )
+set "GATE=%GATE% -D USBPHY_VBUS_STAGE=%VBUS%"
+echo [cfg] vbus_gate=-D USBPHY_VBUS_STAGE=%VBUS%
+
 rem [drift-guard] replay tables must stay byte-identical to the UEFI-side copy
 fc /b ..\..\..\uefi\caihongPkg\Applications\CaiHongDiag\UsbReplayTables.h UsbReplayTables.h >nul 2>&1
 if errorlevel 1 ( echo [WARN] UsbReplayTables.h differs from uefi copy - regenerate both! ) else ( echo [cfg] UsbReplayTables.h == uefi copy )
@@ -59,4 +68,6 @@ findstr /c:"stage 5 enabled" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STA
 findstr /c:"stage 3 enabled" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STAGE3 || echo SYS_NO_STAGE3
 findstr /c:"stage 2 enabled" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_STAGE2 || echo SYS_NO_STAGE2
 findstr /c:"CAIHONGUSBPHY: " out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_PHYLOG_OK || echo SYS_MISSING_PHYLOG_BUG
+findstr /c:"VBUS stage 1" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_VBUS_STAGE1 || echo SYS_NO_VBUS_STAGE1
+findstr /c:"VBUS stage 3" out\caihongusbphy.sys >nul 2>&1 && echo SYS_HAS_VBUS_STAGE3 || echo SYS_NO_VBUS_STAGE3
 exit /b 0
