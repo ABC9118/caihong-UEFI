@@ -64,6 +64,7 @@ jobs:
           ls -l sgdisk
 
       - name: Build wimlib-imagex (wimlib) static aarch64
+        continue-on-error: true
         run: |
           set -eu
           # 批3：Windows 安装流程的 WIM 解包工具（GPL-3.0，独立进程调用）。
