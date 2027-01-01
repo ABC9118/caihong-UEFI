@@ -38,9 +38,9 @@ class F2fsShrinkTest {
             // secs_per_zone (offset 28)
             ByteBuffer.wrap(buf, start + 28, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(1)
             // block_count (offset 40, 8 bytes)
-            ByteBuffer.wrap(buf, start + 40, 8).order(ByteOrder.LITTLE_ENDIAN).putLong(blockCount)
+            ByteBuffer.wrap(buf, start + 36, 8).order(ByteOrder.LITTLE_ENDIAN).putLong(blockCount)
             // segment_count_main (offset 72)
-            ByteBuffer.wrap(buf, start + 72, 4).order(ByteOrder.LITTLE_ENDIAN).putInt((blockCount / 512 - 1024).toInt())
+            ByteBuffer.wrap(buf, start + 68, 4).order(ByteOrder.LITTLE_ENDIAN).putInt((blockCount / 512 - 1024).toInt())
             // cp_blkaddr (offset 76)
             ByteBuffer.wrap(buf, start + 76, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(512)
         }

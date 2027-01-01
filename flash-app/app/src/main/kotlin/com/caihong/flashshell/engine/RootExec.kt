@@ -358,7 +358,7 @@ sealed class RootCommand(val argv: List<String>) {
      * 节点名走 by-name 白名单；只读，零写入。App 侧解析超级块判断是否可缩容。
      */
     object ProbeUserdataSuperblock : RootCommand(
-        listOf("su", "-c", "dd if=/dev/block/by-name/userdata bs=8192 count=1 2>/dev/null | od -A n -t x1 | tr -d ' \\n'"),
+        listOf("su", "-c", "dd if=/dev/block/by-name/userdata bs=8192 count=1 2>/dev/null | od -A n -t x1 -v | tr -d ' \\n'"),
     )
 
     /**
@@ -368,7 +368,7 @@ sealed class RootCommand(val argv: List<String>) {
     data class ProbeBlockPrefix(val devicePath: String) : RootCommand(
         listOf(
             "su", "-c",
-            "dd if=$devicePath bs=8192 count=1 2>/dev/null | od -A n -t x1 | tr -d ' \\n'",
+            "dd if=$devicePath bs=8192 count=1 2>/dev/null | od -A n -t x1 -v | tr -d ' \\n'",
         ),
     ) {
         init {
@@ -381,7 +381,7 @@ sealed class RootCommand(val argv: List<String>) {
         listOf(
             "su", "-c",
             "dd if=$devicePath bs=4096 skip=$blockIndex count=1 2>/dev/null | " +
-                "od -A n -t x1 | tr -d ' \\n'",
+                "od -A n -t x1 -v | tr -d ' \\n'",
         ),
     ) {
         init {
@@ -398,7 +398,7 @@ sealed class RootCommand(val argv: List<String>) {
         listOf(
             "su", "-c",
             "dd if=/dev/block/by-name/userdata bs=4096 skip=$blockIndex count=1 2>/dev/null | " +
-                "od -A n -t x1 | tr -d ' \\n'",
+                "od -A n -t x1 -v | tr -d ' \\n'",
         ),
     ) {
         init {

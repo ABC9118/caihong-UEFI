@@ -219,8 +219,8 @@ object F2fsShrink {
     private const val OFF_LOG_BLOCKSIZE = 16
     private const val OFF_LOG_BLOCKS_PER_SEG = 20
     private const val OFF_SEGS_PER_SEC = 24
-    private const val OFF_BLOCK_COUNT = 40
-    private const val OFF_SEGMENT_COUNT_MAIN = 72
+    private const val OFF_BLOCK_COUNT = 36
+    private const val OFF_SEGMENT_COUNT_MAIN = 68
     private const val OFF_CP_BLKADDR = 76
 
     private fun readU16(raw: ByteArray, offset: Int): Int =
