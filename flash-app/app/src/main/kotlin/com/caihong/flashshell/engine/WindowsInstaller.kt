@@ -4,6 +4,7 @@ import android.content.Context
 import com.caihong.flashshell.data.DriverDropTarget
 import com.caihong.flashshell.data.GptResize
 import com.caihong.flashshell.data.LivePartitionSource
+import com.caihong.flashshell.data.WindowsPartitionPlan
 import com.caihong.flashshell.data.WindowsSpacePlan
 
 /**
@@ -32,13 +33,23 @@ class WindowsInstaller(
     }
 
     /**
-     * 完整流程：建分区 → 格式化 → 挂 ISO → 解包 WIM → 清理挂载。
+     * 完整流程（四步向导确认后执行）：建 ESP + Windows 两个分区 → 各自格式化 →
+     * 挂 ISO → 解包 WIM → 写 ESP 启动文件 → 清理挂载。
      *
-     * @param isoPath 用户存储里的 ISO 路径（/storage/emulated/0/...）
+     * @param isoPath 已落到本地的 ISO 路径（应用私有目录）
+     * @param espBytes 步骤 3 选定的 ESP 大小
+     * @param windowsBytes 步骤 3 选定的 Windows 分区大小
      * @param imageIndex install.wim 里的映像号（1 起）
      * @param windowsAlias 新分区 GPT 名称（也是期望的 by-name 别名）
      */
-    suspend fun install(isoPath: String, imageIndex: Int = 1, windowsAlias: String = "Windows"): Result {
+    suspend fun install(
+        isoPath: String,
+        espBytes: Long,
+        windowsBytes: Long,
+        imageIndex: Int = 1,
+        windowsAlias: String = "Windows",
+        espAlias: String = "esp",
+    ): Result {
         val ref = resolveUserdata()
             ?: return Result.Failed("plan", "无法动态解析 $userdataAlias 的 GPT 条目")
 
@@ -47,15 +58,18 @@ class WindowsInstaller(
         val tailFirst = ref.lastLba + 1
         val tailLast = gpt.lastUsableSector
         val allocatable = (tailLast - tailFirst + 1).coerceAtLeast(0) * ref.sectorBytes
-        if (allocatable < WindowsSpacePlan.MIN_WINDOWS_BYTES) {
-            return Result.Failed("plan", "未分配空间 ${allocatable shr 30}GiB 不足 80GiB，请先回缩容页扩量")
+        val layout = when (val v = WindowsPartitionPlan.verify(allocatable, espBytes, windowsBytes)) {
+            is WindowsPartitionPlan.Verdict.Rejected -> return Result.Failed("plan", v.reason)
+            is WindowsPartitionPlan.Verdict.Ok -> v.layout
         }
+        val spans = WindowsPartitionPlan.spans(tailFirst, tailLast, layout)
+            ?: return Result.Failed("plan", "按 1 MiB 对齐后放不进未分配空间")
 
         val usedNumbers = gpt.entries.map { it.index }.toSet()
-        val number = (1..128).firstOrNull { it !in usedNumbers }
-            ?: return Result.Failed("plan", "GPT 无可用分区号")
-        val firstLba = tailFirst
-        val lastLba = tailLast
+        val freeNumbers = (1..128).filter { it !in usedNumbers }
+        if (freeNumbers.size < 2) return Result.Failed("plan", "GPT 可用分区号不足（需要 ESP 与 Windows 两个）")
+        val espNumber = freeNumbers[0]
+        val windowsNumber = freeNumbers[1]
         val diskPath = "/dev/block/${ref.disk}"
 
         // BCD 不改路线：新分区继承旧 Windows 分区的唯一 GUID（旧条目先轮换新 GUID）。
@@ -77,18 +91,35 @@ class WindowsInstaller(
             inheritedGuid = oldGuid
         }
 
+        val createdEsp = RootExec.run(
+            RootCommand.CreateGptPartition(
+                sgdiskPath = toolbox.sgdisk,
+                diskPath = diskPath,
+                partitionNumber = espNumber,
+                firstLba = spans.espFirstLba,
+                lastLba = spans.espLastLba,
+                typeCode = WindowsPartitionPlan.ESP_TYPE_CODE,
+                partitionName = espAlias,
+            ),
+        )
+        if (createdEsp !is RootResult.Ok) return Result.Failed("partition", "新建 ESP 失败：${describe(createdEsp)}")
+
         val created = RootExec.run(
             RootCommand.CreateGptPartition(
                 sgdiskPath = toolbox.sgdisk,
                 diskPath = diskPath,
-                partitionNumber = number,
-                firstLba = firstLba,
-                lastLba = lastLba,
+                partitionNumber = windowsNumber,
+                firstLba = spans.windowsFirstLba,
+                lastLba = spans.windowsLastLba,
+                typeCode = WindowsPartitionPlan.WINDOWS_TYPE_CODE,
                 partitionName = windowsAlias,
                 uniqueGuid = inheritedGuid,
             ),
         )
-        if (created !is RootResult.Ok) return Result.Failed("partition", "新建 GPT 分区失败：${describe(created)}")
+        if (created !is RootResult.Ok) return Result.Failed("partition", "新建 Windows 分区失败：${describe(created)}")
+
+        val formattedEsp = RootExec.run(RootCommand.FormatVolumeFat32(toolbox.mkfsFat, espAlias))
+        if (formattedEsp !is RootResult.Ok) return Result.Failed("format", "ESP 格式化失败：${describe(formattedEsp)}")
 
         val formatted = RootExec.run(RootCommand.FormatVolumeNtfs(toolbox.mkntfs, windowsAlias))
         if (formatted !is RootResult.Ok) return Result.Failed("format", "mkntfs 失败：${describe(formatted)}")
@@ -107,7 +138,7 @@ class WindowsInstaller(
             )
             if (apply !is RootResult.Ok) return Result.Failed("apply", "wimlib apply 失败：${describe(apply)}")
 
-            val espError = writeEspBootFiles(isoDir)
+            val espError = writeEspBootFiles(isoDir, espAlias)
             if (espError != null) return Result.Failed("esp", espError)
 
             return Result.Done(windowsAlias)
@@ -118,9 +149,9 @@ class WindowsInstaller(
     }
 
     /** ESP 启动文件写入（bootmgfw + fallback BOOTAA64）；成功返回 null，失败返回原因。 */
-    private fun writeEspBootFiles(isoDir: String): String? {
-        val espMount = "/data/local/tmp/caihong-mounts/esp"
-        val mounted = RootExec.run(RootCommand.MountVolumeWritableFat("esp"))
+    private fun writeEspBootFiles(isoDir: String, espAlias: String = "esp"): String? {
+        val espMount = "/data/local/tmp/caihong-mounts/$espAlias"
+        val mounted = RootExec.run(RootCommand.MountVolumeWritableFat(espAlias))
         if (mounted !is RootResult.Ok) return "ESP 可写挂载失败：${describe(mounted)}"
         try {
             val copies = listOf(
@@ -133,7 +164,7 @@ class WindowsInstaller(
             }
             return null
         } finally {
-            RootExec.run(RootCommand.UnmountVolume("esp"))
+            RootExec.run(RootCommand.UnmountVolume(espAlias))
         }
     }
 
