@@ -1,0 +1,34 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%M%
+CatalogFile=tb710adsp.cat
+DriverVer=01/02/2027,1.0.0.31
+
+[Manufacturer]
+%M%=Standard,NTARM64
+
+[Standard.NTARM64]
+%DevDesc%=Adsp_Inst, ROOT\TB710ADSP
+
+[Adsp_Inst.NTARM64]
+CopyFiles=Adsp_Copy
+
+[Adsp_Copy]
+tb710adsp.sys
+
+[Adsp_Inst.NTARM64.Services]
+AddService = tb710adsp, 0x00000002, Adsp_Svc
+
+[Adsp_Svc]
+DisplayName = %SvcDesc%
+ServiceType = 1
+StartType = 3
+ErrorControl = 1
+ServiceBinary = %13%\tb710adsp.sys
+
+[Strings]
+M="OPD2404 WoA Audio Test"
+DevDesc="OPD2404 ADSP PIL Probe (TB710ADSP)"
+SvcDesc="OPD2404 ADSP PIL Probe"
