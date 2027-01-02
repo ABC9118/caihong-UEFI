@@ -22,7 +22,7 @@ object NativeToolbox {
     private const val ASSET_DIR = "tools"
     private const val REQUIRED_TOOL_COUNT = 3
     private val TOOL_NAMES = listOf(
-        "sgdisk", "mkfs.fat", "pad-f2fs-online-shrink", "mkntfs", "wimlib-imagex",
+        "sgdisk", "mkfs.fat", "pad-f2fs-online-shrink", "mkntfs", "wimlib-imagex", "7zz",
     )
 
     /** 内置工具绝对路径（供 RootCommand 构造；root 域可执行）。 */
@@ -32,6 +32,7 @@ object NativeToolbox {
         val f2fsShrink: String,
         val mkntfs: String,
         val wimlib: String,
+        val sevenZip: String,
     )
 
     @Volatile
@@ -59,7 +60,7 @@ object NativeToolbox {
                 if (out.exists() && out.length() > 0L) out.setExecutable(true, false)
                 out.absolutePath
             }
-            return Tools(paths[0], paths[1], paths[2], paths[3], paths[4]).also { cached = it }
+            return Tools(paths[0], paths[1], paths[2], paths[3], paths[4], paths[5]).also { cached = it }
         }
     }
 }

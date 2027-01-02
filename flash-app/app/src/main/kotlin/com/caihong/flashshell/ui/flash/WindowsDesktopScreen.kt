@@ -46,6 +46,7 @@ fun WindowsDesktopScreen(onBack: () -> Unit) {
 
     var picking by remember { mutableStateOf(false) }
     var wim by remember { mutableStateOf<File?>(null) }
+    var isoPath by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var log by remember { mutableStateOf<String?>(null) }
     var stage by remember { mutableStateOf<WindowsDesktop.Stage?>(null) }
@@ -61,17 +62,23 @@ fun WindowsDesktopScreen(onBack: () -> Unit) {
         AppFilePickerDialog(
             title = "选择 Windows 镜像",
             hint = "选择 install.wim（已解包/已注入驱动的镜像文件）。",
-            suffixes = listOf(".wim", ".esd"),
+            suffixes = listOf(".wim", ".esd", ".iso"),
             onDismiss = { picking = false },
             onPick = { entry: FileEntry ->
                 picking = false
-                busy = true
-                scope.launch {
-                    wim = withContext(Dispatchers.IO) {
-                        runCatching { PickedFile.importToPrivate(context, entry.path, File(context.filesDir, "win-wim")) }.getOrNull()
+                if (entry.name.endsWith(".iso", ignoreCase = true)) {
+                    isoPath = entry.path
+                    wim = null
+                    log = "已选 ISO：${entry.name}（点「解包 ISO」抽 install.wim）"
+                } else {
+                    busy = true
+                    scope.launch {
+                        wim = withContext(Dispatchers.IO) {
+                            runCatching { PickedFile.importToPrivate(context, entry.path, File(context.filesDir, "win-wim")) }.getOrNull()
+                        }
+                        busy = false
+                        log = if (wim == null) "导入 WIM 失败" else "已选 ${wim?.name}"
                     }
-                    busy = false
-                    log = if (wim == null) "导入 WIM 失败" else "已选 ${wim?.name}"
                 }
             },
         )
@@ -119,6 +126,25 @@ fun WindowsDesktopScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     GlasmioButton(onClick = { picking = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                         Text(wim?.name ?: "选择 wim 文件")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    isoPath?.let { p ->
+                        Spacer(Modifier.height(8.dp))
+                        Text("已选 ISO：$p", style = GlasmioTheme.typography.bodySmall)
+                        Spacer(Modifier.height(4.dp))
+                        GlasmioButton(
+                            onClick = {
+                                busy = true; log = "正在从 ISO 解包 install.wim（7zz）…"
+                                scope.launch {
+                                    val r = withContext(Dispatchers.IO) { runCatching { engine.extractWim(p) }.getOrNull() }
+                                    if (r is File) { wim = r; log = "已解包到 ${r.absolutePath}" }
+                                    else log = r?.toString() ?: "解包失败"
+                                    busy = false
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("解包 ISO → install.wim") }
                     }
                     Spacer(Modifier.height(8.dp))
                     GlasmioButton(

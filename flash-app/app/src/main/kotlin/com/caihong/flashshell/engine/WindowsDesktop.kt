@@ -31,6 +31,7 @@ class WindowsDesktop(private val context: Context) {
         const val DISK_GUID = "23E38A40-49D6-7D76-A436-D3E752F1A4F6"
         const val WIN_GUID = "26E49D46-60D9-417B-BA39-292520713D69"
         const val HIVE_SNAPSHOT = "/data/local/tmp/SYSTEM.caihong-good"
+        const val WIM_OUT = "/data/local/tmp/caihong-wim/install.wim"
     }
 
     class Stage(val genState: Int?, val setupExe: Int?, val cmdLine: String?) {
@@ -227,6 +228,16 @@ class WindowsDesktop(private val context: Context) {
         mk(winNo, "windows", "0700", span.windows, WIN_GUID)?.let { return it }
         RootExec.run(RootCommand.SgdiskSetDiskGuid(toolbox.sgdisk, DISK, DISK_GUID))
         return null
+    }
+
+    /** ISO（UDF）→ 抽 sources/install.wim（7zz）→ 返回 wim 文件；失败返回原因。 */
+    fun extractWim(isoPath: String): Any {
+        val out = File(WIM_OUT)
+        out.delete()
+        val r = RootExec.run(RootCommand.ExtractWimFromIso(toolbox.sevenZip, isoPath, out.absolutePath), 1800)
+        if (r !is RootResult.Ok) return "7zz 解包失败：${describe(r)}"
+        if (!out.exists() || out.length() < 1_000_000L) return "解包后没有 install.wim（可能是 esd 版 ISO，不支持）"
+        return out
     }
 
     /** 备份 / 还原已知好的 SYSTEM hive 快照。 */

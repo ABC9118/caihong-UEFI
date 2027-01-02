@@ -869,6 +869,25 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
+    /**
+     * 从 Windows ISO（UDF）里抽出 sources/install.wim（7zz 控制台，aarch64）。
+     * 7zz 的 stdout 直接重定向到文件：`7zz x -so <iso> sources/install.wim > out`。
+     */
+    data class ExtractWimFromIso(val sevenZipPath: String, val isoPath: String, val outPath: String) : RootCommand(
+        listOf(
+            "su", "-c",
+            "mkdir -p ${shQuote(outPath.substringBeforeLast('/'))} && " +
+                "${shQuote(sevenZipPath)} x -so ${shQuote(isoPath)} sources/install.wim > ${shQuote(outPath)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sevenZipPath)
+            requireCleanAbsolutePath(isoPath)
+            requireCleanAbsolutePath(outPath)
+            require(isoPath.endsWith(".iso", ignoreCase = true)) { "not an iso: $isoPath" }
+        }
+    }
+
     /** ntfsfix -d 清脏位（ntfs-3g 拒绝对脏卷 rw 挂载）。 */
     data class NtfsFix(val device: String) : RootCommand(
         listOf("su", "-c", "/system_ext/bin/ntfsfix -d ${shQuote(device)}"),
