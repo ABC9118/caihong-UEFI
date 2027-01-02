@@ -71,11 +71,12 @@ jobs:
           export MSYS_NO_PATHCONV=1
           export MSYS2_ARG_CONV_EXCL='*'
           W10="/c/Program Files (x86)/Windows Kits/10"
-          WV=$(ls "$W10/Include" | sort -r | head -1)
-          LIB="$W10/Lib/$WV/km/arm64"
-          D="$PWD/vendor/woa-opd2404/tools/adsp_pil_probe"
-          KIT="$PWD/work/SM8550Kit/include"
-          IK="$PWD/work/QcomIris/kits/sm8550"
+          LIB=""
+          for d in "$W10/Lib"/*; do [ -d "$d/km/arm64" ] && LIB=$(cygpath -w "$d/km/arm64"); done
+          R=$(pwd -W)
+          D="$R/vendor/woa-opd2404/tools/adsp_pil_probe"
+          KIT="$R/work/SM8550Kit/include"
+          IK="$R/work/QcomIris/kits/sm8550"
           mkdir -p "$D/out"
           CF="--target=aarch64-pc-windows-msvc -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -mgeneral-regs-only -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-but-set-variable"
           clang $CF -I"$D" -I"$KIT" -I"$IK" -c "$D/tb710adsp.c" -o "$D/out/tb710adsp.obj"
@@ -95,18 +96,19 @@ jobs:
           export MSYS_NO_PATHCONV=1
           export MSYS2_ARG_CONV_EXCL='*'
           W10="/c/Program Files (x86)/Windows Kits/10"
-          WV=$(ls "$W10/Include" | sort -r | head -1)
-          LIB="$W10/Lib/$WV/km/arm64"
+          LIB=""
+          for d in "$W10/Lib"/*; do [ -d "$d/km/arm64" ] && LIB=$(cygpath -w "$d/km/arm64"); done
+          R=$(pwd -W)
           CF="--target=aarch64-pc-windows-msvc -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -mgeneral-regs-only -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-but-set-variable"
           # battery
-          DB="$PWD/vendor/woa-opd2404/tools/tb710batt"
+          DB="$R/vendor/woa-opd2404/tools/tb710batt"
           mkdir -p "$DB/out"
           clang $CF -I"$DB" -c "$DB/tb710batt.c" -o "$DB/out/tb710batt.obj"
           lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /INTEGRITYCHECK /OUT:"$DB/out/tb710batt.sys" \
             "$DB/out/tb710batt.obj" "/LIBPATH:$LIB" ntoskrnl.lib hal.lib
           cp "$DB/tb710batt.inf" "$DB/out/"
           # pep
-          DP="$PWD/vendor/woa-opd2404/tools/tb710pep"
+          DP="$R/vendor/woa-opd2404/tools/tb710pep"
           mkdir -p "$DP/out"
           clang $CF -I"$DP" -c "$DP/tb710pep.c" -o "$DP/out/tb710pep.obj"
           lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /INTEGRITYCHECK /OUT:"$DP/out/tb710pep.sys" \
