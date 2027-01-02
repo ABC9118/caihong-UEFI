@@ -122,7 +122,10 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           foreach ($d in 'adsp_pil_probe','tb710batt','tb710pep') {
             $src = "vendor\woa-opd2404\tools\$d\out"
-            if (Test-Path $src) { Copy-Item "$src\*" "$out\$d\" -Recurse -Force -EA SilentlyContinue }
+            if (Test-Path $src) {
+              New-Item -ItemType Directory -Force -Path "$out\$d" | Out-Null
+              Copy-Item "$src\*" "$out\$d\" -Recurse -Force
+            } else { Write-Host "missing $src" }
           }
           # sign whatever .sys/*.inf landed in the package dirs with an ephemeral cert
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-adsp-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature
