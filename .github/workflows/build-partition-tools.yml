@@ -137,7 +137,7 @@ jobs:
           curl -sSL -o "$RUNNER_TEMP/7z-src.tar.xz"             https://github.com/ip7z/7zip/releases/download/26.07/7z2607-src.tar.xz
           mkdir -p "$RUNNER_TEMP/7zsrc" && tar xf "$RUNNER_TEMP/7z-src.tar.xz" -C "$RUNNER_TEMP/7zsrc"
           cd "$RUNNER_TEMP/7zsrc/CPP/7zip/Bundles/Alone2"
-          make -f makefile.gcc -j"$(nproc)" CC="$CC" CXX="$CXX" MY_LIBS="" 2>&1 | tail -8
+          make -f makefile.gcc -j"$(nproc)" CC="$CC" CXX="$CXX" MY_LIBS="" LIB2="" 2>&1 | tail -8
           find . -name '7zz' -o -name '7za' | head
           cp 7zz "$RUNNER_TEMP/7zsrc/7zz"
           file "$RUNNER_TEMP/7zsrc/7zz"
