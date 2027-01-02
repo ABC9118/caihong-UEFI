@@ -103,7 +103,8 @@ function Add-Inf([string]$rel) {
     if (-not (Test-Path -LiteralPath $inf)) { L ("missing inf {0}" -f $rel); return $false }
     for ($i = 1; $i -le 3; $i++) {
         $c = Run 'pnputil.exe' ('/add-driver "{0}" /install' -f $inf)
-        if ($c -eq 0) { return $true }
+        # 0 = installed, 259 (ERROR_NO_MORE_ITEMS) = package staged but no device needed an update
+        if ($c -eq 0 -or $c -eq 259) { return $true }
         Start-Sleep -Seconds 5
     }
     return $false
