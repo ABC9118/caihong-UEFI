@@ -387,3 +387,41 @@ sync; md5sum ...; umount /mnt/wr
 5. hive：GenState 6→4、ChildCompletion\setup.exe 1→0（清）→ 4→7 + setup.exe 3 → `CmdLine=cmd /c C:\oc.cmd`，每步干净 hive + 删 LOG；
 6. 卷根 `oc.cmd`；重启 →「正在准备 Windows」等 5–10 分钟 → Administrator 桌面；
 7. 进桌面后：清 `Setup\CmdLine`（防 oc 循环），要装驱动就用 Setup CmdLine 的 SYSTEM 通道。
+
+
+---
+
+## 附：安卓 App 要改的事项（待逐条实现，2027-01-02 复盘）
+
+### A. 硬阻塞（不改装不上）
+
+1. ISO 不能 loop 挂载（内核无 iso9660）→ 只接受已抽好的 install.wim，或在 app 里做 ISO9660 解析。
+2. NTFS 不能 `mount -t ntfs3` → 改 `/system_ext/bin/ntfs-3g`（FUSE，`-o big_writes`，先 `ntfsfix -d`，写完 `sync`）。
+3. 新建分区后内核看不到新节点（BLKRRPART EBUSY）→ bundle `parted` 做 rm/mkpart（BLKPG）刷内核，或做成「建完分区重启后再继续」两阶段。
+4. parted 会改盘 GUID → 建之前记录旧 GUID，建后 `sgdisk --disk-guid=` / `--partition-guid=` 恢复（盘 23E38A40…、windows 26E49D46…）。
+5. BCD 必须写对：default = Windows 11 loader（不是 Windows Setup）、device = 26E49D46 + 盘 GUID、`\Windows\system32\winload.efi`、`SafeBoot=0`；不能照抄旧 ESP 的 BCD。
+6. ESP 要现做：mkfs.fat → 从卷取 bootmgfw.efi / Fonts → 写 BCD。不要 tar 还原。
+7. 剥 `Specialize.xml` 的 SpBcd（20978→19892 B，md5 0572ed58…）。
+8. Setup 状态机（3 步 restart）：原样 boot → 改 `ChildCompletion\setup.exe` 1→3 → 改 `Setup\CmdLine` → `cmd /c C:\oc.cmd` → 桌面。
+
+### B. 新增/改造模块
+
+9. HiveEditor：离线读写 SYSTEM hive（DWORD 内联在 vk+8；REG_SZ data 独立格），只在干净 hive 上改、改完删 LOG1/2；保存「已知好」快照用于回滚。
+10. oc.cmd 生成器（屏幕打印 + 日志 + net user/autologon/清 Setup 键/bcdedit testsigning/certutil 两证书/pnputil scan-devices/`shutdown /r /t 3 /f`+PowerShell 兜底）。
+11. 驱动：Dism++ 注入 DriverStore（PC 侧）；App 只做 testsigning+证书+scan-devices。
+12. 重启编排：每步之间重启；状态机控制器。
+
+### C. 既有代码要改的
+
+13. RootExec 补 parted/ntfs-3g/ntfsfix/wimlib 调用；删 MountIsoReadOnly。
+14. WindowsInstaller.install() 按实测重写；dropDrivers（任务 XML）实测没跑起来，废弃 → 统一 oc.cmd 的 certutil+pnputil。
+15. IsoDownloader 保留为「拿 ISO」入口；后续要么提示 PC 侧抽 wim，要么引入解 ISO 的能力。
+16. 四步向导第 4 步文案按新链路改。
+
+### D. 用户新定的产品结构（2027-01-02）
+
+- **缩容**独立入口；**分区**独立入口：
+  - 类 DiskGenius 的分区管理：图形化显示（只显示 userdata 及其后的分区）、自由删除/创建分区、自由选择分区类型（ESP / MSR / Basic Data / Linux…）。
+  - 需要：GPT 导出/回滚（sgdisk --backup / --load-backup）、改后刷内核视图、保持盘 GUID、1MiB 对齐、userdata 与系统关键分区不可删的护栏、操作确认。
+- **Windows 安装**：支持多系统（保留旧系统），或「先删除原系统再重装」两种模式；安装目标可以是已有 NTFS 分区或新建的分区。
+- 驱动注入（WiFi 目前仍不通）待查：`pnputil /enum-devices /class net` 看设备/错误码、`setupapi.dev.log`、DriverStore 里 qcwlan/bridge 是否都在、testsigning 是否真的 on。
