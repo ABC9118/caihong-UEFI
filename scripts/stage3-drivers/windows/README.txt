@@ -5,6 +5,8 @@ Unattended, manifest-driven driver injection for Windows 11 ARM64.
 
   manifest.json            <- what to install (id / version / files / verify nodes)
   inject-drivers.ps1       <- the injector (reads manifest.json; -Auto = no UI)
+  inject-drivers.cmd       <- double-click wrapper: runs it, shows summary, pauses
+  install-drivers.cmd      <- double-click wrapper for the manual script, pauses
   install-drivers.ps1      <- manual/interactive fallback (no manifest needed)
   trigger-setup-complete.cmd   copy to C:\Windows\Setup\Scripts\SetupComplete.cmd
   trigger-runonce.cmd          arm RunOnce (next logon)
