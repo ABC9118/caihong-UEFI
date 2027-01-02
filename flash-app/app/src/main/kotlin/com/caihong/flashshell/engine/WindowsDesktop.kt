@@ -1,6 +1,7 @@
 package com.caihong.flashshell.engine
 
 import android.content.Context
+import com.caihong.flashshell.data.GptTableParser
 import com.caihong.flashshell.data.SystemHive
 import java.io.File
 
@@ -27,6 +28,9 @@ class WindowsDesktop(private val context: Context) {
         const val MNT = "/data/local/tmp/caihong-mounts/win"
         const val ESP_MNT = "/data/local/tmp/caihong-mounts/esp"
         const val OC_CMD = "cmd /c C:\\oc.cmd"
+        const val DISK_GUID = "23E38A40-49D6-7D76-A436-D3E752F1A4F6"
+        const val WIN_GUID = "26E49D46-60D9-417B-BA39-292520713D69"
+        const val HIVE_SNAPSHOT = "/data/local/tmp/SYSTEM.caihong-good"
     }
 
     class Stage(val genState: Int?, val setupExe: Int?, val cmdLine: String?) {
@@ -38,6 +42,16 @@ class WindowsDesktop(private val context: Context) {
         is RootResult.Failed -> r.message
         is RootResult.Denied -> r.message
         is RootResult.Ok -> "exit ${r.exitCode}"
+    }
+
+    private fun sgdiskText(): String? =
+        (RootExec.run(RootCommand.SgdiskPrintTool(toolbox.sgdisk, DISK)) as? RootResult.Ok)?.stdout
+
+    /** 按 GPT 名（windows / esp）动态找设备节点（by-name 不刷新，只能 /dev/block/sdaN）。 */
+    private fun nodeOf(name: String, text: String?): String? {
+        val t = text ?: sgdiskText() ?: return null
+        val line = GptTableParser.findByName(t, name) ?: return null
+        return GptTableParser.deviceNode(DISK, line.index)
     }
 
     private fun mountWin(writable: Boolean = true): String? {
@@ -54,7 +68,9 @@ class WindowsDesktop(private val context: Context) {
      * 全新装：mkntfs → wimlib apply → 剥 SpBcd → 写 oc.cmd / 证书。返回 null 成功，否则原因。
      */
     fun applyImage(wimFile: File): String? {
-        val fmt = RootExec.run(RootCommand.FormatVolumeNtfs(toolbox.mkntfs, "windows", "sda17"))
+        val winDev = nodeOf("windows", null) ?: return "找不到名为 windows 的分区（先用「一键按推荐布局建分区」）"
+        val winName = winDev.substringAfterLast('/')
+        val fmt = RootExec.run(RootCommand.FormatVolumeNtfs(toolbox.mkntfs, "windows", winName))
         if (fmt !is RootResult.Ok) return "mkntfs 失败：${describe(fmt)}"
         mountWin(true)?.let { return it }
         try {
@@ -100,9 +116,11 @@ class WindowsDesktop(private val context: Context) {
 
     /** ESP 现做：mkfs.fat → 写 bootmgfw/bootaa64/Fonts/BCD（assets 里那份实测能过的 BCD）。 */
     fun buildEsp(): String? {
-        val fat = RootExec.run(RootCommand.FormatVolumeFat32(toolbox.mkfsFat, "esp", "sda15"))
+        val espDev = nodeOf("esp", null) ?: return "找不到名为 esp 的分区"
+        val espName = espDev.substringAfterLast('/')
+        val fat = RootExec.run(RootCommand.FormatVolumeFat32(toolbox.mkfsFat, "esp", espName))
         if (fat !is RootResult.Ok) return "mkfs.fat 失败：${describe(fat)}"
-        val m = RootExec.run(RootCommand.MountVolumeWritableFat("esp", "sda15"))
+        val m = RootExec.run(RootCommand.MountVolumeWritableFat("esp", espName))
         if (m !is RootResult.Ok) return "ESP 挂载失败：${describe(m)}"
         try {
             val esp = File(ESP_MNT)
@@ -110,10 +128,9 @@ class WindowsDesktop(private val context: Context) {
             File(esp, "EFI/Boot").mkdirs()
             File(esp, "EFI/Microsoft/Boot/Fonts").mkdirs()
             val src = File(MNT, "Windows/Boot/EFI/bootmgfw.efi")
-            if (src.exists()) {
-                src.copyTo(File(mb, "bootmgfw.efi"), overwrite = true)
-                src.copyTo(File(esp, "EFI/Boot/bootaa64.efi"), overwrite = true)
-            }
+            if (!src.exists()) return "找不到 bootmgfw.efi（先写入镜像）"
+            src.copyTo(File(mb, "bootmgfw.efi"), overwrite = true)
+            src.copyTo(File(esp, "EFI/Boot/bootaa64.efi"), overwrite = true)
             val fonts = File(MNT, "Windows/Boot/Fonts")
             fonts.listFiles()?.forEach { it.copyTo(File(esp, "EFI/Microsoft/Boot/Fonts/${it.name}"), true) }
             context.assets.open("boot/bcd-windows11.bin").use { input ->
@@ -173,6 +190,92 @@ class WindowsDesktop(private val context: Context) {
             umountWin()
         }
     }
+    /** 一键推荐布局：esp 1.66 GiB + msr 16 MiB + windows 占满（尾部留 60 GiB）。 */
+    fun createRecommendedLayout(): String? {
+        val text = sgdiskText() ?: return "读分区表失败"
+        val gap = GptTableParser.freeGapAfter(text) ?: return "userdata 之后没有空闲空间"
+        val last = GptTableParser.lastUsable(text)
+        val span = GptTableParser.recommended(gap.first, last) ?: return "空间不足（需要 esp+msr+Windows≥80GiB+60GiB）"
+        RootExec.run(RootCommand.SgdiskBackupGpt(toolbox.sgdisk, DISK, "/data/local/tmp/gpt-before-layout.bin"))
+
+        val old = listOf("esp", "msr", "windows").mapNotNull { GptTableParser.findByName(text, it) }
+        for (p in old) {
+            RootExec.run(RootCommand.PartedRemove("/data/local/tmp/tools/parted", DISK, p.index))
+        }
+        val after = sgdiskText()
+        val used = GptTableParser.lines(after ?: text).map { it.index }.toSet()
+        var n = 1
+        fun next(): Int { while (n in used) n++; return n++ }
+        val espNo = next(); val msrNo = next(); val winNo = next()
+
+        fun mk(no: Int, name: String, code: String, range: LongRange, guid: String? = null): String? {
+            val r = RootExec.run(
+                RootCommand.CreateGptPartition(
+                    sgdiskPath = toolbox.sgdisk, diskPath = DISK, partitionNumber = no,
+                    firstLba = range.first, lastLba = range.last, typeCode = code,
+                    partitionName = name, uniqueGuid = guid,
+                ),
+            )
+            if (r !is RootResult.Ok) return "建 $name 失败：${describe(r)}"
+            val parted = "/data/local/tmp/tools/parted"
+            RootExec.run(RootCommand.PartedRemove(parted, DISK, no))
+            RootExec.run(RootCommand.PartedMkPart(parted, DISK, name.lowercase(), if (name == "esp") "fat32" else "ntfs", range.first, range.last))
+            return null
+        }
+        mk(espNo, "esp", "EF00", span.esp)?.let { return it }
+        mk(msrNo, "msr", "0C01", span.msr)?.let { return it }
+        mk(winNo, "windows", "0700", span.windows, WIN_GUID)?.let { return it }
+        RootExec.run(RootCommand.SgdiskSetDiskGuid(toolbox.sgdisk, DISK, DISK_GUID))
+        return null
+    }
+
+    /** 备份 / 还原已知好的 SYSTEM hive 快照。 */
+    fun snapshotHive(): String? {
+        mountWin(false)?.let { return it }
+        try {
+            File(MNT, "Windows/System32/config/SYSTEM").copyTo(File(HIVE_SNAPSHOT), true)
+            return null
+        } catch (e: Exception) {
+            return "备份 hive 失败：${e.message}"
+        } finally { umountWin() }
+    }
+
+    fun restoreHive(): String? {
+        if (!File(HIVE_SNAPSHOT).exists()) return "没有 hive 快照"
+        mountWin(true)?.let { return it }
+        try {
+            SystemHive(File(MNT, "Windows/System32/config/SYSTEM")).restoreFrom(File(HIVE_SNAPSHOT))
+            return null
+        } catch (e: Exception) {
+            return "还原 hive 失败：${e.message}"
+        } finally { umountWin() }
+    }
+
+    /** GeneralizationState → 7（若 Windows 自己没写成 7 时兜底）。 */
+    fun stageGenState7(): String? {
+        mountWin(true)?.let { return it }
+        try {
+            val hive = SystemHive(File(MNT, "Windows/System32/config/SYSTEM"))
+            if (!hive.isClean()) return "hive 不干净"
+            hive.setDword("GeneralizationState", 7)
+            return null
+        } catch (e: Exception) { return "改 hive 失败：${e.message}" } finally { umountWin() }
+    }
+
+    /** 清 Setup 状态（进桌面后防 oc.cmd 循环重启）。 */
+    fun cleanSetupState(): String? {
+        mountWin(true)?.let { return it }
+        try {
+            val hive = SystemHive(File(MNT, "Windows/System32/config/SYSTEM"))
+            if (!hive.isClean()) return "hive 不干净"
+            hive.setStringInPlace("CmdLine", "")
+            hive.setDword("OOBEInProgress", 0)
+            hive.setDword("SystemSetupInProgress", 0)
+            return null
+        } catch (e: Exception) { return "改 hive 失败：${e.message}" } finally { umountWin() }
+    }
+
+
 }
 
 private val OC_SCRIPT: String = buildString {

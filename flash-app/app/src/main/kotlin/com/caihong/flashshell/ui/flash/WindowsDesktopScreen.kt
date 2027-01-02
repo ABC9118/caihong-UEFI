@@ -78,6 +78,34 @@ fun WindowsDesktopScreen(onBack: () -> Unit) {
     }
 
     AtlasPage(title = "安装 Windows（新流程）", subtitle = "写镜像 → 建 ESP → 三次重启进桌面") {
+        item(key = "wd-layout-label") { AtlasSectionLabel(text = "⓪ 一键布局") }
+        item(key = "wd-layout") {
+            GlasmioCard {
+                GlasmioCardTitle(title = "按推荐布局建分区")
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 16.dp)) {
+                    Text(
+                        "esp 1.66 GiB + msr 16 MiB + windows（剩余，尾部留 60 GiB 给 Linux）。" +
+                            "会先备份 GPT，会删除现有的 esp/msr/windows 分区。",
+                        style = GlasmioTheme.typography.bodySmall,
+                        color = LocalGlassColors.current.secondaryContent,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    GlasmioButton(
+                        onClick = {
+                            busy = true; log = "正在按推荐布局建分区…"
+                            scope.launch {
+                                val r = withContext(Dispatchers.IO) { runCatching { engine.createRecommendedLayout() }.getOrNull() }
+                                log = r ?: "已按推荐布局建好 esp / msr / windows"
+                                busy = false
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("一键建分区") }
+                }
+            }
+        }
+
         item(key = "wd-wim-label") { AtlasSectionLabel(text = "① 镜像文件（wim）") }
         item(key = "wd-wim") {
             GlasmioCard {
@@ -186,6 +214,58 @@ fun WindowsDesktopScreen(onBack: () -> Unit) {
                             },
                             enabled = !busy,
                         ) { Text("置 CmdLine→oc.cmd") }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row {
+                        GlasmioButton(
+                            onClick = {
+                                busy = true; log = null
+                                scope.launch {
+                                    val r = withContext(Dispatchers.IO) { runCatching { engine.stageGenState7() }.getOrNull() }
+                                    log = r ?: "已置 GeneralizationState = 7"
+                                    busy = false; refreshStage()
+                                }
+                            },
+                            enabled = !busy,
+                        ) { Text("GenState→7") }
+                        Spacer(Modifier.padding(4.dp))
+                        GlasmioButton(
+                            onClick = {
+                                busy = true; log = null
+                                scope.launch {
+                                    val r = withContext(Dispatchers.IO) { runCatching { engine.cleanSetupState() }.getOrNull() }
+                                    log = r ?: "已清 Setup 状态（CmdLine/OOBE 标志）"
+                                    busy = false; refreshStage()
+                                }
+                            },
+                            enabled = !busy,
+                        ) { Text("清 Setup 状态") }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row {
+                        GlasmioButton(
+                            onClick = {
+                                busy = true; log = null
+                                scope.launch {
+                                    val r = withContext(Dispatchers.IO) { runCatching { engine.snapshotHive() }.getOrNull() }
+                                    log = r ?: "已备份 SYSTEM hive 快照"
+                                    busy = false
+                                }
+                            },
+                            enabled = !busy,
+                        ) { Text("备份 hive") }
+                        Spacer(Modifier.padding(4.dp))
+                        GlasmioButton(
+                            onClick = {
+                                busy = true; log = null
+                                scope.launch {
+                                    val r = withContext(Dispatchers.IO) { runCatching { engine.restoreHive() }.getOrNull() }
+                                    log = r ?: "已还原 SYSTEM hive 快照"
+                                    busy = false; refreshStage()
+                                }
+                            },
+                            enabled = !busy,
+                        ) { Text("还原 hive") }
                     }
                     Spacer(Modifier.height(6.dp))
                     GlasmioButton(onClick = { refreshStage() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {

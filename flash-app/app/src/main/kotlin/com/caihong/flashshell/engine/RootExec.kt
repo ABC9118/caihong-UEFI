@@ -890,6 +890,19 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
+    /** sgdisk --disk-guid：parted 重写 GPT 会换掉磁盘 GUID（BCD 的 device 会对不上）→ 改回原值。 */
+    data class SgdiskSetDiskGuid(val sgdiskPath: String, val disk: String, val guid: String) : RootCommand(
+        listOf("su", "-c", "${shQuote(sgdiskPath)} --disk-guid=$guid ${shQuote(disk)}"),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
+            require(guid.matches(Regex("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"))) {
+                "invalid disk guid: $guid"
+            }
+        }
+    }
+
     /** sgdisk --backup 整盘 GPT 快照（分区管理改动前自动做）。 */
     data class SgdiskBackupGpt(val sgdiskPath: String, val disk: String, val destPath: String) : RootCommand(
         listOf("su", "-c", "${shQuote(sgdiskPath)} --backup=${shQuote(destPath)} ${shQuote(disk)}"),

@@ -156,10 +156,9 @@ fun DeployScreen(
                     summary = stringResource(R.string.deploy_windows_summary),
                     icon = Icons.Default.Info,
                     tone = AtlasColors.Windows,
-                    enabled = gate?.get(DeployGate.System.Windows)?.open == true,
-                    blockedReason = gateBlockedText(gate?.get(DeployGate.System.Windows)),
+                    enabled = true,
                     detail = installDetail(reading?.windowsInstalled),
-                    onClick = if (gate?.get(DeployGate.System.Windows)?.open == true) onStartWinDesk else null,
+                    onClick = onStartWinDesk,
                     showTopSeparator = false,
                 )
                 DeployMethodRow(

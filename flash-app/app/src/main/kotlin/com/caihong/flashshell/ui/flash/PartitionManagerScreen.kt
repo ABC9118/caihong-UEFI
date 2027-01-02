@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToLong
 
 private const val GIB = 1073741824L
+private const val WINDOWS_DISK_GUID = "23E38A40-49D6-7D76-A436-D3E752F1A4F6"
 private const val SECTOR = 4096L
 
 /** sgdisk --print 里的一行（只保留 userdata 及其后的条目）。 */
@@ -126,7 +127,7 @@ fun PartitionManagerScreen(onBack: () -> Unit) {
                 RootExec.run(RootCommand.SgdiskBackupGpt(tools.sgdisk, disk, "/data/local/tmp/gpt-before-del-$p.index.bin"))
                 val d = RootExec.run(RootCommand.PartedRemove("/data/local/tmp/tools/parted", disk, p.index))
                 if (d !is RootResult.Ok) return@withContext "删除失败：${describe(d)}"
-                // 让 GPT 与内核一致：parted 已同时改了两边
+                RootExec.run(RootCommand.SgdiskSetDiskGuid(tools.sgdisk, disk, WINDOWS_DISK_GUID))
                 null
             }
             msg = r ?: "已删除分区 ${p.index}（${p.name}）"
@@ -154,6 +155,7 @@ fun PartitionManagerScreen(onBack: () -> Unit) {
                 )
                 if (c !is RootResult.Ok) return@withContext "新建失败：${describe(c)}"
                 refreshKernel(nextIndex, typeName.ifBlank { "part" }, fs, gap.start, end)
+                RootExec.run(RootCommand.SgdiskSetDiskGuid(tools.sgdisk, disk, WINDOWS_DISK_GUID))
                 null
             }
             msg = r ?: "已新建分区 $nextIndex（${typeName}，${sizeGib} GiB）"
@@ -293,6 +295,24 @@ fun PartitionManagerScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+
+        item(key = "pm-rollback") {
+            GlasmioButton(
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) {
+                            RootExec.run(RootCommand.RestoreGptTable(tools.sgdisk, disk, "/data/local/tmp/gpt-before-new.bin"))
+                        }
+                        msg = if (r is RootResult.Ok) "已从 gpt-before-new.bin 回滚分区表（重启后生效）" else "回滚失败：${describe(r)}"
+                        busy = false
+                        reload()
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("回滚上一次 GPT（gpt-before-new.bin）") }
         }
 
         item(key = "pm-refresh") {
