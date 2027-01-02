@@ -288,15 +288,25 @@ jobs:
           $outRoot = 'C:\build\out-gpu-win'
           New-Item -ItemType Directory -Force -Path $outRoot | Out-Null
           Copy-Item C:\build\Adreno750.sys $outRoot
-          # TB710FU full INF (has the UMD AddReg + InstalledDisplayDrivers entries)
-          # with the UMD CopyFiles dropped: the UMD dlls are third-party binaries
-          # shipped separately (win-drivers\gpu\umd) and copied by the injector.
+          # Win INF = the PE INF (it signs cleanly: KMD-only file list) with the
+          # TB710FU full AddReg block (UMD names / InstalledDisplayDrivers /
+          # Vulkan ICD). The UMD dlls are third-party binaries shipped separately
+          # (win-drivers\gpu\umd) and copied to System32 by the injector.
           $infSrc = 'C:\tb710fu\drivers\tb710gpu\Adreno750.inf'
           if (-not (Test-Path $infSrc)) { throw "missing $infSrc" }
-          $inf = Get-Content $infSrc -Raw
-          $inf = $inf.Replace('CopyFiles=Adreno750_Kmd,Adreno750_Umd,Adreno750_Umd32', 'CopyFiles=Adreno750_Kmd')
-          $inf = $inf.Replace('DriverVer=12/22/2026,1.0.27.0', 'DriverVer=01/02/2027,1.0.28.0')
+          $peInf = Get-Content "$env:GITHUB_WORKSPACE\scripts\stage3-drivers\gpu\Adreno750-pe.inf" -Raw
+          $full = Get-Content $infSrc -Raw
+          $a = $full.IndexOf('[Adreno750_AddReg]')
+          $b = $full.IndexOf('[Adreno750_Inst.Services]')
+          if ($a -lt 0 -or $b -le $a) { throw 'full INF AddReg block not found' }
+          $addreg = $full.Substring($a, $b - $a)
+          $c = $peInf.IndexOf('[Adreno750_AddReg]')
+          $d = $peInf.IndexOf('[Adreno750_Inst.Services]')
+          if ($c -lt 0 -or $d -le $c) { throw 'PE INF AddReg block not found' }
+          $inf = $peInf.Substring(0, $c) + $addreg + $peInf.Substring($d)
+          $inf = $inf.Replace('DriverVer=12/31/2026,1.0.0.0', 'DriverVer=01/02/2027,1.0.28.0')
           Set-Content -Path (Join-Path $outRoot 'Adreno750.inf') -Value $inf -NoNewline
+          Write-Host ('win INF written, ' + $inf.Length + ' chars, AddReg lines=' + (($addreg -split "`n").Count))
           $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.sys') -Certificate $cert -HashAlgorithm SHA256
           if (-not $s1.SignerCertificate) { throw 'no signature embedded: Adreno750.sys (win)' }
           New-FileCatalog -Path $outRoot -CatalogFilePath (Join-Path $outRoot 'Adreno750.cat') -CatalogVersion 2 | Out-Null
