@@ -130,6 +130,19 @@ jobs:
           file wimlib-imagex
           ls -l wimlib-imagex
 
+      - name: Build 7za (7-Zip console) for aarch64
+        continue-on-error: true
+        run: |
+          set -eu
+          curl -sSL -o "$RUNNER_TEMP/7z-src.tar.xz"             https://github.com/ip7z/7zip/releases/download/26.07/7z2607-src.tar.xz
+          mkdir -p "$RUNNER_TEMP/7zsrc" && tar xf "$RUNNER_TEMP/7z-src.tar.xz" -C "$RUNNER_TEMP/7zsrc"
+          cd "$RUNNER_TEMP/7zsrc/CPP/7zip/Bundles/Alone2"
+          make -f makefile.gcc -j"$(nproc)" CC="$CC" CXX="$CXX" 2>&1 | tail -8
+          find . -name '7zz' -o -name '7za' | head
+          cp 7zz "$RUNNER_TEMP/7zsrc/7zz"
+          file "$RUNNER_TEMP/7zsrc/7zz"
+          ls -l "$RUNNER_TEMP/7zsrc/7zz"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -137,4 +150,5 @@ jobs:
           path: |
             android-gptfdisk/sgdisk
             ${{ runner.temp }}/wimlib-1.14.4/wimlib-imagex
+            ${{ runner.temp }}/7zsrc/7zz
           if-no-files-found: error
