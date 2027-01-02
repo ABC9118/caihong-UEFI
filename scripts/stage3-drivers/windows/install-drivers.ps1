@@ -249,6 +249,18 @@ try {
 } catch { L ("result json write failed: " + $_.Exception.Message) }
 L ("RESULT ok={0} -> {1}" -f $allOk, $ResultJson)
 
+Write-Host ''
+Write-Host '========== install-drivers summary =========='
+foreach ($s in $Result.steps) {
+    $mark = if ($s.ok) { 'OK  ' } else { 'FAIL' }
+    Write-Host ("[{0}] {1}  {2}" -f $mark, $s.step, $s.detail)
+}
+Write-Host ("OVERALL: {0}" -f $(if ($allOk) { 'ALL OK' } else { 'SOME FAILED' }))
+Write-Host ("LOG: {0}" -f $Log)
+Write-Host ("JSON: {0}" -f $ResultJson)
+Write-Host '============================================'
+if (-not $Auto) { try { Read-Host 'Press Enter to close' | Out-Null } catch {} }
+
 if ($allOk) {
     try { Set-Content -LiteralPath $DoneMarker -Value (Get-Date).ToString('o') -Encoding ASCII } catch {}
     L '=== install-drivers done (all ok) ==='

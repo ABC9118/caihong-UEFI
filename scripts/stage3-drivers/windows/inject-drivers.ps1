@@ -174,5 +174,19 @@ try {
 } catch { L ("state write failed: " + $_.Exception.Message) }
 try { ($result | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath $ResultFile -Encoding UTF8 } catch {}
 
-L ("RESULT ok={0}" -f $result.ok)
+L ("RESULT ok={0} -> {1}" -f $result.ok, $ResultFile)
+
+Write-Host ''
+Write-Host '========== inject-drivers summary =========='
+foreach ($p in $result.packages) {
+    $mark = if ($p.ok) { 'OK  ' } else { 'FAIL' }
+    Write-Host ("[{0}] {1} v{2}" -f $mark, $p.id, $p.version)
+}
+Write-Host ("OVERALL: {0}" -f $(if ($result.ok) { 'ALL OK' } else { 'SOME FAILED' }))
+Write-Host ("LOG:    {0}" -f $LogPath)
+Write-Host ("RESULT: {0}" -f $ResultFile)
+Write-Host ("STATE:  {0}" -f $StateFile)
+Write-Host '============================================'
+if (-not $Auto) { try { Read-Host 'Press Enter to close' | Out-Null } catch {} }
+
 if ($result.ok) { exit 0 } else { exit 1 }
