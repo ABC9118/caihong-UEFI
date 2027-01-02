@@ -375,7 +375,7 @@ NTKERNELAPI ULONG    ExSetTimerResolution(ULONG DesiredTime, BOOLEAN SetResoluti
 typedef struct _OBJECT_TYPE *POBJECT_TYPE;
 NTKERNELAPI NTSTATUS PsCreateSystemThread(HANDLE *ThreadHandle, ULONG DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, PVOID ClientId, PKSTART_ROUTINE StartRoutine, PVOID StartContext);
 /* ntoskrnl exports a pointer to the thread object-type instance. */
-extern POBJECT_TYPE *PsThreadType;
+__declspec(dllimport) extern POBJECT_TYPE *PsThreadType; /* v1.4.0.39: dllimport fixes ldr-from-thunk bugcheck 0x1E */
 NTKERNELAPI NTSTATUS PsTerminateSystemThread(NTSTATUS ExitStatus);
 NTKERNELAPI NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, ULONG DesiredAccess, POBJECT_TYPE ObjectType, CCHAR AccessMode, PVOID *Object, PVOID HandleInformation);
 NTKERNELAPI VOID     ObfDereferenceObject(PVOID Object);

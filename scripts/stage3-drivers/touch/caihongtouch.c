@@ -406,6 +406,24 @@
  * in the bit-bang route; the guarded cleanup blocks in TouchStopHw likewise). */
 #define TLMM_GPIO161_PHYS  0x0F1A1000ULL
 #define TLMM_GPIO162_PHYS  0x0F1A2000ULL
+
+/* v1.4.0.39-edgelatch: TLMM GPIO162 raw-status edge latch (SM8650 pinctrl-msm layout,
+ * same page as GPIO161/162 above). INTR_CFG +0x08: ENABLE=bit0 (0 = GIC summary IRQ
+ * masked), POLARITY=bit1 (1=high), DETECT=bits[3:2] (01b=positive edge), RAW_STATUS_EN=bit4
+ * (latches the edge into INTR_STATUS while masked). INTR_STATUS +0x0C bit0 is the
+ * latched status; ack by writing 0. With RAW_STATUS_EN on and ENABLE off the edge is
+ * captured in hardware at any pulse width and no interrupt is ever routed to Windows. */
+#define TLMM_GPIO_CTL_OFF          0x00u
+#define TLMM_GPIO_IO_OFF           0x04u
+#define TLMM_GPIO_INTR_CFG_OFF     0x08u
+#define TLMM_GPIO_INTR_STATUS_OFF  0x0Cu
+#define TLMM_GPIO_CTL_MUX_MASK     (0xFu << 2)
+#define TLMM_GPIO_CTL_OE_BIT       (1u << 9)
+#define TLMM_INTR_CFG_ENABLE       (1u << 0)
+#define TLMM_INTR_CFG_POLARITY     (1u << 1)
+#define TLMM_INTR_CFG_DETECT_MASK  (3u << 2)
+#define TLMM_INTR_CFG_DETECT_POS   (1u << 2)
+#define TLMM_INTR_CFG_RAW_EN       (1u << 4)
 #define TLMM_SPI48_PHYS    0x0F130000ULL /* GPIO48 pin page; 48-51 = 0x0F130000..0x0F133000 (0x0F100000 tile) */
 #define NVT_XFER_CHUNK     2048u
 
@@ -808,6 +826,9 @@ typedef struct _TOUCH_DEV_EXT {
     ULONG          IntNoDataStreak;              /* v1.4.0.28 consecutive INT-high nodata reads */
     BOOLEAN        IntBackoff;                   /* v1.4.0.28 heartbeat backoff: skip INT-triggered reads */
     ULONG          IntQuietRun;                  /* v1.4.0.28 iterations inside backoff (resume at 125) */
+    BOOLEAN        IntLatchOn;                   /* v1.4.0.39 TLMM GPIO162 raw-status edge latch armed */
+    ULONG          IntLatchEdges;                /* v1.4.0.39 latched rising edges consumed (INT pulses seen) */
+    ULONG          IntLatchLevels;               /* v1.4.0.39 idle IO-level samples that differed from idle level */
     ULONG          IntBackoffs;                  /* v1.4.0.28 times backoff engaged */
     ULONG          OorDrop;                      /* v1.4.0.28 contact blocks dropped: coords out of fw range */
     ULONG          EvtSkip;                      /* v1.4.0.28 id 1-10 blocks with evt outside 1/2 */
@@ -1132,6 +1153,45 @@ static VOID DelayMs(ULONG ms) {
     KeDelayExecutionThread(KernelMode, FALSE, &dly);
 }
 
+/* v1.4.0.39-edgelatch: arm the TLMM GPIO162 raw rising-edge latch. The pin is forced
+ * to plain input (func 0, OE 0); GIC enable stays 0 so nothing is ever delivered to
+ * Windows while RAW_STATUS_EN still latches the edge in INTR_STATUS. */
+static VOID Gpio162LatchArm(PTOUCH_DEV_EXT E, BOOLEAN logIt) {
+    if (E->Gpio162Base == NULL) return;
+    ULONG ctl  = ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_CTL_OFF));
+    ULONG icfg = ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_CFG_OFF));
+    ULONG newCtl  = ctl & ~(TLMM_GPIO_CTL_MUX_MASK | TLMM_GPIO_CTL_OE_BIT);
+    ULONG newIcfg = (icfg & ~(TLMM_INTR_CFG_ENABLE | TLMM_INTR_CFG_POLARITY | TLMM_INTR_CFG_DETECT_MASK))
+                    | TLMM_INTR_CFG_RAW_EN | TLMM_INTR_CFG_DETECT_POS | TLMM_INTR_CFG_POLARITY;
+    WriteReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_CTL_OFF), newCtl);
+    WriteReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_CFG_OFF), newIcfg);
+    /* Clear any spurious latch raised while enabling RAW_STATUS_EN (pinctrl-msm does the same). */
+    WriteReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_STATUS_OFF), 0u);
+    (void)ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_STATUS_OFF));
+    E->IntLatchOn = TRUE;
+    if (logIt) {
+        LogAppendStr(E, "T1 G162 latch arm ctl="); LogAppendHex(E, ctl, 4);
+        LogAppendStr(E, "->"); LogAppendHex(E, newCtl, 4);
+        LogAppendStr(E, " icfg="); LogAppendHex(E, icfg, 4);
+        LogAppendStr(E, "->"); LogAppendHex(E, newIcfg, 4);
+        LogAppendStr(E, " rb="); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_CFG_OFF)), 4);
+        LogAppendStr(E, " stat="); LogAppendHex(E, ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_STATUS_OFF)), 2);
+        LogAppendStr(E, "\r\n"); LogFlushToFile(E);
+    }
+}
+
+/* Consume a latched INT edge: ack BEFORE the SPI read so an edge arriving during the
+ * transfer latches again for the next loop iteration. */
+static BOOLEAN Gpio162TakeEdge(PTOUCH_DEV_EXT E) {
+    if (E->Gpio162Base == NULL || !E->IntLatchOn) return FALSE;
+    if ((ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_STATUS_OFF)) & 1u) != 0u) {
+        WriteReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_STATUS_OFF), 0u);
+        E->IntLatchEdges++;
+        return TRUE;
+    }
+    return FALSE;
+}
+
 /* ---- TLMM GPIO bit-bang SPI transport on GPIO48..51 (replaces GENI QUPv3 SE4) ----
  * caihong (OnePlus Pad Pro, SM8650) locks the GCC/QUP clock registers behind
  * TrustZone/XPU: writing them from non-secure EL1 traps (UEFI CaiHongUsbPhy hit a
@@ -1229,6 +1289,7 @@ static BOOLEAN TouchBbPrepare(PTOUCH_DEV_EXT E) {
            caught by the fallback read instead). 0x2 makes idle read HIGH. */
         WriteReg32((volatile ULONG *)(E->Gpio162Base + 0x00u), 0x02u);
     }
+    Gpio162LatchArm(E, TRUE); /* v1.4.0.39: edge latch on for the whole session */
     LogAppendStr(E, "bb t8: g162 int cfg\r\n"); LogFlushToFile(E);
     BbDelay(E);
 
@@ -2123,6 +2184,8 @@ static BOOLEAN NvtArmVoteStep(PTOUCH_DEV_EXT E) {
     E->IntIdleLevel = 0u;
     E->IntIdleValid = TRUE;
     E->IntGated = TRUE;
+    /* v1.4.0.39: fresh idle -> clear any edge latched during the active phase */
+    Gpio162LatchArm(E, FALSE);
     E->IntFallbackQpc = 0ULL;
     if (E->IntGateLog < 192u) {
         E->IntGateLog++;
@@ -2351,6 +2414,7 @@ static VOID TouchThread(PVOID Ctx) {
                 LogAppendStr(E, gatedDense ? " dense\r\n" : "\r\n"); LogFlushToFile(E);
             }
             if (!gatedDense) DelayMs(pollMs);
+            else if (E->IntLatchOn) DelayMs(1u); /* v1.4.0.39: hardware latch holds any INT edge; sleep instead of busy-poll */
             if (diagIter) {
                 LogAppendStr(E, "T1 delay done\r\n");
                 LogFlushToFile(E);
@@ -2443,10 +2507,25 @@ static VOID TouchThread(PVOID Ctx) {
              * timer. */
             BOOLEAN intHigh = FALSE;
             ULONG s;
-            for (s = 0u; s < 16u; s++) {
-                KeStallExecutionProcessor(125u);
-                BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
-                if (lvl != E->IntIdleLevel) { intHigh = TRUE; break; }
+            if (E->IntLatchOn) {
+                /* v1.4.0.39: the TLMM edge latch captured every INT pulse that occurred
+                 * during the 1 ms sleep, no matter how short. One IO-level sample per
+                 * loop stays as a level-held fallback. 2 MMIO reads per ms, no stalls. */
+                BOOLEAN edge = Gpio162TakeEdge(E);
+                BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_IO_OFF)) & 1u) != 0u;
+                if (edge) intHigh = TRUE;
+                if (lvl != E->IntIdleLevel) {
+                    /* Level shows data: ack whatever latch the same pulse set, then read. */
+                    WriteReg32((volatile ULONG *)(E->Gpio162Base + TLMM_GPIO_INTR_STATUS_OFF), 0u);
+                    E->IntLatchLevels++;
+                    intHigh = TRUE;
+                }
+            } else {
+                for (s = 0u; s < 16u; s++) {
+                    KeStallExecutionProcessor(125u);
+                    BOOLEAN lvl = (ReadReg32((volatile ULONG *)(E->Gpio162Base + 0x04u)) & 1u) != 0u;
+                    if (lvl != E->IntIdleLevel) { intHigh = TRUE; break; }
+                }
             }
             if (intHigh) {
                 /* INT shows the data level: a touch frame is pending -> read. */
@@ -3187,6 +3266,8 @@ nvt_do_read:
             LogAppendStr(E, " pd="); LogAppendHex(E, E->PhantomDrop, 4);
             LogAppendStr(E, " hr="); LogAppendHex(E, E->HoldRefresh, 4);
             LogAppendStr(E, " int="); LogAppendHex(E, E->IntDataIters, 4);
+            LogAppendStr(E, " le="); LogAppendHex(E, E->IntLatchEdges, 4);
+            LogAppendStr(E, " lv="); LogAppendHex(E, E->IntLatchLevels, 3);
             LogAppendStr(E, " fb="); LogAppendHex(E, E->FallbackReads, 4);
             LogAppendStr(E, " stuck="); LogAppendHex(E, E->StuckReleases, 4);
             LogAppendStr(E, " qovr="); LogAppendHex(E, E->QueueOverflow, 4);
@@ -3336,7 +3417,7 @@ static NTSTATUS TouchStartHw(PTOUCH_DEV_EXT E) {
     KeClearEvent(&E->PendingIrpsDrained);
 
     TouchRegLoadLogPath(E);
-    LogAppendStr(E, "T1 build v1.4.0.37 live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog oeminit densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
+    LogAppendStr(E, "T1 build v1.4.0.39-edgelatch live-package enabled direct-recover persist-slot stuck-net notick int-gate pullup nofallback gate-rearm nowndump quietlog oeminit densint fastpoll intconfirm intresync nbarm nodatagrace fastarm log512k log=");
     LogAppendStr(E, E->LogPathReady ? "esp" : "ram");
     LogAppendStr(E, " map="); LogAppendHex(E, E->MapMode, 1);
     LogAppendStr(E, "\r\n");
@@ -3925,3 +4006,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
     TLOG("DriverEntry HidRegisterMinidriver -> 0x%08X\n", (ULONG)st);
     return st;
 }
+
+/* v1.4.0.39: keep .text size 8-byte aligned for the -O0 lld link
+ * (PsThreadType import thunk sits right after .text, loaded with an 8-byte ldr). */
+__asm__(".balign 8\n");
