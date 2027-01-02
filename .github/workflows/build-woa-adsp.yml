@@ -68,6 +68,8 @@ jobs:
         shell: bash
         run: |
           set -e
+          export MSYS_NO_PATHCONV=1
+          export MSYS2_ARG_CONV_EXCL='*'
           W10="/c/Program Files (x86)/Windows Kits/10"
           WV=$(ls "$W10/Include" | sort -r | head -1)
           LIB="$W10/Lib/$WV/km/arm64"
@@ -90,6 +92,8 @@ jobs:
         shell: bash
         run: |
           set -e
+          export MSYS_NO_PATHCONV=1
+          export MSYS2_ARG_CONV_EXCL='*'
           W10="/c/Program Files (x86)/Windows Kits/10"
           WV=$(ls "$W10/Include" | sort -r | head -1)
           LIB="$W10/Lib/$WV/km/arm64"
