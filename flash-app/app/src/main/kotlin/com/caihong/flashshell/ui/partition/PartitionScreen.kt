@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.caihong.flashshell.R
 import com.caihong.flashshell.data.FileBrowserMath
 import com.caihong.flashshell.data.FileBrowserRepository
@@ -92,6 +93,8 @@ import com.caihong.flashshell.ui.designsystem.AtlasColors
 import com.caihong.flashshell.ui.designsystem.AtlasPage
 import com.caihong.flashshell.ui.designsystem.AtlasPageHeader
 import com.caihong.flashshell.ui.designsystem.AtlasStatusPill
+import com.caihong.flashshell.ui.disk.DiskMap
+import com.caihong.flashshell.ui.disk.DiskMapSegment
 import com.caihong.flashshell.ui.designsystem.atlasPartitionColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleColor
 import com.caihong.flashshell.ui.designsystem.atlasRoleLabel
@@ -214,7 +217,8 @@ private fun PartitionWorkspace(
     val filtered = remember(reading.groups, query) {
         filterGroups(reading.groups, query)
     }
-    val workspaceHeight = 620.dp
+    val cfg = LocalConfiguration.current
+    val workspaceHeight = (cfg.screenHeightDp.dp - 250.dp).coerceAtLeast(360.dp)
     val reducedMotion = rememberReducedMotion()
     val detailSlide = with(LocalDensity.current) { 6.dp.roundToPx() }
     Column(
@@ -223,6 +227,10 @@ private fun PartitionWorkspace(
     ) {
         PartitionRailPanel(
             reading = reading,
+            selectedIndex = selectedId.toIntOrNull(),
+            onSelectIndex = { idx ->
+                reading.alignedRows.firstOrNull { it.index == idx }?.id?.let(onSelect)
+            },
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -278,6 +286,8 @@ private fun PartitionWorkspace(
 @Composable
 private fun PartitionRailPanel(
     reading: PartitionReading,
+    selectedIndex: Int?,
+    onSelectIndex: (Int) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -286,190 +296,85 @@ private fun PartitionRailPanel(
     val byName = reading.channel == LivePartitionSource.PartitionSource.ByName
     val statusColor = if (live) AtlasColors.Success else AtlasColors.Warning
     val statusLabel = if (live) {
-        if (byName) stringResource(R.string.partition_source_byname)
-        else stringResource(R.string.label_live)
+        if (byName) stringResource(R.string.partition_source_byname) else stringResource(R.string.label_live)
     } else {
         stringResource(R.string.partition_live_failed)
     }
-    val roles = remember(reading.alignedRows) {
-        reading.alignedRows
-            .map { HomeMath.partRole(it.byName, it.name, it.typeCode) }
-            .filter { it != PartRole.Other }
-            .distinct()
-    }
-
-    GlasmioCard(modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.partition_rail_title),
-                        style = GlasmioTheme.typography.titleMedium,
-                        color = colors.content,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = if (byName) {
-                            stringResource(
-                                R.string.partition_byname_meta,
-                                reading.alignedRows.size,
-                                PartitionMath.formatPartitionSize(reading.diskTotalBytes),
-                            )
-                        } else {
-                            stringResource(
-                                R.string.partition_rail_meta,
-                                PartitionMath.formatPartitionSize(reading.disks.sumOf { it.totalBytes }),
-                                reading.alignedRows.size,
-                            )
-                        },
-                        style = GlasmioTheme.typography.bodySmall,
-                        color = colors.secondaryContent,
-                    )
-                }
-                AtlasStatusPill(statusLabel, statusColor)
-                if (!live) {
-                    Spacer(Modifier.width(4.dp))
-                    IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.partition_retry),
-                            tint = colors.content,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(7.dp))
-            PartitionRail(
-                reading = reading,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+    val rowsByIndex = remember(reading.alignedRows) { reading.alignedRows.associateBy { it.index } }
+    val segments = remember(reading.segments, rowsByIndex) {
+        reading.segments.mapIndexed { i, seg ->
+            val row = seg.partitionIndex?.let { rowsByIndex[it] }
+            val bytes = row?.sizeBytes
+                ?: ((seg.endSector - seg.startSector + 1).coerceAtLeast(0L) * (reading.gptSummary?.sectorBytes ?: 4096L))
+            DiskMapSegment(
+                key = seg.partitionIndex ?: -(i + 1),
+                startLba = seg.startSector,
+                endLba = seg.endSector,
+                label = row?.name ?: "未分配",
+                detail = "${row?.filesystem ?: row?.typeCode ?: ""} · ${PartitionMath.formatPartitionSize(bytes)}",
+                color = seg.role?.let { atlasPartitionColor(it, seg.partitionIndex?.toString() ?: i.toString()) }
+                    ?: colors.content.copy(alpha = 0.14f),
             )
-            // 标尺（设计稿 §7）：五点 GiB 刻度，与轨道八等分网格线对齐，
-            // 总量口径同面板元信息（diskTotalBytes）。
-            Row(Modifier.fillMaxWidth().padding(top = 3.dp)) {
-                val total = reading.diskTotalBytes
-                listOf(0L, total / 4, total / 2, total * 3 / 4, total).forEachIndexed { index, mark ->
-                    Text(
-                        text = PartitionMath.formatPartitionSize(mark),
-                        style = GlasmioTheme.typography.labelSmall,
-                        color = colors.secondaryContent,
-                        maxLines = 1,
-                        textAlign = when (index) {
-                            0 -> TextAlign.Start
-                            4 -> TextAlign.End
-                            else -> TextAlign.Center
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(7.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (role in roles) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier.size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(atlasRoleColor(role)),
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = atlasRoleLabel(role),
-                                style = GlasmioTheme.typography.labelSmall,
-                                color = colors.secondaryContent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
+        }
+    }
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (live) {
-                        if (byName) stringResource(R.string.partition_byname_sizes)
-                        else stringResource(R.string.partition_live_sizes)
+                    text = stringResource(R.string.partition_rail_title),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.content,
+                )
+                Text(
+                    text = if (byName) {
+                        stringResource(
+                            R.string.partition_byname_meta,
+                            reading.alignedRows.size,
+                            PartitionMath.formatPartitionSize(reading.diskTotalBytes),
+                        )
                     } else {
-                        stringResource(R.string.partition_live_fallback)
+                        stringResource(
+                            R.string.partition_rail_meta,
+                            PartitionMath.formatPartitionSize(reading.disks.sumOf { it.totalBytes }),
+                            reading.alignedRows.size,
+                        )
                     },
-                    style = GlasmioTheme.typography.labelSmall,
-                    color = if (live) colors.secondaryContent else AtlasColors.Warning,
+                    fontSize = 11.sp,
+                    color = colors.secondaryContent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            AtlasStatusPill(statusLabel, statusColor)
+            if (!live) {
+                IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.partition_retry),
+                        tint = colors.content,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun PartitionRail(
-    reading: PartitionReading,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalGlassColors.current
-    val freeColor = colors.content.copy(alpha = 0.10f)
-    val gridColor = colors.content.copy(alpha = 0.055f)
-    val byName = reading.channel == LivePartitionSource.PartitionSource.ByName
-    val fractions = remember(reading.segments) {
-        HomeBandMath.displayFractions(
-            reading.segments.map { (it.endSector - it.startSector + 1L).coerceAtLeast(0L) },
+        Spacer(Modifier.height(6.dp))
+        DiskMap(
+            segments = segments,
+            selectedKey = selectedIndex,
+            onSelect = { key -> if (key >= 0) onSelectIndex(key) },
+            modifier = Modifier.fillMaxWidth().height(72.dp),
         )
-    }
-
-    Canvas(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.content.copy(alpha = 0.035f)),
-    ) {
-        val gridInset = size.width * 0.03f
-        for (i in 1..7) {
-            val x = gridInset + (size.width - gridInset * 2f) * i / 8f
-            drawLine(
-                color = gridColor,
-                start = Offset(x, size.height * 0.16f),
-                end = Offset(x, size.height * 0.84f),
-                strokeWidth = 1f,
-            )
-        }
-        val trackLeft = size.width * 0.025f
-        val trackWidth = size.width * 0.95f
-        val trackTop = size.height * 0.27f
-        val trackHeight = size.height * 0.46f
-        val gap = if (byName) 0.55.dp.toPx() else 1.2.dp.toPx()
-
-        var fractionCursor = 0f
-        reading.segments.forEachIndexed { index, segment ->
-            val fraction = fractions.getOrElse(index) { 0f }
-            val rawLeft = trackLeft + trackWidth * fractionCursor
-            fractionCursor += fraction
-            val rawRight = trackLeft + trackWidth * fractionCursor
-            val left = rawLeft + if (index == 0) 0f else gap / 2f
-            val right = rawRight - if (index == reading.segments.lastIndex) 0f else gap / 2f
-            val width = max(right - left, 1f)
-            val color = segment.role?.let {
-                atlasPartitionColor(
-                    role = it,
-                    key = segment.partitionIndex?.toString() ?: index.toString(),
-                )
-            } ?: freeColor
-            val shapeRadius = CornerRadius(
-                x = minOf(8.dp.toPx(), width / 2f),
-                y = minOf(8.dp.toPx(), trackHeight / 2f),
-            )
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(left, trackTop),
-                size = Size(width, trackHeight),
-                cornerRadius = shapeRadius,
-            )
-        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (!live) stringResource(R.string.partition_live_fallback)
+            else if (byName) stringResource(R.string.partition_byname_sizes)
+            else stringResource(R.string.partition_live_sizes),
+            fontSize = 10.sp,
+            color = if (live) colors.secondaryContent else AtlasColors.Warning,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1345,6 +1250,10 @@ private fun PartitionCompactCatalog(
             item {
                 PartitionRailPanel(
                     reading = reading,
+                    selectedIndex = null,
+                    onSelectIndex = { idx ->
+                        reading.alignedRows.firstOrNull { it.index == idx }?.id?.let(onOpenPartition)
+                    },
                     onRefresh = onRefresh,
                     modifier = Modifier.fillMaxWidth(),
                 )

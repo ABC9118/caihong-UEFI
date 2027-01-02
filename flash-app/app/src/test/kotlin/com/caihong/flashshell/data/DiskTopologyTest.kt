@@ -52,6 +52,12 @@ class DiskTopologyTest {
         assertTrue(t.writableGaps().none { it.endLba <= t.lockedThroughLba })
     }
 
+    @Test fun visible_partitions_skip_everything_before_userdata() {
+        val t = topology()
+        assertEquals(listOf(14, 15, 16, 17), t.visiblePartitions.map { it.index })
+        assertEquals(3769068L, t.mapStartLba)
+    }
+
     @Test fun bytes_and_next_free_index() {
         val t = topology()
         val win = t.partitionAt(17)!!

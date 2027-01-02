@@ -64,7 +64,6 @@ fun DeployScreen(
     onStartShrink: () -> Unit = {},
     onStartDriver: () -> Unit = {},
     onStartBootPatch: () -> Unit = {},
-    onStartPartMgr: () -> Unit = {},
     onStartWinDesk: () -> Unit = {},
 ) {
     val reading = rememberHomeReading(LocalShellRefreshTick.current)
@@ -111,14 +110,6 @@ fun DeployScreen(
                     tone = ShrinkTone,
                     enabled = true,
                     onClick = onStartShrink,
-                )
-                DeployMethodRow(
-                    title = "分区管理",
-                    summary = "查看 / 删除 / 新建 userdata 之后的 GPT 分区",
-                    icon = Icons.Default.Storage,
-                    tone = RepairTone,
-                    enabled = true,
-                    onClick = onStartPartMgr,
                 )
                 DeployMethodRow(
                     title = "驱动注入",

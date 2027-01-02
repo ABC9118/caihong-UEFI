@@ -243,6 +243,9 @@
     <string name="tab_ops">Actions</string>
     <string name="manage_group_android">Android ops</string>
     <string name="manage_group_windows">Windows ops</string>
+    <string name="manage_group_general">General</string>
+    <string name="manage_disk_title">Disk manager</string>
+    <string name="manage_disk_summary">Whole-disk partition table, format, file browser</string>
     <string name="manage_scope_android">Android</string>
     <string name="manage_scope_windows">Windows</string>
     <string name="manage_available">Available now</string>

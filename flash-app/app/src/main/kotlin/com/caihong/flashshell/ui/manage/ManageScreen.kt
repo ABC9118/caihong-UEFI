@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
  * （ShellApp 的 manage.scope GlasmioMenu），页面只读 scope，不再放内嵌分段控件。
  */
 @Composable
-fun ManageScreen(scope: Int, onNavigate: (String) -> Unit) {
+fun ManageScreen(onNavigate: (String) -> Unit) {
     var rootSummary by remember { mutableStateOf<String?>(null) }
     var gptSummary by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
@@ -78,19 +78,33 @@ fun ManageScreen(scope: Int, onNavigate: (String) -> Unit) {
         title = stringResource(R.string.manage_title),
         subtitle = stringResource(R.string.manage_subtitle),
     ) {
-        item(key = "manage-content") {
-            if (scope == 0) {
-                AndroidActions(
-                    rootSummary = rootSummary,
-                    gptSummary = gptSummary,
-                    rootOk = rootOk,
-                    onRootTest = ::rootTest,
-                    onGptRead = ::gptReadback,
-                    onNavigate = onNavigate,
-                )
-            } else {
-                WindowsActions()
+        item(key = "manage-general") {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                AtlasSectionLabel(stringResource(R.string.manage_group_general))
+                GlasmioGroupedList {
+                    AtlasActionRow(
+                        title = stringResource(R.string.manage_disk_title),
+                        summary = stringResource(R.string.manage_disk_summary),
+                        icon = Icons.Default.Storage,
+                        tone = AtlasColors.Info,
+                        showTopSeparator = false,
+                        onClick = { onNavigate(DISK_MANAGER_KEY) },
+                    )
+                }
             }
+        }
+        item(key = "manage-android") {
+            AndroidActions(
+                rootSummary = rootSummary,
+                gptSummary = gptSummary,
+                rootOk = rootOk,
+                onRootTest = ::rootTest,
+                onGptRead = ::gptReadback,
+                onNavigate = onNavigate,
+            )
+        }
+        item(key = "manage-windows") {
+            WindowsActions()
         }
     }
 }
@@ -106,6 +120,8 @@ private fun AndroidActions(
 ) {
     val colors = io.github.neoruaa.glasmio.core.LocalGlassColors.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        AtlasSectionLabel(stringResource(R.string.manage_group_android))
+        Spacer(Modifier.height(4.dp))
         AtlasSectionLabel(stringResource(R.string.manage_group_checks))
         GlasmioGroupedList {
             AtlasActionRow(
@@ -162,6 +178,8 @@ private fun AndroidActions(
 @Composable
 private fun WindowsActions() {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        AtlasSectionLabel(stringResource(R.string.manage_group_windows))
+        Spacer(Modifier.height(4.dp))
         AtlasSectionLabel(stringResource(R.string.manage_group_recovery))
         GlasmioGroupedList {
             AtlasActionRow(
@@ -187,3 +205,6 @@ private fun WindowsActions() {
 
 /** UEFI 启动项详情的 detail 路由键（Manage tab 内 push）。 */
 private const val UEFI_DETAIL_KEY = "Manage#uefi"
+
+/** 磁盘管理入口（Manage tab 内 push）。 */
+private const val DISK_MANAGER_KEY = "Manage#disk"

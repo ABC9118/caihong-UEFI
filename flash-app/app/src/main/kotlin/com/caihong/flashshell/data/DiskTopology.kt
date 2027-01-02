@@ -52,6 +52,15 @@ data class DiskTopology(
     fun writableGaps(): List<DiskGap> =
         if (!writable) emptyList() else gaps.filter { it.startLba > lockedThroughLba }
 
+    /** 只展示 userdata 及其后的分区；userdata 之前的分区不显示。 */
+    val visiblePartitions: List<DiskPartition>
+        get() = if (!writable) partitions
+        else partitions.filter { it.startLba > lockedThroughLba || it.endLba == lockedThroughLba }
+
+    /** 展示范围起点 = userdata 的起始扇区；无 userdata 时退回 firstUsable。 */
+    val mapStartLba: Long
+        get() = visiblePartitions.firstOrNull()?.startLba ?: firstUsable
+
     fun nextFreeIndex(): Int? = (1..128).firstOrNull { i -> partitions.none { it.index == i } }
 
     companion object {

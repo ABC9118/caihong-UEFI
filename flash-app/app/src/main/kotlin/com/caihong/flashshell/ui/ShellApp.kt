@@ -222,9 +222,6 @@ fun ShellApp() {
     // 管理页操作范围（安卓/Windows）：2026-12-29 用户裁定并入顶栏子菜单——页内分段
     // 控件与悬浮顶栏重叠，撤掉；切换=GlasmioHeaderAction menuAnchor + 上游 GlasmioMenu
     // （不自绘）。状态提升壳级，header 动作与 ManageScreen 共用。
-    var manageScope by rememberSaveable { mutableIntStateOf(0) }
-    val manageScopeMenuAnchor = rememberGlasmioMenuAnchorState()
-    var manageScopeMenuExpanded by remember { mutableStateOf(false) }
     // 顶栏页面刷新计数（批 6）：仅首页/文件/分区表根页 header 显示刷新动作，
     // 各页经 LocalShellRefreshTick 消费触发全新读取（页内刷新按钮撤下）。
     var refreshTick by rememberSaveable { mutableIntStateOf(0) }
@@ -260,11 +257,6 @@ fun ShellApp() {
     fun openDriverInject() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.last() != "Flash#driver") stack.add("Flash#driver")
-        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
-    }
-    fun openPartitionManager() {
-        val stack = tabStacks.getValue(Screen.Flash.name)
-        if (stack.last() != "Flash#partmgr") stack.add("Flash#partmgr")
         if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
     }
     fun openWindowsDesktop() {
@@ -346,46 +338,6 @@ fun ShellApp() {
     // 管理范围动作（批 7 全布局统一）：管理页激活时顶栏出现滑块图标，点击弹出
     // 上游 GlasmioMenu（GlasmioHeaderAction menuAnchor 锚定，原 TopTabs 胶囊旁
     // GlasmioSegmentedControl hack 撤下——用户裁定改弹出式）。
-    val manageScopeAction = GlasmioHeaderAction(
-        key = "manage.scope",
-        visualKey = "slider.horizontal.3",
-        contentDescription = if (manageScope == 0) {
-            stringResource(R.string.manage_group_android)
-        } else {
-            stringResource(R.string.manage_group_windows)
-        },
-        onClick = { manageScopeMenuExpanded = true },
-        menuAnchor = manageScopeMenuAnchor,
-        overflowSystemName = "slider.horizontal.3",
-    ) {
-        // 批 8（用户裁定）：直接显示当前范围——图标+文字，不用点开菜单才看到；
-        // GlasmioHeaderAction.content 按自然宽度测量（NavScaffold measuredWidths），
-        // 文字不会裁切。
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = if (manageScope == 0) {
-                    Icons.Default.Android
-                } else {
-                    Icons.Default.Computer
-                },
-                contentDescription = null,
-                tint = LocalGlassColors.current.content,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = if (manageScope == 0) {
-                    stringResource(R.string.manage_scope_android)
-                } else {
-                    stringResource(R.string.manage_scope_windows)
-                },
-                style = GlasmioTheme.typography.labelMedium,
-                color = LocalGlassColors.current.content,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
-    }
     val entryProvider: (String) -> NavEntry<String> = { entryKey ->
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
@@ -403,13 +355,11 @@ fun ShellApp() {
                         "shrink" -> ShrinkScreen(onBack = navigateBack)
                         "driver" -> DriverInjectScreen(onBack = navigateBack)
                         "combined" -> CombinedBootScreen(onBack = navigateBack)
-                        "partmgr" -> DiskManagerScreen()
                         "windesk" -> WindowsDesktopScreen(onBack = navigateBack)
                         else -> DeployScreen(
                             onStartShrink = { openShrinkScreen() },
                             onStartDriver = { openDriverInject() },
                             onStartBootPatch = { openCombinedBoot() },
-                            onStartPartMgr = { openPartitionManager() },
                             onStartWinDesk = { openWindowsDesktop() },
                         )
                     }
@@ -420,16 +370,13 @@ fun ShellApp() {
                         onStartShrink = { openShrinkScreen() },
                         onStartDriver = { openDriverInject() },
                         onStartBootPatch = { openCombinedBoot() },
-                        onStartPartMgr = { openPartitionManager() },
                         onStartWinDesk = { openWindowsDesktop() },
                     )
                 }
-                Screen.Manage.name -> if (entryKey.contains('#')) {
-                    // Manage#uefi=UEFI 启动项只读详情（批 5）；返回键自动继承
-                    // detail 形态（header leading backAction）。
-                    ManageUefiScreen()
-                } else {
-                    ManageScreen(manageScope, ::navigate)
+                Screen.Manage.name -> when {
+                    entryKey == "Manage#disk" -> DiskManagerScreen()
+                    entryKey.contains('#') -> ManageUefiScreen()
+                    else -> ManageScreen(::navigate)
                 }
                 Screen.Settings.name -> SettingsScreen(
                     darkTheme = darkTheme,
@@ -488,7 +435,6 @@ fun ShellApp() {
                             contentBackdrop = navigationBackdrop,
                             header = { entryKey ->
                                 val isDetail = (entryKey as? String)?.contains('#') == true
-                                val isManageRoot = !isDetail && entryKey == Screen.Manage.name
                                 val hasPageRefresh = !isDetail &&
                                     (entryKey == Screen.Home.name ||
                                         entryKey == Screen.Partition.name)
@@ -503,9 +449,6 @@ fun ShellApp() {
                                         GlasmioHeaderGroup(
                                             "primary",
                                             buildList {
-                                                // 批 7：范围切换图标全布局统一挂顶栏（管理页
-                                                // 激活时出现），点击弹上游 GlasmioMenu。
-                                                if (isManageRoot) add(manageScopeAction)
                                                 if (hasPageRefresh) add(refreshAction)
                                                 add(themeToggleAction)
                                             },
@@ -622,43 +565,6 @@ fun ShellApp() {
                             UnifiedSearchDialog(
                                 onDismiss = { searchOpen = false },
                                 onResult = ::openSearchResult,
-                            )
-                        }
-                        // 管理范围菜单（批 7 全布局统一）：锚在头部 manage.scope 动作上
-                        // （menuAnchorState 用触发器布局定位）；管理页激活时顶栏出现滑块
-                        // 图标，点击弹出安卓/Windows 切换。
-                        GlasmioMenu(
-                            expanded = manageScopeMenuExpanded &&
-                                selectedRoot == Screen.Manage.name,
-                            onExpandedChange = { manageScopeMenuExpanded = it },
-                            itemCount = 2,
-                            menuAnchorState = manageScopeMenuAnchor,
-                            onClosed = { manageScopeMenuExpanded = false },
-                            anchor = {},
-                        ) { menuBackdrop, close ->
-                            GlasmioMenuItem(
-                                title = stringResource(R.string.manage_group_android),
-                                onClick = {
-                                    if (manageScope != 0) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    }
-                                    manageScope = 0
-                                    close()
-                                },
-                                checked = manageScope == 0,
-                                backdrop = menuBackdrop,
-                            )
-                            GlasmioMenuItem(
-                                title = stringResource(R.string.manage_group_windows),
-                                onClick = {
-                                    if (manageScope != 1) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    }
-                                    manageScope = 1
-                                    close()
-                                },
-                                checked = manageScope == 1,
-                                backdrop = menuBackdrop,
                             )
                         }
                     }
