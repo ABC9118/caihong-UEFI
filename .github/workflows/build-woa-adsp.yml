@@ -105,7 +105,7 @@ jobs:
           mkdir -p "$DB/out"
           clang $CF -I"$DB" -c "$DB/tb710batt.c" -o "$DB/out/tb710batt.obj"
           lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /INTEGRITYCHECK /OUT:"$DB/out/tb710batt.sys" \
-            "$DB/out/tb710batt.obj" "/LIBPATH:$LIB" ntoskrnl.lib hal.lib
+            "$DB/out/tb710batt.obj" "/LIBPATH:$LIB" ntoskrnl.lib hal.lib battc.lib
           cp "$DB/tb710batt.inf" "$DB/out/"
           # pep
           DP="$R/vendor/woa-opd2404/tools/tb710pep"
