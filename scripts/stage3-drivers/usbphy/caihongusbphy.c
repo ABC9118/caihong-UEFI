@@ -674,6 +674,7 @@ static VOID PhyWriteSeq(VOID) {
 #define VGLINK_PROP_OTG_SWITCH    18u
 #define VGLINK_PROP_TYPEC_MODE    22u
 #define VGLINK_PROP_OTG_VBUS_EN   24u
+#define VGLINK_PROP_OTG_BOOST_CURR 64u  /* mA; erhai uses 1250 */
 
 typedef struct _VGLINK_INTENT {
   ULONG  Id;
@@ -1292,7 +1293,9 @@ static VOID VbusBoostSeq(VOID) {
 #endif
 
 #if USBPHY_VBUS_STAGE >= 3
-  LogLine("--- VBUS stage 3: 5V boost (prop24=1) ---");
+  LogLine("--- VBUS stage 3: 5V boost (prop64=1250mA, prop24=1) ---");
+  VgSet("SET prop64 OTG_BOOST_CURR=1250mA", VGLINK_PROP_OTG_BOOST_CURR, 1250u);
+  VgGet("  readback prop64", VGLINK_PROP_OTG_BOOST_CURR);
   VgSet("SET prop24 OTG_VBUS_REGULATOR_ENABLE=1", VGLINK_PROP_OTG_VBUS_EN, 1u);
   VgGet("  readback prop24", VGLINK_PROP_OTG_VBUS_EN);
   VgGet("  readback prop1 USB voltage uV", VGLINK_PROP_VOLT_NOW);
