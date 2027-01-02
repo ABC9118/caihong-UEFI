@@ -128,9 +128,11 @@ jobs:
             } else { Write-Host "missing $src" }
           }
           # sign whatever .sys/*.inf landed in the package dirs with an ephemeral cert
+          $st = (Get-ChildItem 'C:\Program Files (x86)\Windows Kitsin' -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match '\x64\' } | Select-Object -First 1).FullName
+          if (-not $st) { throw 'signtool not found' }
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-adsp-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature
           foreach ($sys in Get-ChildItem $out -Recurse -Filter *.sys) {
-            & signtool sign /fd SHA256 /sha1 $cert.Thumbprint "$($sys.FullName)" | Out-Host
+            & $st sign /fd SHA256 /sha1 $cert.Thumbprint "$($sys.FullName)" | Out-Host
           }
           $cer = Join-Path $out 'caihong-woa-adsp-test.cer'
           Export-Certificate -Cert $cert -FilePath $cer | Out-Null
