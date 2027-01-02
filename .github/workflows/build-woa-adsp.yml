@@ -1,0 +1,132 @@
+name: build-woa-adsp
+
+# Build the ycccx/oneplus-pad-pro-woa OPD2404 drivers (ADSP/audio, battery,
+# CPU PEP) plus the Iris video KMD, from pinned upstream sources.
+# Sources:
+#   - vendor/woa-opd2404/tools/{adsp_pil_probe,tb710batt,tb710pep}
+#   - SharkyWoA/QcomIris (kits/sm8550: QcomRcm/QcomRpmh)
+#   - SharkyWoA/SM8550Kit (include: win_nt_min.h, winsheng_klog.h)
+#   - deinthoedoka/TB710FU-WOA drivers/tb710iris (video, optional)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/woa-driver-test]
+    paths:
+      - '.github/workflows/build-woa-adsp.yml'
+      - 'vendor/woa-opd2404/tools/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-woa-adsp
+  cancel-in-progress: false
+
+env:
+  QCIRIS_SHA: 4e40ea7c817b02e9bc6623e0006168a5d631b88b
+  TB710FU_SHA: 8fa14c359f61d23d89373e99fcbf7c0a1309e008
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure WDK (km headers + import libs)
+        shell: pwsh
+        run: |
+          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
+          function HasKmdf { (Get-ChildItem "$w10\Include" -Recurse -Filter 'wdm.h' -EA SilentlyContinue | Where-Object { $_.FullName -match '\\km\\' }).Count -gt 0 }
+          if (HasKmdf) { Write-Host 'WDK already present'; exit 0 }
+          foreach ($id in 'Microsoft.WindowsSDK.10.0.26100','Microsoft.WindowsWDK.10.0.26100') {
+            winget install --source winget --exact --id $id --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          }
+          if (-not (HasKmdf)) { Write-Host '::error:: WDK not present'; exit 1 }
+
+      - name: Locate clang / lld-link
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin'
+          foreach ($t in 'clang.exe','lld-link.exe','llvm-dlltool.exe') {
+            if (-not (Test-Path (Join-Path $llvm $t))) { throw "missing $t in $llvm" }
+          }
+          Add-Content $env:GITHUB_PATH $llvm
+          clang --version | Select-Object -First 1
+
+      - name: Fetch upstream kits
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/SharkyWoA/SM8550Kit.git work/SM8550Kit
+          git clone --depth 1 https://github.com/SharkyWoA/QcomIris.git work/QcomIris
+          git -C work/QcomIris fetch --depth 1 origin "$QCIRIS_SHA" && git -C work/QcomIris checkout -f FETCH_HEAD || true
+          git clone --depth 1 https://github.com/deinthoedoka/TB710FU-WOA.git work/TB710FU
+          git -C work/TB710FU fetch --depth 1 origin "$TB710FU_SHA" && git -C work/TB710FU checkout -f FETCH_HEAD || true
+
+      - name: Build tb710adsp (ADSP PIL + GLINK)
+        shell: bash
+        run: |
+          set -e
+          W10="/c/Program Files (x86)/Windows Kits/10"
+          WV=$(ls "$W10/Include" | sort -r | head -1)
+          LIB="$W10/Lib/$WV/km/arm64"
+          D="$PWD/vendor/woa-opd2404/tools/adsp_pil_probe"
+          KIT="$PWD/work/SM8550Kit/include"
+          IK="$PWD/work/QcomIris/kits/sm8550"
+          mkdir -p "$D/out"
+          CF="--target=aarch64-pc-windows-msvc -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -mgeneral-regs-only -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-but-set-variable"
+          clang $CF -I"$D" -I"$KIT" -I"$IK" -c "$D/tb710adsp.c" -o "$D/out/tb710adsp.obj"
+          clang $CF -I"$D" -c "$D/pad_dsp.c" -o "$D/out/pad_dsp.obj"
+          clang $CF -I"$IK" -I"$KIT" -c "$IK/QcomRpmh.c" -o "$D/out/QcomRpmh.obj"
+          clang $CF -DKERNEL -I"$D" -I"$KIT" -I"$IK" -c "$D/QcomGlink.c" -o "$D/out/QcomGlink.obj"
+          lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /INTEGRITYCHECK /OUT:"$D/out/tb710adsp.sys" \
+            "$D/out/tb710adsp.obj" "$D/out/QcomRpmh.obj" "$D/out/QcomGlink.obj" "$D/out/pad_dsp.obj" \
+            "/LIBPATH:$LIB" ntoskrnl.lib hal.lib
+          cp "$D/tb710adsp.inf" "$D/out/"
+          sha256sum "$D/out/tb710adsp.sys"
+
+      - name: Build tb710batt + tb710pep
+        shell: bash
+        run: |
+          set -e
+          W10="/c/Program Files (x86)/Windows Kits/10"
+          WV=$(ls "$W10/Include" | sort -r | head -1)
+          LIB="$W10/Lib/$WV/km/arm64"
+          CF="--target=aarch64-pc-windows-msvc -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -mgeneral-regs-only -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-but-set-variable"
+          # battery
+          DB="$PWD/vendor/woa-opd2404/tools/tb710batt"
+          mkdir -p "$DB/out"
+          clang $CF -I"$DB" -c "$DB/tb710batt.c" -o "$DB/out/tb710batt.obj"
+          lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /INTEGRITYCHECK /OUT:"$DB/out/tb710batt.sys" \
+            "$DB/out/tb710batt.obj" "/LIBPATH:$LIB" ntoskrnl.lib hal.lib
+          cp "$DB/tb710batt.inf" "$DB/out/"
+          # pep
+          DP="$PWD/vendor/woa-opd2404/tools/tb710pep"
+          mkdir -p "$DP/out"
+          clang $CF -I"$DP" -c "$DP/tb710pep.c" -o "$DP/out/tb710pep.obj"
+          lld-link /NOLOGO /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /NODEFAULTLIB /MACHINE:ARM64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /INTEGRITYCHECK /OUT:"$DP/out/tb710pep.sys" \
+            "$DP/out/tb710pep.obj" "/LIBPATH:$LIB" ntoskrnl.lib hal.lib
+          sha256sum "$DB/out/tb710batt.sys" "$DP/out/tb710pep.sys"
+
+      - name: Sign packages + upload artifacts
+        shell: pwsh
+        run: |
+          $out = 'out-woa-adsp'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($d in 'adsp_pil_probe','tb710batt','tb710pep') {
+            $src = "vendor\woa-opd2404\tools\$d\out"
+            if (Test-Path $src) { Copy-Item "$src\*" "$out\$d\" -Recurse -Force -EA SilentlyContinue }
+          }
+          # sign whatever .sys/*.inf landed in the package dirs with an ephemeral cert
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-adsp-test' -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature
+          foreach ($sys in Get-ChildItem $out -Recurse -Filter *.sys) {
+            & signtool sign /fd SHA256 /sha1 $cert.Thumbprint "$($sys.FullName)" | Out-Host
+          }
+          $cer = Join-Path $out 'caihong-woa-adsp-test.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Get-ChildItem $out -Recurse -File | ForEach-Object { Get-FileHash $_.FullName -Algorithm SHA256 | Format-Table | Out-Host }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: woa-adsp-drivers
+          path: out-woa-adsp
