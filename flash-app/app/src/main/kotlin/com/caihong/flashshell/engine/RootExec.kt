@@ -815,6 +815,92 @@ sealed class RootCommand(val argv: List<String>) {
      * 实现语义精确）。真机实证（2026-12-27 OPD2513）：app 进程属性区该键不可见
      * （run-as getprop 返回空，shell 视角=OPD2404）——root 通道是唯一权威读取路径。
      */
+    /**
+     * 分区管理（DiskGenius 式）：libparted 走 BLKPG ioctl 增删分区。内核在 userdata 被 dm 占着时
+     * 不接受 BLKRRPART（EBUSY），只有 parted 这条路能让新分区立刻出现在 /dev/block/sdaN。
+     */
+    data class PartedRemove(val partedPath: String, val disk: String, val number: Int) : RootCommand(
+        listOf("su", "-c", "${shQuote(partedPath)} -s ${shQuote(disk)} rm $number"),
+    ) {
+        init {
+            requireCleanAbsolutePath(partedPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
+            require(number in 1..128) { "invalid partition number: $number" }
+        }
+    }
+
+    data class PartedMkPart(
+        val partedPath: String,
+        val disk: String,
+        val name: String,
+        val fs: String,
+        val startSector: Long,
+        val endSector: Long,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(partedPath)} -s ${shQuote(disk)} unit s mkpart ${shQuote(name)} $fs $startSector $endSector",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(partedPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
+            require(name.matches(Regex("^[A-Za-z0-9_.-]{1,36}$"))) { "invalid partition name: $name" }
+            require(fs in listOf("ntfs", "fat32", "ext4", "linux-swap")) { "invalid fs: $fs" }
+            require(startSector > 0 && endSector >= startSector) { "invalid LBA range" }
+        }
+    }
+
+    /** ntfs-3g（FUSE）挂载：这台机器内核没有 ntfs/ntfs3，这是唯一读写 NTFS 的办法。 */
+    data class Ntfs3gMount(val device: String, val mountDir: String, val writable: Boolean = true) : RootCommand(
+        listOf(
+            "su", "-c",
+            "mkdir -p ${shQuote(mountDir)} && /system_ext/bin/ntfs-3g " +
+                (if (writable) "-o big_writes " else "-o ro ") +
+                "${shQuote(device)} ${shQuote(mountDir)}",
+        ),
+    ) {
+        init {
+            require(BLOCK_DEVICE_RE.matches(device)) { "unsupported block device: $device" }
+            requireCleanAbsolutePath(mountDir)
+            require(mountDir.startsWith("/data/local/tmp/") || mountDir.startsWith("/mnt/")) {
+                "mount dir not allowed: $mountDir"
+            }
+        }
+    }
+
+    /** ntfsfix -d 清脏位（ntfs-3g 拒绝对脏卷 rw 挂载）。 */
+    data class NtfsFix(val device: String) : RootCommand(
+        listOf("su", "-c", "/system_ext/bin/ntfsfix -d ${shQuote(device)}"),
+    ) {
+        init {
+            require(BLOCK_DEVICE_RE.matches(device)) { "unsupported block device: $device" }
+        }
+    }
+
+    /** 卸载任意挂载点。 */
+    data class UmountPath(val mountDir: String) : RootCommand(
+        listOf("su", "-c", "umount ${shQuote(mountDir)} 2>/dev/null; umount -l ${shQuote(mountDir)} 2>/dev/null; echo OK"),
+    ) {
+        init {
+            requireCleanAbsolutePath(mountDir)
+            require(mountDir.startsWith("/data/local/tmp/") || mountDir.startsWith("/mnt/")) {
+                "umount dir not allowed: $mountDir"
+            }
+        }
+    }
+
+    /** sgdisk --backup 整盘 GPT 快照（分区管理改动前自动做）。 */
+    data class SgdiskBackupGpt(val sgdiskPath: String, val disk: String, val destPath: String) : RootCommand(
+        listOf("su", "-c", "${shQuote(sgdiskPath)} --backup=${shQuote(destPath)} ${shQuote(disk)}"),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
+            require(destPath.none { it == '\n' || it == '\r' }) { "invalid backup path" }
+        }
+    }
+
     object GetpropOem : RootCommand(listOf("su", "-c", "getprop ro.vendor.product.oem"))
 
     private companion object {

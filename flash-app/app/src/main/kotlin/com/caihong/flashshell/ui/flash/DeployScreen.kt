@@ -65,6 +65,8 @@ fun DeployScreen(
     onStartShrink: () -> Unit = {},
     onStartDriver: () -> Unit = {},
     onStartBootPatch: () -> Unit = {},
+    onStartPartMgr: () -> Unit = {},
+    onStartWinDesk: () -> Unit = {},
 ) {
     val reading = rememberHomeReading(LocalShellRefreshTick.current)
     // 批1 门控第二信号：缩容事务 journal（批2 事务写入；本期只读判定）。
@@ -112,6 +114,14 @@ fun DeployScreen(
                     onClick = onStartShrink,
                 )
                 DeployMethodRow(
+                    title = "分区管理",
+                    summary = "查看 / 删除 / 新建 userdata 之后的 GPT 分区",
+                    icon = Icons.Default.Storage,
+                    tone = RepairTone,
+                    enabled = true,
+                    onClick = onStartPartMgr,
+                )
+                DeployMethodRow(
                     title = "驱动注入",
                     summary = "校验驱动 ZIP 并投放到 Windows 分区",
                     icon = Icons.Default.Settings,
@@ -149,7 +159,7 @@ fun DeployScreen(
                     enabled = gate?.get(DeployGate.System.Windows)?.open == true,
                     blockedReason = gateBlockedText(gate?.get(DeployGate.System.Windows)),
                     detail = installDetail(reading?.windowsInstalled),
-                    onClick = if (gate?.get(DeployGate.System.Windows)?.open == true) onStartWindows else null,
+                    onClick = if (gate?.get(DeployGate.System.Windows)?.open == true) onStartWinDesk else null,
                     showTopSeparator = false,
                 )
                 DeployMethodRow(

@@ -70,6 +70,8 @@ import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
 import com.caihong.flashshell.ui.files.FilesScreen
 import com.caihong.flashshell.ui.flash.CombinedBootScreen
+import com.caihong.flashshell.ui.flash.PartitionManagerScreen
+import com.caihong.flashshell.ui.flash.WindowsDesktopScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.flash.DriverInjectScreen
@@ -262,6 +264,16 @@ fun ShellApp() {
         if (stack.last() != "Flash#driver") stack.add("Flash#driver")
         if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
     }
+    fun openPartitionManager() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.last() != "Flash#partmgr") stack.add("Flash#partmgr")
+        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
+    }
+    fun openWindowsDesktop() {
+        val stack = tabStacks.getValue(Screen.Flash.name)
+        if (stack.last() != "Flash#windesk") stack.add("Flash#windesk")
+        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
+    }
     fun openCombinedBoot() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.last() != "Flash#combined") stack.add("Flash#combined")
@@ -400,11 +412,15 @@ fun ShellApp() {
                         "windows" -> WindowsInstallScreen(onBack = navigateBack)
                         "driver" -> DriverInjectScreen(onBack = navigateBack)
                         "combined" -> CombinedBootScreen(onBack = navigateBack)
+                        "partmgr" -> PartitionManagerScreen(onBack = navigateBack)
+                        "windesk" -> WindowsDesktopScreen(onBack = navigateBack)
                         else -> DeployScreen(
                             onStartWindows = { openWindowsInstall() },
                             onStartShrink = { openShrinkScreen() },
                             onStartDriver = { openDriverInject() },
                             onStartBootPatch = { openCombinedBoot() },
+                            onStartPartMgr = { openPartitionManager() },
+                            onStartWinDesk = { openWindowsDesktop() },
                         )
                     }
                 } else {
@@ -415,6 +431,8 @@ fun ShellApp() {
                         onStartShrink = { openShrinkScreen() },
                         onStartDriver = { openDriverInject() },
                         onStartBootPatch = { openCombinedBoot() },
+                        onStartPartMgr = { openPartitionManager() },
+                        onStartWinDesk = { openWindowsDesktop() },
                     )
                 }
                 Screen.Manage.name -> if (entryKey.contains('#')) {
