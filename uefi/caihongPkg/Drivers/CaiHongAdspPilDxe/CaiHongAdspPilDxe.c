@@ -16,6 +16,7 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/CacheMaintenanceLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -666,10 +667,17 @@ CaiHongPilLoadOne (
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u ehdr=%lu hash=%lu (segment %lu)\n", PasId, EhdrSize, HashSize, (UINT64)HashIndex));
 
   MetaPages = EFI_SIZE_TO_PAGES ((UINTN)(EhdrSize + HashSize));
-  Metadata  = AllocatePages (MetaPages);
-  if (Metadata == NULL) {
-    FreePool (Mdt);
-    return EFI_OUT_OF_RESOURCES;
+  {
+    EFI_PHYSICAL_ADDRESS  MetaAddr;
+
+    MetaAddr = 0xFFFFFFFFULL;
+    Status   = gBS->AllocatePages (AllocateMaxAddress, EfiBootServicesData, MetaPages, &MetaAddr);
+    if (EFI_ERROR (Status)) {
+      FreePool (Mdt);
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    Metadata = (VOID *)(UINTN)MetaAddr;
   }
 
   ZeroMem (Metadata, MetaPages * EFI_PAGE_SIZE);
@@ -704,6 +712,7 @@ CaiHongPilLoadOne (
   }
 
   PilMark (PasId, "metadata ok");
+  WriteBackDataCacheRange (Metadata, (UINTN)(EhdrSize + HashSize));
   Status = gBS->LocateProtocol (&gQcomScmProtocolGuid, NULL, (VOID **)&Scm);
   if (EFI_ERROR (Status) || (Scm == NULL)) {
     DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u no SCM protocol %r\n", PasId, Status));
@@ -718,6 +727,9 @@ CaiHongPilLoadOne (
   Params[1] = (UINT64)(UINTN)Metadata;
   PilMark (PasId, "call init");
   Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_INIT, 0x82, Params, Results);
+  if (!EFI_ERROR (Status) && (Results[1] != 0)) {
+    Status = EFI_DEVICE_ERROR;
+  }
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u init=%r ret0=%lx\n", PasId, Status, Results[0]));
   PilMark (PasId, "init done");
   if (EFI_ERROR (Status)) {
@@ -754,6 +766,9 @@ CaiHongPilLoadOne (
     Params[1] = MinAddr;
     Params[2] = MaxAddr - MinAddr;
     Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_MEM_SETUP, 0x3, Params, Results);
+  if (!EFI_ERROR (Status) && (Results[1] != 0)) {
+    Status = EFI_DEVICE_ERROR;
+  }
     DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u mem=%r range=%lx+%lx\n", PasId, Status, MinAddr, MaxAddr - MinAddr));
     PilMark (PasId, "mem_setup done");
     if (EFI_ERROR (Status)) {
@@ -795,6 +810,7 @@ CaiHongPilLoadOne (
 
       CopyMem (Dest, SegBuf, Phdr.p_filesz);
       FreePool (SegBuf);
+      WriteBackDataCacheRange (Dest, Phdr.p_memsz);
     }
 
     if (Phdr.p_memsz > Phdr.p_filesz) {
@@ -803,9 +819,13 @@ CaiHongPilLoadOne (
   }
 
   PilMark (PasId, "segments loaded");
+  MemoryFence ();
   ZeroMem (Params, sizeof (Params));
   Params[0] = PasId;
   Status    = Scm->ScmSipSysCall (Scm, CAIHONG_SCM_PIL_AUTH_RESET, 0x1, Params, Results);
+  if (!EFI_ERROR (Status) && (Results[1] != 0)) {
+    Status = EFI_DEVICE_ERROR;
+  }
   DEBUG ((DEBUG_ERROR, "CaiHongPil: pas=%u auth_reset=%r\n", PasId, Status));
   PilMark (PasId, "auth_reset done");
 
