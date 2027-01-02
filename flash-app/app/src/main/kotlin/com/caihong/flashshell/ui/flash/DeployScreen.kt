@@ -61,7 +61,6 @@ private val RepairTone = Color(0xFF5E7C8A)
  */
 @Composable
 fun DeployScreen(
-    onStartWindows: () -> Unit,
     onStartShrink: () -> Unit = {},
     onStartDriver: () -> Unit = {},
     onStartBootPatch: () -> Unit = {},

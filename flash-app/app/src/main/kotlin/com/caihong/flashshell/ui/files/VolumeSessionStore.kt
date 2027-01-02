@@ -70,6 +70,13 @@ object VolumeSessionStore {
         return next
     }
 
+    /** 磁盘管理应用队列前：把所有已挂载的卷卸干净（块设备要被独占）。 */
+    suspend fun unmountAll() {
+        states.keys.toList().forEach { alias ->
+            if (states[alias] is VolumeMountState.Mounted) unmount(alias)
+        }
+    }
+
     private fun errorText(result: RootResult): String = when (result) {
         is RootResult.Ok -> ""
         is RootResult.Denied -> "未获得 Root 权限"

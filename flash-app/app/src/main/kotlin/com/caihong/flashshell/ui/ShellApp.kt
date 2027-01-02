@@ -68,15 +68,13 @@ import com.caihong.flashshell.R
 import com.caihong.flashshell.ui.designsystem.LocalShellRefreshTick
 import com.caihong.flashshell.ui.designsystem.LocalShellTopContentPadding
 import com.caihong.flashshell.ui.designsystem.rememberReducedMotion
-import com.caihong.flashshell.ui.files.FilesScreen
 import com.caihong.flashshell.ui.flash.CombinedBootScreen
-import com.caihong.flashshell.ui.flash.PartitionManagerScreen
+import com.caihong.flashshell.ui.disk.DiskManagerScreen
 import com.caihong.flashshell.ui.flash.WindowsDesktopScreen
 import com.caihong.flashshell.ui.flash.DeployScreen
 import com.caihong.flashshell.ui.flash.FlashWizardScreen
 import com.caihong.flashshell.ui.flash.DriverInjectScreen
 import com.caihong.flashshell.ui.flash.ShrinkScreen
-import com.caihong.flashshell.ui.flash.WindowsInstallScreen
 import com.caihong.flashshell.ui.home.HomeScreen
 import com.caihong.flashshell.ui.manage.ManageScreen
 import com.caihong.flashshell.ui.manage.ManageUefiScreen
@@ -279,11 +277,6 @@ fun ShellApp() {
         if (stack.last() != "Flash#combined") stack.add("Flash#combined")
         if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
     }
-    fun openWindowsInstall() {
-        val stack = tabStacks.getValue(Screen.Flash.name)
-        if (stack.last() != "Flash#windows") stack.add("Flash#windows")
-        if (selectedRoot != Screen.Flash.name) selectedRoot = Screen.Flash.name
-    }
     fun finishFlashWizard() {
         val stack = tabStacks.getValue(Screen.Flash.name)
         if (stack.size > 1) stack.subList(1, stack.size).clear()
@@ -397,7 +390,6 @@ fun ShellApp() {
         NavEntry(key = entryKey, contentKey = entryKey) {
             when (entryKey.rootOf()) {
                 Screen.Home.name -> HomeScreen()
-                Screen.Files.name -> FilesScreen()
                 Screen.Partition.name -> PartitionScreen(
                     entryKey,
                     onNavigate = ::navigate,
@@ -409,13 +401,11 @@ fun ShellApp() {
                             onCancel = navigateBack,
                         )
                         "shrink" -> ShrinkScreen(onBack = navigateBack)
-                        "windows" -> WindowsInstallScreen(onBack = navigateBack)
                         "driver" -> DriverInjectScreen(onBack = navigateBack)
                         "combined" -> CombinedBootScreen(onBack = navigateBack)
-                        "partmgr" -> PartitionManagerScreen(onBack = navigateBack)
+                        "partmgr" -> DiskManagerScreen()
                         "windesk" -> WindowsDesktopScreen(onBack = navigateBack)
                         else -> DeployScreen(
-                            onStartWindows = { openWindowsInstall() },
                             onStartShrink = { openShrinkScreen() },
                             onStartDriver = { openDriverInject() },
                             onStartBootPatch = { openCombinedBoot() },
@@ -427,7 +417,6 @@ fun ShellApp() {
                     // 部署落地页（fixup15）：双栏大色块卡——合体 boot 修补 disabled 占位/
                     // Windows 部署深推向导/Linux·macOS 入口预留
                     DeployScreen(
-                        onStartWindows = { openWindowsInstall() },
                         onStartShrink = { openShrinkScreen() },
                         onStartDriver = { openDriverInject() },
                         onStartBootPatch = { openCombinedBoot() },
@@ -502,7 +491,6 @@ fun ShellApp() {
                                 val isManageRoot = !isDetail && entryKey == Screen.Manage.name
                                 val hasPageRefresh = !isDetail &&
                                     (entryKey == Screen.Home.name ||
-                                        entryKey == Screen.Files.name ||
                                         entryKey == Screen.Partition.name)
                                 GlasmioHeaderSpec(
                                     title = if (isDetail) entryTitle(entryKey) else "",
@@ -697,7 +685,6 @@ private object ShellIconResolver : GlasmioIconResolver {
 /** 五目的地（批 B 起逐屏迁移内容；数据/引擎层零动）。导航符号=SfSymbol 上游原生（BC 上游化）。 */
 enum class Screen(val sfSymbol: SfSymbol) {
     Home(SfSymbol.House),
-    Files(SfSymbol.SquareStack),
     Partition(SfSymbol.Layers),
     Flash(SfSymbol.Download),
     Manage(SfSymbol.Ellipsis),
@@ -706,7 +693,6 @@ enum class Screen(val sfSymbol: SfSymbol) {
     @Composable
     fun label(): String = when (this) {
         Home -> stringResource(R.string.nav_home)
-        Files -> stringResource(R.string.nav_files)
         Partition -> stringResource(R.string.nav_partition)
         Flash -> stringResource(R.string.nav_flash)
         Manage -> stringResource(R.string.nav_manage)

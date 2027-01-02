@@ -922,14 +922,69 @@ sealed class RootCommand(val argv: List<String>) {
         }
     }
 
-    /** sgdisk --backup 整盘 GPT 快照（分区管理改动前自动做）。 */
+    /** sgdisk --backup 整盘 GPT 快照（分区管理改动前自动做；父目录不存在时先建）。 */
     data class SgdiskBackupGpt(val sgdiskPath: String, val disk: String, val destPath: String) : RootCommand(
-        listOf("su", "-c", "${shQuote(sgdiskPath)} --backup=${shQuote(destPath)} ${shQuote(disk)}"),
+        listOf(
+            "su", "-c",
+            "mkdir -p ${shQuote(destPath.substringBeforeLast('/'))} && " +
+                "${shQuote(sgdiskPath)} --backup=${shQuote(destPath)} ${shQuote(disk)}",
+        ),
     ) {
         init {
             requireCleanAbsolutePath(sgdiskPath)
             require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
             require(destPath.none { it == '\n' || it == '\r' }) { "invalid backup path" }
+            require(destPath.substringBeforeLast('/').isNotEmpty()) { "invalid backup path: $destPath" }
+        }
+    }
+
+    /** sgdisk --change-name：改 GPT 分区名。 */
+    data class SgdiskSetName(
+        val sgdiskPath: String,
+        val disk: String,
+        val partitionNumber: Int,
+        val name: String,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --change-name=$partitionNumber:${shQuote(name)} ${shQuote(disk)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
+            require(partitionNumber in 1..128) { "invalid partition number: $partitionNumber" }
+            require(name.matches(Regex("^[A-Za-z0-9_.-]{1,36}$"))) { "invalid partition name: $name" }
+        }
+    }
+
+    /** sgdisk --typecode：改 GPT 分区类型代码（不做内核刷新）。 */
+    data class SgdiskSetTypeCode(
+        val sgdiskPath: String,
+        val disk: String,
+        val partitionNumber: Int,
+        val typeCode: String,
+    ) : RootCommand(
+        listOf(
+            "su", "-c",
+            "${shQuote(sgdiskPath)} --typecode=$partitionNumber:$typeCode ${shQuote(disk)}",
+        ),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
+            require(partitionNumber in 1..128) { "invalid partition number: $partitionNumber" }
+            require(typeCode.matches(Regex("^[0-9A-Fa-f]{4}$"))) { "invalid type code: $typeCode" }
+        }
+    }
+
+    /** sgdisk --verify：事务收尾校验 GPT（失败即回滚）。 */
+    data class SgdiskVerify(val sgdiskPath: String, val disk: String) : RootCommand(
+        listOf("su", "-c", "${shQuote(sgdiskPath)} --verify ${shQuote(disk)}"),
+    ) {
+        init {
+            requireCleanAbsolutePath(sgdiskPath)
+            require(DISK_PATH_RE.matches(disk)) { "unsupported disk path: $disk" }
         }
     }
 

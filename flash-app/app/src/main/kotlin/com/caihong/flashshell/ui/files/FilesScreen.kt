@@ -247,6 +247,47 @@ fun FilesScreen() {
 }
 
 /**
+ * 双栏卷浏览器（磁盘管理页的「浏览文件」tab 用）：不随宽度退化，竖屏也左右并排。
+ * volumes 由调用方给（磁盘拓扑驱动），不再走 by-name 扫描。
+ */
+@Composable
+fun DualPaneVolumeBrowser(volumes: List<MountableVolume>?, modifier: Modifier = Modifier) {
+    var clipboard by remember { mutableStateOf<FileClipboard?>(null) }
+    val internalTitle = stringResource(R.string.files_internal_storage)
+    fun internalTarget() = BrowserTarget(
+        id = "device:internal",
+        title = internalTitle,
+        rootPath = FileBrowserMath.InternalStorageRoot,
+        readOnly = false,
+    )
+    var leftTarget by remember { mutableStateOf(internalTarget()) }
+    var rightTarget by remember { mutableStateOf(internalTarget()) }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilePane(
+            target = leftTarget,
+            onTargetChange = { leftTarget = it },
+            otherTarget = rightTarget,
+            volumes = volumes,
+            clipboard = clipboard,
+            onClipboardChange = { clipboard = it },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        FilePane(
+            target = rightTarget,
+            onTargetChange = { rightTarget = it },
+            otherTarget = leftTarget,
+            volumes = volumes,
+            clipboard = clipboard,
+            onClipboardChange = { clipboard = it },
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+    }
+}
+
+/**
  * 独立浏览 pane：位置切换+目录列表+文件操作全部内聚；target 切换时 path/选择/搜索/
  * 提示经 remember key 复位。挂载/卸载走 pane 自有 scope（VolumeSessionStore 进程级共享，
  * states 为 mutableStateMapOf——chip 状态跨 pane 自动重组）。
