@@ -280,7 +280,7 @@ jobs:
           Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-gpu-test.cer') | Out-Null
           Get-ChildItem $outRoot -File | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
 
-      - name: Build + sign GPU Windows package (full INF: KMD + UMD AddReg)
+      - name: Build and sign GPU Windows package (full INF, KMD + UMD AddReg)
         shell: pwsh
         run: |
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-gpu-win-test' `
