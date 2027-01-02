@@ -58,7 +58,7 @@ jobs:
           $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -property installationPath
           $llvm = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
-          foreach ($t in 'clang.exe', 'lld-link.exe') {
+          foreach ($t in 'clang.exe', 'lld-link.exe', 'llvm-dlltool.exe') {
             if (-not (Test-Path (Join-Path $llvm $t))) { throw "missing $t under $llvm" }
           }
           Add-Content $env:GITHUB_PATH $llvm
@@ -91,11 +91,14 @@ jobs:
           Set-Location C:\build
           [Environment]::CurrentDirectory = (Get-Location).Path
           $root = 'C:\tb710fu\drivers\tb710bt'
-          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
-          $ver = (Get-ChildItem "$w10\Include" -Directory | Select-Object -First 1).Name
-          $libdir = Join-Path $w10 "Lib\$ver\km\ARM64"
-          $ntos = Join-Path $libdir 'ntoskrnl.lib'
-          if (-not (Test-Path $ntos)) { throw "missing $ntos" }
+          # Same trick as the tb710wcn bridge: the freestanding driver declares
+          # NTKERNELAPI as __declspec(dllimport), so the import lib must expose
+          # __imp_* names -> build it from TB710FU's wdk-defs/ntoskrnl.def.
+          $def = 'C:\tb710fu\drivers\wdk-defs\ntoskrnl.def'
+          if (-not (Test-Path $def)) { throw "missing $def" }
+          & llvm-dlltool -m arm64 -d $def -l ntoskrnl.lib
+          if ($LASTEXITCODE -ne 0) { throw 'llvm-dlltool failed' }
+          $ntos = Join-Path (Get-Location).Path 'ntoskrnl.lib'
           $cflags = @(
             '--target=aarch64-pc-windows-msvc', '-std=c11', '-O2', '-Wall', '-Wextra',
             '-ffreestanding', '-fno-stack-protector', '-fno-exceptions',
