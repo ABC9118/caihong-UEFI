@@ -216,7 +216,7 @@ fun ShellApp() {
             },
         ),
     ) { Screen.entries.associate { it.name to mutableStateListOf(it.name) } }
-    val activeStack = tabStacks.getValue(selectedRoot)
+    val activeStack = tabStacks[selectedRoot] ?: tabStacks.getValue(Screen.Home.name)
     val currentKey by rememberUpdatedState(activeStack.last())
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     // 管理页操作范围（安卓/Windows）：2026-12-29 用户裁定并入顶栏子菜单——页内分段
