@@ -80,3 +80,22 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\W
 
 `driver-inject-result.json` 示例字段：`time / auto / only / testsigning / steps[] / ok`。
 Android 侧下次挂载卷时读这三个文件即可判断是否需要再试。
+
+## 7. 可维护版本：manifest 驱动 + 常驻开机任务（2027-01-02 追加）
+
+需求从「首次安装时注入」扩到「用到一半也可以更新驱动 / 装新适配的硬件」→ 改设计：
+
+- **`manifest.json`** 是唯一事实源：`{schema, packages:[{id, version, certs[], infs[], infNames[], nodes[], umd{}, firmware{}, reg[]}]}`。
+  新增驱动 = 丢文件 + 加一条 manifest；更新驱动 = 改该包 `version`（或放一个 `force.flag`）。
+- **`inject-drivers.ps1`**（新的注入器）：读 manifest → 对比 `C:\Windows\caihong\inject-state.json`
+  里每包已生效的 version → 只处理「没装过 / 版本变了 / 校验不过」的包 → 安装 + 校验
+  （`pnputil /enum-drivers` + `Get-PnpDevice` 的 nodes）→ 写回 state / `inject-result.json`。
+  无 manifest 硬编码，纯 ASCII，`-Auto` 无人值守。
+- **常驻触发**：`SetupComplete.cmd` 跑完第一次注入后顺便登记一个 SYSTEM 开机计划任务
+  `caihong-drivers`（`schtasks /sc onstart /ru SYSTEM`）；从此**每次开机**都会跑一次
+  （无事可做时秒过）。Android app 只要在关机状态下把新包/新 manifest 写进
+  `\Windows\caihong\win-drivers\`，下次开机会自动应用——不必重装系统。
+- 原有的 `install-drivers.ps1` 保留为手动/交互式兜底（不带 manifest 的目录也能用）。
+
+流程小结：**掉新驱动 → 更新 manifest（或 force.flag）→ 下次开机的 SYSTEM 任务自动应用 → app 侧读
+`inject-result.json` 确认**。
