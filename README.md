@@ -58,6 +58,7 @@
 - [进度与交接备忘（PROJECT-STATE）](docs/PROJECT-STATE.md) — 当前状态、环境约束、项目铁律、踩坑 §6、变更日志 §7
 - [文档索引（Diátaxis 分类）](docs/README.md)
 - [CI 清单与政策](docs/ci.md)
+- [从装 Windows 到进桌面：全流程与踩坑复现（2027-01-02）](docs/windows-install-desktop-20270102.md) — 分区/写卷/ESP+BCD/Setup 状态机/oc.cmd/驱动注入，含所有踩过的坑与代码
 - [适配总计划](docs/MASTER-PLAN-2026-12-21.md)
 - [合体 boot/多系统菜单方案](docs/combined-boot-menu-plan.md)
 - [硬件摘要](docs/hardware-baseline.md)
