@@ -1,0 +1,145 @@
+name: build-woa-bt
+
+# Builds the TB710FU-WOA tb710bt (WCN7850 Bluetooth BTHX lower filter) for the
+# OPD2404 Windows driver test. Applies the two BthMini capability fixes from
+# vendor/woa-opd2404/docs/BLUETOOTH-WCN7850.md (ScoSupport=2 HCIBypass,
+# MaxScoChannels=1 - BthMini 26100.9444 hard-validates them) and the INF
+# AddService flags=0 (already 0 in the upstream INF), then signs with a
+# throwaway test cert like the other woa driver packages.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/woa-driver-test]
+    paths:
+      - '.github/workflows/build-woa-bt.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-woa-bt
+  cancel-in-progress: false
+
+env:
+  TB710FU_SHA: 8fa14c359f61d23d89373e99fcbf7c0a1309e008
+
+jobs:
+  bt-driver:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure WDK (km headers + ARM64 libs)
+        shell: pwsh
+        run: |
+          $w10 = 'C:\Program Files (x86)\Windows Kits\10'
+          function HasKm { (Get-ChildItem "$w10\Include" -Recurse -Filter 'wdm.h' -EA SilentlyContinue | Where-Object { $_.FullName -match '\\km\\' }).Count -gt 0 }
+          if (HasKm) { Write-Host 'WDK already present'; exit 0 }
+          foreach ($id in 'Microsoft.WindowsSDK.10.0.26100', 'Microsoft.WindowsWDK.10.0.26100') {
+            winget install --source winget --exact --id $id --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+            Write-Host "winget $id exit=$LASTEXITCODE"
+          }
+          if (HasKm) { Write-Host 'WDK installed via winget'; exit 0 }
+          try {
+            $exe = "$env:TEMP\wdksetup.exe"
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2272234' -OutFile $exe -UseBasicParsing
+            Start-Process -FilePath $exe -ArgumentList '/quiet', '/norestart', '/features', '+' -Wait -NoNewWindow
+          } catch { Write-Host "direct err: $_" }
+          if (HasKm) { Write-Host 'WDK installed via bootstrapper'; exit 0 }
+          Write-Host '::error:: WDK install failed'
+          exit 1
+
+      - name: Locate LLVM toolchain
+        shell: pwsh
+        run: |
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -property installationPath
+          $llvm = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          foreach ($t in 'clang.exe', 'lld-link.exe', 'llvm-dlltool.exe') {
+            if (-not (Test-Path (Join-Path $llvm $t))) { throw "missing $t under $llvm" }
+          }
+          Add-Content $env:GITHUB_PATH $llvm
+          clang --version | Select-Object -First 1
+
+      - name: Fetch TB710FU-WOA + patch tb710bt (BthMini caps, include path, DriverVer)
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/deinthoedoka/TB710FU-WOA C:\tb710fu
+          git -C C:\tb710fu fetch --depth 1 origin $env:TB710FU_SHA
+          git -C C:\tb710fu checkout --quiet FETCH_HEAD
+          $f = 'C:\tb710fu\drivers\tb710bt\tb710bt.c'
+          $c = Get-Content $f -Raw
+          if ($c -notmatch 'ScoSupport = 0u') { throw 'unexpected ScoSupport line' }
+          $c = $c.Replace('caps->ScoSupport = 0u;', 'caps->ScoSupport = 2u;')
+          $c = $c.Replace('caps->MaxScoChannels = 0u;', 'caps->MaxScoChannels = 1u;')
+          $c = $c.Replace('../../woa-drivers/tb710touch/wdm_arm64.h', '../tb710touch/wdm_arm64.h')
+          Set-Content -Path $f -Value $c -NoNewline
+          $i = 'C:\tb710fu\drivers\tb710bt\tb710bt.inf'
+          $t = Get-Content $i -Raw
+          $t = $t.Replace('DriverVer   = 12/16/2026,1.0.0.10', 'DriverVer   = 01/02/2027,1.0.0.12')
+          Set-Content -Path $i -Value $t -NoNewline
+          Write-Host 'patched tb710bt.c/.inf'
+          Select-String -Path $f -Pattern 'ScoSupport|MaxScoChannels|wdm_arm64' | ForEach-Object { $_.Line.Trim() }
+
+      - name: Build tb710bt.sys
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\build | Out-Null
+          Set-Location C:\build
+          [Environment]::CurrentDirectory = (Get-Location).Path
+          $root = 'C:\tb710fu\drivers\tb710bt'
+          # Same trick as the tb710wcn bridge: the freestanding driver declares
+          # NTKERNELAPI as __declspec(dllimport), so the import lib must expose
+          # __imp_* names -> build it from TB710FU's wdk-defs/ntoskrnl.def.
+          $def = 'C:\tb710fu\drivers\wdk-defs\ntoskrnl.def'
+          if (-not (Test-Path $def)) { throw "missing $def" }
+          & llvm-dlltool -m arm64 -d $def -l ntoskrnl.lib
+          if ($LASTEXITCODE -ne 0) { throw 'llvm-dlltool failed' }
+          $ntos = Join-Path (Get-Location).Path 'ntoskrnl.lib'
+          $cflags = @(
+            '--target=aarch64-pc-windows-msvc', '-std=c11', '-O2', '-Wall', '-Wextra',
+            '-ffreestanding', '-fno-stack-protector', '-fno-exceptions',
+            '-mno-outline-atomics', '-mgeneral-regs-only', '-w',
+            "-I$root"
+          )
+          & clang @cflags -c (Join-Path $root 'tb710bt.c') -o tb710bt.obj
+          if ($LASTEXITCODE -ne 0) { throw 'compile failed: tb710bt.c' }
+          & lld-link /DRIVER:WDM /SUBSYSTEM:NATIVE,10.0 /ENTRY:DriverEntry /NODEFAULTLIB `
+            /MACHINE:ARM64 /DYNAMICBASE /TSAWARE:NO /RELEASE /OPT:REF /OPT:ICF `
+            /OUT:tb710bt.sys tb710bt.obj $ntos
+          if ($LASTEXITCODE -ne 0) { throw 'link failed' }
+          $b = [IO.File]::ReadAllBytes('tb710bt.sys')
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $mach = [BitConverter]::ToUInt16($b, $pe + 4)
+          Write-Host ("tb710bt.sys {0:n0} bytes machine=0x{1:X4}" -f $b.Length, $mach)
+          if ($mach -ne 0xAA64) { throw 'not ARM64' }
+
+      - name: Sign package (tb710bt), export cert
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-bt-test' `
+            -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
+          $outRoot = 'C:\build\out-bt'
+          New-Item -ItemType Directory -Force -Path $outRoot | Out-Null
+          Copy-Item C:\build\tb710bt.sys $outRoot
+          Copy-Item C:\tb710fu\drivers\tb710bt\tb710bt.inf (Join-Path $outRoot 'tb710bt.inf')
+          $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'tb710bt.sys') -Certificate $cert -HashAlgorithm SHA256
+          Write-Host ("sign tb710bt.sys: {0}" -f $s1.Status)
+          if (-not $s1.SignerCertificate) { throw 'no signature embedded: tb710bt.sys' }
+          New-FileCatalog -Path $outRoot -CatalogFilePath (Join-Path $outRoot 'tb710bt.cat') -CatalogVersion 2 | Out-Null
+          $s2 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'tb710bt.cat') -Certificate $cert -HashAlgorithm SHA256
+          Write-Host ("sign tb710bt.cat: {0}" -f $s2.Status)
+          if (-not $s2.SignerCertificate) { throw 'no signature embedded: tb710bt.cat' }
+          Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-bt-test.cer') | Out-Null
+          Get-ChildItem $outRoot -File | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
+
+      - name: Upload BT driver artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bt-opd2404
+          path: C:\build\out-bt\**
+          if-no-files-found: error
+          retention-days: 30

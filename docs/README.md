@@ -27,6 +27,7 @@
 - `uefi-windows-deploy-guide.md` — flash-app Windows 部署路径的 UEFI 侧修改指导（2027-01-01：efivars 运行时结论 / ESP 枚举 / UKI 回落冲突 / 可选 Windows 文件条目）
 - `pe-boot-transition-runbook.md` — Windows 默认启动切 WinPE 的完整操作手册（2026-12-28：ESP/BCD/WIM 备份、ARM64 启动卷与多卷陷阱、默认项切换、PE 条目 `0x25000031` 内存残留清理、`fastboot boot` 诊断启动、PE/驱动/触摸三级验收、故障判读与回滚）
 - `woa-driver-test-sequence.md` — WoA 驱动测试顺序（2027-01-01：PE 测 USB → 触摸 → ycccx 驱动补丁（Wi-Fi/GPU）→ 完整 Windows 11 → 重测驱动；每阶段入口、判据、证据、回滚，含节点冲突与 UMD 前提）
+- `win-drivers-injection.md` — Windows 驱动无输入注入方案（2027-01-02：`install-drivers.ps1 -Auto` + SetupComplete/RunOnce/SYSTEM 计划任务 + manifest 驱动的 `inject-drivers.ps1`、验证/重试/幂等/结果 JSON）
 - `touch-rapid-tap-investigation.md` — 触摸快速连点丢点排查（2027-01-01：v1.4.0.29→1.4.0.37 逐版真机数据；结论=驱动旧帧过滤与门控盲区已修，剩余为固件 INT 空帧，驱动侧杠杆已试尽）
 - `winimg-R6-bake-netfix-2026-12-25.md` — winimg 首启进桌面净解 bake 规范（2026-12-25 实机验证达成桌面；R6 姿势=state7/flag3 跳 specialize+Setup\CmdLine→oc.cmd+活体激活 Administrator+Winlogon 自动登录+unattend 兜底+ESP boot.wim hold；§3 配方/§4 验证门/§8 CI 集成检查单；**脱敏版，原始含 GUID/序列号件在工作区根与 flash 取证区**）
 - `stage3-peripheral-bringup-plan.md` — 外设 bring-up 路线

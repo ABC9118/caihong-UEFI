@@ -21,6 +21,7 @@ on:
       - 'scripts/stage3-drivers/wifi/**'
       - 'scripts/stage3-drivers/gpu/**'
       - 'vendor/woa-opd2404/patches/gpu/**'
+      - '.github/workflows/build-woa-drivers.yml'
 
 permissions:
   contents: read
@@ -278,6 +279,39 @@ jobs:
           if (-not $s2.SignerCertificate) { throw 'no signature embedded: Adreno750.cat' }
           Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-gpu-test.cer') | Out-Null
           Get-ChildItem $outRoot -File | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
+
+      - name: Build and sign GPU Windows package (full INF, KMD + UMD AddReg)
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=caihong-woa-gpu-win-test' `
+            -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(3)
+          $outRoot = 'C:\build\out-gpu-win'
+          New-Item -ItemType Directory -Force -Path $outRoot | Out-Null
+          Copy-Item C:\build\Adreno750.sys $outRoot
+          # TB710FU full INF (has the UMD AddReg + InstalledDisplayDrivers entries)
+          # with the UMD CopyFiles dropped: the UMD dlls are third-party binaries
+          # shipped separately (win-drivers\gpu\umd) and copied by the injector.
+          $infSrc = 'C:\tb710fu\drivers\tb710gpu\Adreno750.inf'
+          if (-not (Test-Path $infSrc)) { throw "missing $infSrc" }
+          $inf = Get-Content $infSrc -Raw
+          $inf = $inf.Replace('CopyFiles=Adreno750_Kmd,Adreno750_Umd,Adreno750_Umd32', 'CopyFiles=Adreno750_Kmd')
+          $inf = $inf.Replace('DriverVer=12/22/2026,1.0.27.0', 'DriverVer=01/02/2027,1.0.28.0')
+          Set-Content -Path (Join-Path $outRoot 'Adreno750.inf') -Value $inf -NoNewline
+          $s1 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.sys') -Certificate $cert -HashAlgorithm SHA256
+          if (-not $s1.SignerCertificate) { throw 'no signature embedded: Adreno750.sys (win)' }
+          New-FileCatalog -Path $outRoot -CatalogFilePath (Join-Path $outRoot 'Adreno750.cat') -CatalogVersion 2 | Out-Null
+          $s2 = Set-AuthenticodeSignature -FilePath (Join-Path $outRoot 'Adreno750.cat') -Certificate $cert -HashAlgorithm SHA256
+          if (-not $s2.SignerCertificate) { throw 'no signature embedded: Adreno750.cat (win)' }
+          Export-Certificate -Cert $cert -FilePath (Join-Path $outRoot 'caihong-woa-gpu-win-test.cer') | Out-Null
+          Get-ChildItem $outRoot -File | ForEach-Object { Write-Host ($_.Name + '  ' + $_.Length) }
+
+      - name: Upload GPU Windows package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-win-opd2404
+          path: C:\build\out-gpu-win\**
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload GPU driver artifact
         uses: actions/upload-artifact@v4
